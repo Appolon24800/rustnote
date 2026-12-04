@@ -1,4 +1,4 @@
-import { ListView, ScrollView } from "std-widgets.slint";
+import { ListView } from "std-widgets.slint";
 import { Backend, PageData, Session, Tr } from "../viewmodels.slint";
 import { Palette, Shape, Spacing, Type } from "../m3/tokens.slint";
 import { Badge, Button, Chip, EmptyState, GroupedRow, Heading, IconButton, Intro, Label, LevelBar, RecordRow, Symbol, WeekDay } from "../m3/components.slint";
@@ -30,13 +30,13 @@ export component Records inherits VerticalLayout {
             activated => { Backend.action("period", period.key); }
         }
     }
-    if PageData.filters.length > 0: ScrollView {
+    if PageData.filters.length > 0: filter-strip := Flickable {
         height: 48px;
-        horizontal-scrollbar-policy: always-off;
-        vertical-scrollbar-policy: always-off;
+        mouse-drag-pan-enabled: true;
+        content-height: self.height;
         content-width: max(self.width, filters-layout.min-width);
         filters-layout := HorizontalLayout {
-            width: parent.width;
+            x: 0; y: 0; width: filter-strip.content-width; height: filter-strip.height;
             spacing: 4px;
             alignment: start;
             for filter[index] in PageData.filters: Chip {
