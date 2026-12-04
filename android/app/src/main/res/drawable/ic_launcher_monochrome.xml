@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The same page as one colour: the lines and the check mark are holes, so
+     the shape survives the tint of themed icons. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:height="108dp"
+    android:viewportHeight="108"
+    android:viewportWidth="108"
+    android:width="108dp">
+    <path
+        android:fillColor="#FFFFFFFF"
+        android:fillType="evenOdd"
+        android:pathData="M44,26 H59 L70,37 V68 A6,6 0 0 1 64,74 H44 A6,6 0 0 1 38,68 V32 A6,6 0 0 1 44,26 Z M44,38 h20 a1.5,1.5 0 0 1 0,3 h-20 a1.5,1.5 0 0 1 0,-3 Z M44,46 h20 a1.5,1.5 0 0 1 0,3 h-20 a1.5,1.5 0 0 1 0,-3 Z M44,54 h10 a1.5,1.5 0 0 1 0,3 h-10 a1.5,1.5 0 0 1 0,-3 Z M43.41,62.59 L49.41,68.59 L63.66,56.48 L60.34,53.52 L49.34,65.52 L52.59,59.41 L46.59,59.41 Z" />
+</vector>

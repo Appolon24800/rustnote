@@ -1,0 +1,147 @@
+package dev.appolon.rustnote
+
+import android.Manifest
+import android.app.Activity
+import android.app.NativeActivity
+import android.content.Intent
+import android.content.pm.PackageManager
+import android.os.Build
+import android.os.Bundle
+import android.util.Log
+import androidx.core.app.ActivityCompat
+import androidx.core.content.ContextCompat
+import com.journeyapps.barcodescanner.ScanIntentResult
+import com.journeyapps.barcodescanner.ScanOptions
+
+/**
+ * Hosts the Slint window. The Rust library draws everything.
+ *
+ * Kotlin adds what needs an Activity: the QR scanner, the permissions for the
+ * camera and the notifications, and the delivery of the links that opened the
+ * activity.
+ */
+class MainActivity : NativeActivity() {
+
+    /** Request of the scan in flight, if any. */
+    private var scanRequest: Int? = null
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        // Before the native side starts in `super.onCreate`: the app reads the
+        // system language as soon as its window exists.
+        NativeBridge.attach(applicationContext)
+        super.onCreate(savedInstanceState)
+        deliver(intent)
+        askNotificationPermissionOnce()
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        deliver(intent)
+    }
+
+    /** Hands the activity's link to the app, which reads it with `take_deep_link`. */
+    private fun deliver(intent: Intent) {
+        if (BuildConfig.DEBUG && intent.action == ACTION_PROBE) {
+            intent.getStringExtra(EXTRA_PROBE)?.let { Log.i(TAG, NativeBridge.probe(it)) }
+        }
+        if (intent.action == Intent.ACTION_VIEW && intent.data != null) {
+            NativeBridge.onDeepLink(intent.data.toString())
+        }
+    }
+
+    /**
+     * Android 13 and newer ask for the right to notify. The question comes
+     * once per installation, at the first start, and never again after a
+     * refusal.
+     */
+    private fun askNotificationPermissionOnce() {
+        val granted = ContextCompat.checkSelfPermission(
+            this,
+            Manifest.permission.POST_NOTIFICATIONS,
+        ) == PackageManager.PERMISSION_GRANTED
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU || granted) return
+
+        val preferences = getPreferences(MODE_PRIVATE)
+        if (preferences.getBoolean(KEY_NOTIFICATIONS_ASKED, false)) return
+        preferences.edit().putBoolean(KEY_NOTIFICATIONS_ASKED, true).apply()
+        ActivityCompat.requestPermissions(
+            this,
+            arrayOf(Manifest.permission.POST_NOTIFICATIONS),
+            REQUEST_NOTIFICATIONS,
+        )
+    }
+
+    /** Starts the QR scanner for Rust, which calls it on the Java main thread. */
+    fun startScan(requestId: Int) {
+        // One scan at a time: the one in flight ends as cancelled.
+        scanRequest?.let { NativeBridge.onQrResult(it, null) }
+        scanRequest = requestId
+        val camera = ContextCompat.checkSelfPermission(this, Manifest.permission.CAMERA)
+        if (camera == PackageManager.PERMISSION_GRANTED) {
+            launchScanner()
+        } else {
+            ActivityCompat.requestPermissions(this, arrayOf(Manifest.permission.CAMERA), REQUEST_CAMERA)
+        }
+    }
+
+    private fun launchScanner() {
+        val options = ScanOptions()
+            .setDesiredBarcodeFormats(ScanOptions.QR_CODE)
+            .setOrientationLocked(true)
+            .setBeepEnabled(false)
+            .setPrompt(getString(R.string.qr_prompt))
+        startActivityForResult(options.createScanIntent(this), REQUEST_SCAN)
+    }
+
+    override fun onRequestPermissionsResult(
+        requestCode: Int,
+        permissions: Array<out String>,
+        grantResults: IntArray,
+    ) {
+        if (requestCode == REQUEST_CAMERA) {
+            if (grantResults.firstOrNull() == PackageManager.PERMISSION_GRANTED) {
+                launchScanner()
+            } else {
+                finishScan(null)
+            }
+            return
+        }
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults)
+    }
+
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        if (requestCode == REQUEST_SCAN) {
+            finishScan(ScanIntentResult.parseActivityResult(resultCode, data)?.contents)
+            return
+        }
+        super.onActivityResult(requestCode, resultCode, data)
+    }
+
+    private fun finishScan(text: String?) {
+        val requestId = scanRequest ?: return
+        scanRequest = null
+        NativeBridge.onQrResult(requestId, text)
+    }
+
+    companion object {
+        private const val TAG = "Rustnote"
+        private const val ACTION_PROBE = "dev.appolon.rustnote.PROBE"
+        private const val EXTRA_PROBE = "probe"
+        private const val KEY_NOTIFICATIONS_ASKED = "notifications_asked"
+        private const val REQUEST_SCAN = 41001
+        private const val REQUEST_CAMERA = 41002
+        private const val REQUEST_NOTIFICATIONS = 41003
+
+        /** Entry of `Services::scan_qr_code`. */
+        @JvmStatic
+        fun scanQrCode(activity: Activity, requestId: Int) {
+            val main = activity as? MainActivity
+            if (main == null) {
+                NativeBridge.onQrResult(requestId, null)
+                return
+            }
+            main.startScan(requestId)
+        }
+    }
+}
