@@ -28,6 +28,8 @@ pub mod transport;
 
 pub use error::{Error, Result};
 pub use html::SessionAttributes;
-pub use session::{AuthInfo, Credentials, InstanceParams, PeriodRef, Request, Session, SessionConfig};
+pub use session::{
+    AuthInfo, Credentials, InstanceParams, PeriodRef, Request, Session, SessionConfig,
+};
 pub use space::Space;
 pub use transport::{Method, Response, Transport};
