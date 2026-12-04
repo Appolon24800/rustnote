@@ -1,0 +1,126 @@
+{
+  "liste": {
+    "_T": 24,
+    "V": [
+      {
+        "L": "Fixture text",
+        "N": "109#9OUz3yK-NGsPSMWOwyKXkudeFeHJwTMTq-oQPva6Uao",
+        "G": 3,
+        "P": 6,
+        "matieres": {
+          "_T": 24,
+          "V": [
+            {
+              "L": "Fixture text",
+              "N": "131#cwYjT1eh_4SDSVnks6WhIDWU1XHsxnEvKSrSDVXBHm4",
+              "volumeHoraire": "3h00"
+            }
+          ]
+        }
+      },
+      {
+        "L": "Fixture text",
+        "N": "109#Kl_o5A4yGFP_-qXdwotf9ilBjKGyNil9EbaULLtX1Rc",
+        "G": 3,
+        "P": 24,
+        "estProfesseurPrincipal": true,
+        "matieres": {
+          "_T": 24,
+          "V": [
+            {
+              "L": "Fixture text",
+              "N": "131#4mvTZpkgrOtHVUkxmscDWYbFiCxzo_b9CIVvCm3eQNY",
+              "volumeHoraire": "3h30"
+            },
+            {
+              "L": "Fixture text",
+              "N": "131#8uFmtrT7hkIYDJnwTOVDXHyNO09x5DAtphhlrxqw3Qw",
+              "servicePere": {
+                "_T": 24,
+                "V": {
+                  "L": "Fixture text",
+                  "N": "131#4mvTZpkgrOtHVUkxmscDWYbFiCxzo_b9CIVvCm3eQNY"
+                }
+              },
+              "estUneSousMatiere": true,
+              "libelleMatiere": "MATHÉMATIQUES",
+              "volumeHoraire": ""
+            },
+            {
+              "L": "Fixture text",
+              "N": "131#tqr89JQrp0O1UMPlddBR5qcObMhij3RADWMXjzvyzaY",
+              "servicePere": {
+                "_T": 24,
+                "V": {
+                  "L": "Fixture text",
+                  "N": "131#4mvTZpkgrOtHVUkxmscDWYbFiCxzo_b9CIVvCm3eQNY"
+                }
+              },
+              "estUneSousMatiere": true,
+              "libelleMatiere": "MATHÉMATIQUES",
+              "volumeHoraire": ""
+            }
+          ]
+        }
+      },
+      {
+        "L": "Fixture text",
+        "N": "109#6iNStb3tfVJIuCZuAm3-5k47s9gWAskLCVKSPRcpH8g",
+        "G": 3,
+        "P": 9,
+        "matieres": {
+          "_T": 24,
+          "V": [
+            {
+              "L": "Fixture text",
+              "N": "131#-V_zGKlDD2CL7_uMA8NCwdF17ap0v27YdgVGo1TwqIw",
+              "volumeHoraire": "1h30"
+            },
+            {
+              "L": "Fixture text",
+              "N": "131#TiMGJJqv-nTP4e2svsTN6d40vxYuk2LcA-Xni2dzlt8",
+              "volumeHoraire": "2h00"
+            }
+          ]
+        }
+      },
+      {
+        "L": "Fixture text",
+        "N": "109#4dPCwVK_i7Pv5BB8V74st3UeB6kKPskWu-I18-UvUOw",
+        "G": 3,
+        "P": 12,
+        "matieres": {
+          "_T": 24,
+          "V": [
+            {
+              "L": "Fixture text",
+              "N": "131#-m5MKHX8GgJE13A7X226GvEZoTyZ0TZJr8huu24RANk",
+              "volumeHoraire": "2h00"
+            }
+          ]
+        }
+      },
+      {
+        "L": "Fixture text",
+        "N": "109#bYJhTym0M_ohg_65Wg0dHcd4YzWnPBGdRhF0od2lZ9k",
+        "G": 3,
+        "P": 14,
+        "matieres": {
+          "_T": 24,
+          "V": [
+            {
+              "L": "Fixture text",
+              "N": "131#PYk6r-TcaMyBxar8Icwmt_a3VvUsFJXhbTGww2OsDfI",
+              "volumeHoraire": "4h00"
+            },
+            {
+              "L": "Fixture text",
+              "N": "131#hn2SwCjYvnknYrQ45vYsXs2rfBat9cQ1qCRVdglibeU",
+              "volumeHoraire": "2h00"
+            }
+          ]
+        }
+      }
+    ]
+  }
+}

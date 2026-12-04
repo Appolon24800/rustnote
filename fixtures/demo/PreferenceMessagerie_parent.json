@@ -1,0 +1,42 @@
+{
+  "uniquementParentEleve": false,
+  "heureAvant": 7,
+  "heureApres": 20,
+  "listeJoursOuvres": [
+    {
+      "jour": 1,
+      "actif": true
+    },
+    {
+      "jour": 2,
+      "actif": true
+    },
+    {
+      "jour": 3,
+      "actif": true
+    },
+    {
+      "jour": 4,
+      "actif": true
+    },
+    {
+      "jour": 5,
+      "actif": true
+    }
+  ],
+  "listeJoursNonOuvres": [
+    {
+      "jour": 6,
+      "actif": true
+    },
+    {
+      "jour": 7,
+      "actif": true
+    },
+    {
+      "estJourFerie": true,
+      "actif": true
+    }
+  ],
+  "messageAuto": ""
+}

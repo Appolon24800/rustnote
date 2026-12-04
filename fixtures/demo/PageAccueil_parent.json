@@ -1,0 +1,1970 @@
+{
+  "estDansUnePeriodeDeDeconnexion": true,
+  "infosDroitDeconnexion": {
+    "notes": {
+      "heurePublicationNote": 7,
+      "nombreJoursDecalagePublicationNote": 1
+    },
+    "taf": {
+      "heureDebutDesactivationPublication": 20,
+      "heureFinDesactivationPublication": 7
+    },
+    "messagerie": {
+      "listeJoursOuvresDeconnexion": [
+        "lundi",
+        "mardi",
+        "mercredi",
+        "jeudi",
+        "vendredi"
+      ],
+      "listeJoursNonOuvresDeconnexion": [
+        "samedi",
+        "dimanche"
+      ],
+      "avecJourFerieDeconnexion": true,
+      "heureAvantDeconnexion": 7,
+      "heureApresDeconnexion": 20
+    }
+  },
+  "vieScolaire": {
+    "L": "Fixture text",
+    "listeAbsences": {
+      "_T": 24,
+      "V": [
+        {
+          "N": "1#PhxYw4eYyopCkQSgzdcz7xJJi6ObxbQNi-pIK3KyJm8",
+          "G": 13,
+          "dateDebut": {
+            "_T": 7,
+            "V": "08/09/2026 08:00:00"
+          },
+          "dateFin": {
+            "_T": 7,
+            "V": "14/09/2026 18:00:00"
+          },
+          "ouverte": false,
+          "reglee": false,
+          "estMotifNonEncoreConnu": false,
+          "justifie": true,
+          "aJustifierParParents": false,
+          "etatJustification": 0,
+          "NbrHeures": "25h00",
+          "NbrJours": 9.0,
+          "justification": "",
+          "documents": {
+            "_T": 24,
+            "V": []
+          },
+          "listeMotifs": {
+            "_T": 24,
+            "V": [
+              {
+                "L": "Fixture text",
+                "N": "89#WhpydVb4VWxDYQlvHBM_B9yZOXcZK5qO9MwLUccbsiU"
+              }
+            ]
+          },
+          "page": {
+            "Onglet": 19,
+            "membre": {
+              "_T": 24,
+              "V": {
+                "L": "Fixture text",
+                "N": "46#2BCT5XzYEvlAE6i1XWyTzd6baSlGwJyIfTy8pSeaexg",
+                "P": 320
+              }
+            },
+            "Absence": 13,
+            "message": ""
+          }
+        },
+        {
+          "N": "1#X2r2pGPdGDPt_vlej1Do0IPsX4qseV19ksxlvrd2uaY",
+          "G": 13,
+          "avecSaisie": true,
+          "dateDebut": {
+            "_T": 7,
+            "V": "14/04/2027 08:00:00"
+          },
+          "dateFin": {
+            "_T": 7,
+            "V": "14/04/2027 13:00:00"
+          },
+          "ouverte": false,
+          "reglee": false,
+          "estMotifNonEncoreConnu": true,
+          "justifie": false,
+          "aJustifierParParents": true,
+          "etatJustification": 0,
+          "NbrHeures": "3h00",
+          "NbrJours": 1.0,
+          "justification": "",
+          "documents": {
+            "_T": 24,
+            "V": []
+          },
+          "listeMotifs": {
+            "_T": 24,
+            "V": []
+          },
+          "page": {
+            "Onglet": 19,
+            "membre": {
+              "_T": 24,
+              "V": {
+                "L": "Fixture text",
+                "N": "46#2BCT5XzYEvlAE6i1XWyTzd6baSlGwJyIfTy8pSeaexg",
+                "P": 320
+              }
+            },
+            "Absence": 13,
+            "message": ""
+          }
+        },
+        {
+          "N": "130#O1jzmgihReaX8MlScDr6JzmbgSOGz0dJWCRpY75GCq8",
+          "G": 42,
+          "estLieAUnIncident": false,
+          "dateDemande": {
+            "_T": 7,
+            "V": "09/09/2026 13:42:37"
+          },
+          "nature": {
+            "_T": 24,
+            "V": {
+              "L": "Fixture text",
+              "N": "99#Y8gyZ-FSan074nMK8P4QUOsyfxs2BUvwYgkE4TGsVNA",
+              "G": 0
+            }
+          },
+          "estUneExclusion": false,
+          "listeMotifs": {
+            "_T": 24,
+            "V": [
+              {
+                "L": "Fixture text",
+                "N": "94#19f6rcxR7gSNLLfxl7NxcLWWkPtuRtz0TcG44wMGCZk"
+              }
+            ]
+          },
+          "commentaire": "",
+          "circonstances": "",
+          "documentsCirconstances": {
+            "_T": 24,
+            "V": []
+          },
+          "decideur": {
+            "_T": 24,
+            "V": {
+              "N": "0",
+              "G": 2,
+              "fonction": {
+                "_T": 24,
+                "V": {
+                  "N": "0"
+                }
+              }
+            }
+          },
+          "dateDebut": {
+            "_T": 7,
+            "V": "31/08/2026"
+          },
+          "dateFin": {
+            "_T": 7,
+            "V": "31/08/2026"
+          },
+          "demandeur": {
+            "_T": 24,
+            "V": {
+              "L": "Fixture text",
+              "N": "106#VhePPTKPFS3e4LrqtJ1DsNsBcPJAbuEGLqZ2m8oGRVQ",
+              "G": 2,
+              "fonction": {
+                "_T": 24,
+                "V": {
+                  "N": "0"
+                }
+              }
+            }
+          },
+          "duree": 0.0,
+          "page": {
+            "Onglet": 19,
+            "membre": {
+              "_T": 24,
+              "V": {
+                "L": "Fixture text",
+                "N": "46#2BCT5XzYEvlAE6i1XWyTzd6baSlGwJyIfTy8pSeaexg",
+                "P": 320
+              }
+            },
+            "Absence": 42,
+            "message": ""
+          }
+        },
+        {
+          "N": "130#9Lp0ZnTorYcxcZaxaxKRCgASmPpcHR1EUuRqiS7CCJc",
+          "G": 71,
+          "estLieAUnIncident": false,
+          "dateDemande": {
+            "_T": 7,
+            "V": "09/09/2026 13:41:06"
+          },
+          "nature": {
+            "_T": 24,
+            "V": {
+              "L": "Fixture text",
+              "N": "99#7ZubGpnwqa8RAFPfj0_vzXRX9xzxw-eVuUby3UPCtiI",
+              "G": 10,
+              "estAvecARParent": true
+            }
+          },
+          "parentAAccuseDeReception": false,
+          "estUneExclusion": true,
+          "listeMotifs": {
+            "_T": 24,
+            "V": [
+              {
+                "L": "Fixture text",
+                "N": "94#19f6rcxR7gSNLLfxl7NxcLWWkPtuRtz0TcG44wMGCZk"
+              }
+            ]
+          },
+          "commentaire": "",
+          "circonstances": "",
+          "documentsCirconstances": {
+            "_T": 24,
+            "V": []
+          },
+          "decideur": {
+            "_T": 24,
+            "V": {
+              "N": "0",
+              "G": 2,
+              "fonction": {
+                "_T": 24,
+                "V": {
+                  "N": "0"
+                }
+              }
+            }
+          },
+          "dateDebut": {
+            "_T": 7,
+            "V": "11/11/2027 08:00:00"
+          },
+          "dateFin": {
+            "_T": 7,
+            "V": "16/11/2027 18:00:00"
+          },
+          "demandeur": {
+            "_T": 24,
+            "V": {
+              "L": "Fixture text",
+              "N": "106#VhePPTKPFS3e4LrqtJ1DsNsBcPJAbuEGLqZ2m8oGRVQ",
+              "G": 2,
+              "fonction": {
+                "_T": 24,
+                "V": {
+                  "N": "0"
+                }
+              }
+            }
+          },
+          "duree": 6.0,
+          "interditAcces": {
+            "_T": 26,
+            "V": "[1,2]"
+          }
+        },
+        {
+          "N": "1#ui2gAQIJFH7x7ToIgohiPyKbaNPDq-9MA76C89w9KVk",
+          "G": 13,
+          "dateDebut": {
+            "_T": 7,
+            "V": "18/09/2026 08:00:00"
+          },
+          "dateFin": {
+            "_T": 7,
+            "V": "24/09/2026 18:00:00"
+          },
+          "ouverte": false,
+          "reglee": false,
+          "estMotifNonEncoreConnu": false,
+          "justifie": true,
+          "aJustifierParParents": false,
+          "etatJustification": 0,
+          "NbrHeures": "24h00",
+          "NbrJours": 9.0,
+          "justification": "",
+          "documents": {
+            "_T": 24,
+            "V": []
+          },
+          "listeMotifs": {
+            "_T": 24,
+            "V": [
+              {
+                "L": "Fixture text",
+                "N": "89#L6Klg3y3V0MHKuttiRh-NrfjSPbbsioeIVEncHLFEIA"
+              }
+            ]
+          },
+          "page": {
+            "Onglet": 19,
+            "membre": {
+              "_T": 24,
+              "V": {
+                "L": "Fixture text",
+                "N": "46#2BCT5XzYEvlAE6i1XWyTzd6baSlGwJyIfTy8pSeaexg",
+                "P": 320
+              }
+            },
+            "Absence": 13,
+            "message": ""
+          }
+        }
+      ]
+    }
+  },
+  "travailAFaire": {
+    "listeTAF": {
+      "_T": 24,
+      "V": [
+        {
+          "N": "147#5hyVOAXIfdj1b-RpznBJCKpHuNpNivImksR9soYU7cQ",
+          "G": 0,
+          "matiere": {
+            "_T": 24,
+            "V": {
+              "L": "Fixture text",
+              "N": "79#36y6vfqEeBwho0zfaP_qzl11qKZNmENakQsRnbMxqFI"
+            }
+          },
+          "descriptif": {
+            "_T": 21,
+            "V": "<p>Fixture text</p>"
+          },
+          "ordre": 46287,
+          "pourLe": {
+            "_T": 7,
+            "V": "22/09/2026"
+          },
+          "donneLe": {
+            "_T": 7,
+            "V": "21/09/2026"
+          },
+          "CouleurFond": "#E0E5A4",
+          "couleurTexte": "#000000",
+          "niveauDifficulte": 0,
+          "duree": 0.0,
+          "listeDocumentJoint": {
+            "_T": 24,
+            "V": []
+          },
+          "TAFFait": false,
+          "avecRendu": true,
+          "genreRendu": 2,
+          "peuRendre": true
+        },
+        {
+          "N": "147#seYPmlJYR9lciHYfcxQ6THg-SGeL5nMchqVyRzdFc6s",
+          "G": 0,
+          "matiere": {
+            "_T": 24,
+            "V": {
+              "L": "Fixture text",
+              "N": "79#36y6vfqEeBwho0zfaP_qzl11qKZNmENakQsRnbMxqFI"
+            }
+          },
+          "descriptif": {
+            "_T": 21,
+            "V": "<p>Fixture text</p>"
+          },
+          "ordre": 46290,
+          "pourLe": {
+            "_T": 7,
+            "V": "25/09/2026"
+          },
+          "donneLe": {
+            "_T": 7,
+            "V": "22/09/2026"
+          },
+          "CouleurFond": "#E0E5A4",
+          "couleurTexte": "#000000",
+          "niveauDifficulte": 0,
+          "duree": 0.0,
+          "listeDocumentJoint": {
+            "_T": 24,
+            "V": []
+          },
+          "TAFFait": false
+        },
+        {
+          "N": "147#hiT7S_OaJLy44cPzBGL0B64Vg4JyzkgMCeNcSMJYcUk",
+          "G": 0,
+          "matiere": {
+            "_T": 24,
+            "V": {
+              "L": "Fixture text",
+              "N": "79#zX-klLYE5wPwL6A8UBc2P-LcfQDBY4q09I9QKdn8Z1o"
+            }
+          },
+          "descriptif": {
+            "_T": 21,
+            "V": "<p>Fixture text</p>"
+          },
+          "ordre": 46288,
+          "pourLe": {
+            "_T": 7,
+            "V": "23/09/2026"
+          },
+          "donneLe": {
+            "_T": 7,
+            "V": "16/09/2026"
+          },
+          "CouleurFond": "#173ED9",
+          "couleurTexte": "#FFFFFF",
+          "niveauDifficulte": 0,
+          "duree": 0.0,
+          "listeDocumentJoint": {
+            "_T": 24,
+            "V": []
+          },
+          "TAFFait": true
+        },
+        {
+          "N": "147#ldjKU_zZYOdL_nY4KSUTbJXeABYM3NAntBCvXtxcVhM",
+          "G": 0,
+          "matiere": {
+            "_T": 24,
+            "V": {
+              "L": "Fixture text",
+              "N": "79#7sgEdJP8DL5vHz6q32fAeL5jKU_MUoAGgYHusHCvBQ8"
+            }
+          },
+          "descriptif": {
+            "_T": 21,
+            "V": "<p>Fixture text</p>"
+          },
+          "ordre": 46287,
+          "pourLe": {
+            "_T": 7,
+            "V": "22/09/2026"
+          },
+          "donneLe": {
+            "_T": 7,
+            "V": "21/09/2026"
+          },
+          "CouleurFond": "#2338BB",
+          "couleurTexte": "#FFFFFF",
+          "niveauDifficulte": 0,
+          "duree": 0.0,
+          "listeDocumentJoint": {
+            "_T": 24,
+            "V": []
+          },
+          "TAFFait": false,
+          "avecRendu": true,
+          "genreRendu": 2,
+          "peuRendre": true
+        },
+        {
+          "N": "147#n6ACYcHO1p9tSHwf9yuN_wDlTR3LgtDZUifmEIHzw9k",
+          "G": 0,
+          "matiere": {
+            "_T": 24,
+            "V": {
+              "L": "Fixture text",
+              "N": "79#g_8xS46W6vLQGrYjbbnmg51-wXxrkIlkrNUNd5tN4nc"
+            }
+          },
+          "descriptif": {
+            "_T": 21,
+            "V": "<p>Fixture text</p>"
+          },
+          "ordre": 46287,
+          "pourLe": {
+            "_T": 7,
+            "V": "22/09/2026"
+          },
+          "donneLe": {
+            "_T": 7,
+            "V": "21/09/2026"
+          },
+          "CouleurFond": "#2BD5F3",
+          "couleurTexte": "#000000",
+          "niveauDifficulte": 0,
+          "duree": 0.0,
+          "listeDocumentJoint": {
+            "_T": 24,
+            "V": []
+          },
+          "TAFFait": true
+        }
+      ]
+    }
+  },
+  "agenda": {
+    "listeEvenements": [
+      {
+        "L": "Fixture text",
+        "N": "71#B1IkfpDAzvwoeI0f0ZBZbdB5zlbBzfY3ih44otkMaKw",
+        "G": 0,
+        "DateDebut": {
+          "_T": 7,
+          "V": "17/09/2026 14:00:00"
+        },
+        "DateFin": {
+          "_T": 7,
+          "V": "24/09/2026 17:00:00"
+        },
+        "datePublication": {
+          "_T": 7,
+          "V": "21/06/2025"
+        },
+        "Commentaire": "Fixture text",
+        "estConseilClasse": false,
+        "CouleurCellule": "#FFED00",
+        "listeFichiers": {
+          "_T": 24,
+          "V": []
+        },
+        "estPeriodique": false,
+        "listeEleves": [
+          "Fanny",
+          "Manon"
+        ]
+      },
+      {
+        "L": "Fixture text",
+        "N": "71#Gs6T2Ht0itUPdIirG3CwRR7D05VhKiIA-oYNvYHlhmo",
+        "G": 0,
+        "journeeEntiere": true,
+        "DateDebut": {
+          "_T": 7,
+          "V": "28/09/2026"
+        },
+        "DateFin": {
+          "_T": 7,
+          "V": "28/09/2026"
+        },
+        "datePublication": {
+          "_T": 7,
+          "V": "21/06/2025"
+        },
+        "Commentaire": "Fixture text",
+        "estConseilClasse": false,
+        "CouleurCellule": "#FFED00",
+        "listeFichiers": {
+          "_T": 24,
+          "V": []
+        },
+        "estPeriodique": false,
+        "listeEleves": [
+          "Fanny",
+          "Manon"
+        ]
+      },
+      {
+        "L": "Fixture text",
+        "N": "71#HurFodXJpMUbUeC1ugzat7Z8rHtuheGjzGZfkMoN_i4",
+        "G": 0,
+        "DateDebut": {
+          "_T": 7,
+          "V": "21/09/2026 17:00:00"
+        },
+        "DateFin": {
+          "_T": 7,
+          "V": "21/09/2026 19:00:00"
+        },
+        "datePublication": {
+          "_T": 7,
+          "V": "21/06/2025"
+        },
+        "Commentaire": "",
+        "estConseilClasse": false,
+        "CouleurCellule": "#FFED00",
+        "listeFichiers": {
+          "_T": 24,
+          "V": []
+        },
+        "estPeriodique": false,
+        "listeEleves": [
+          "Manon"
+        ]
+      },
+      {
+        "L": "Fixture text",
+        "N": "71#UnX0N_NXAKU6cuToGNm4fAJ6hEY63nHy8RJrqoNoeig",
+        "G": 0,
+        "journeeEntiere": true,
+        "DateDebut": {
+          "_T": 7,
+          "V": "05/10/2026"
+        },
+        "DateFin": {
+          "_T": 7,
+          "V": "05/10/2026"
+        },
+        "datePublication": {
+          "_T": 7,
+          "V": "21/06/2025"
+        },
+        "Commentaire": "Fixture text",
+        "estConseilClasse": false,
+        "CouleurCellule": "#FFED00",
+        "listeFichiers": {
+          "_T": 24,
+          "V": []
+        },
+        "estPeriodique": false,
+        "listeEleves": [
+          "Fanny",
+          "Manon"
+        ]
+      },
+      {
+        "L": "Fixture text",
+        "N": "71#1WsTvWU8E2mxY_rKyx453lHX19omKloyEjF-tWTwxaI",
+        "G": 0,
+        "journeeEntiere": true,
+        "DateDebut": {
+          "_T": 7,
+          "V": "12/10/2026"
+        },
+        "DateFin": {
+          "_T": 7,
+          "V": "12/10/2026"
+        },
+        "datePublication": {
+          "_T": 7,
+          "V": "21/06/2025"
+        },
+        "Commentaire": "Fixture text",
+        "estConseilClasse": false,
+        "CouleurCellule": "#A6CAF0",
+        "listeFichiers": {
+          "_T": 24,
+          "V": []
+        },
+        "estPeriodique": false,
+        "listeEleves": [
+          "Manon"
+        ]
+      }
+    ]
+  },
+  "dateSelectionnee": {
+    "_T": 7,
+    "V": "21/09/2026"
+  },
+  "jourCycleSelectionne": 0,
+  "avecCoursAnnule": true,
+  "prefsGrille": {
+    "genreRessource": 4
+  },
+  "ListeCours": [
+    {
+      "N": "29#EpsTVWx9BnO1srXBxnDfO5LvBvgjSLyxBeCftrMQvNE",
+      "G": 0,
+      "P": 392,
+      "place": 6,
+      "duree": 2,
+      "DateDuCours": {
+        "_T": 7,
+        "V": "21/09/2026 11:00:00"
+      },
+      "CouleurFond": "#FF8040",
+      "ListeContenus": {
+        "_T": 24,
+        "V": [
+          {
+            "L": "Fixture text",
+            "N": "79#kFbpmTcs_e9JlYEBkiU1PsBZvwgyV9phsgW5zfnVRbI",
+            "G": 16
+          },
+          {
+            "G": 3,
+            "L": "Fixture text"
+          },
+          {
+            "L": "Fixture text",
+            "N": "129#KROJ5fQvxkmIkIFx76__PPrb7AtaClELq7gmZ99UOrA",
+            "G": 17
+          }
+        ]
+      },
+      "AvecTafPublie": false,
+      "cahierDeTextes": {
+        "_T": 24,
+        "V": {
+          "N": "18#im7WBdOFynL4DD2B-BX_8IPIfhntKsJF3LYxrMaQt8U",
+          "originesCategorie": {
+            "_T": 24,
+            "V": []
+          }
+        }
+      },
+      "AvecCdT": true
+    },
+    {
+      "N": "29#IE7Z2flZJPCEPpXXsXfEAU0hlZZgHxtlsG-hVkKYkDg",
+      "G": 0,
+      "P": 397,
+      "place": 15,
+      "duree": 2,
+      "DateDuCours": {
+        "_T": 7,
+        "V": "21/09/2026 15:30:00"
+      },
+      "CouleurFond": "#80FF00",
+      "ListeContenus": {
+        "_T": 24,
+        "V": [
+          {
+            "L": "Fixture text",
+            "N": "79#saM7kx--AVRak1FZO2uywu3oUOY4SsUPUWwT6R_sBMw",
+            "G": 16
+          },
+          {
+            "G": 3,
+            "L": "Fixture text"
+          },
+          {
+            "L": "Fixture text",
+            "N": "129#-sfS0V42lXrbnG3vq3ANdpE0P1KHxqtdiDvoG8RmN1U",
+            "G": 17
+          }
+        ]
+      },
+      "AvecTafPublie": false,
+      "cahierDeTextes": {
+        "_T": 24,
+        "V": {
+          "N": "18#p3OpsrHTFsyoL195koNDZDpzjEY3ou-YUai2LjW10Yc",
+          "originesCategorie": {
+            "_T": 24,
+            "V": []
+          }
+        }
+      },
+      "AvecCdT": true
+    },
+    {
+      "N": "29#fskiGyatzoqrrHjgdVr6lBqX7jpe2zRuS81LaxFD0FU",
+      "G": 0,
+      "P": 415,
+      "place": 11,
+      "duree": 2,
+      "DateDuCours": {
+        "_T": 7,
+        "V": "21/09/2026 13:30:00"
+      },
+      "CouleurFond": "#050347",
+      "ListeContenus": {
+        "_T": 24,
+        "V": [
+          {
+            "L": "Fixture text",
+            "N": "79#2RjQhxr-sTqLoIfa4A6F4UyMb58uLgob6GnY6rP_EXA",
+            "G": 16
+          },
+          {
+            "G": 3,
+            "L": "Fixture text"
+          },
+          {
+            "L": "Fixture text",
+            "N": "129#4HyN0hOBpNTQtRVJpFq-YmUBUN4ma3LwWDRCOhV40ns",
+            "G": 17
+          }
+        ]
+      },
+      "AvecTafPublie": false,
+      "cahierDeTextes": {
+        "_T": 24,
+        "V": {
+          "N": "18#aAkK31yJ1U0RTbDOfQLyqqImLHGPw8G5hZKr-Slgw5M",
+          "originesCategorie": {
+            "_T": 24,
+            "V": []
+          }
+        }
+      },
+      "AvecCdT": true
+    },
+    {
+      "N": "29#bT7E6kQrtI0Hb0qSaG2oD5attJUho2HAvYjDoOiNuLk",
+      "G": 0,
+      "P": 383,
+      "place": 13,
+      "duree": 2,
+      "DateDuCours": {
+        "_T": 7,
+        "V": "21/09/2026 14:30:00"
+      },
+      "CouleurFond": "#E0E5A4",
+      "ListeContenus": {
+        "_T": 24,
+        "V": [
+          {
+            "L": "Fixture text",
+            "N": "79#36y6vfqEeBwho0zfaP_qzl11qKZNmENakQsRnbMxqFI",
+            "G": 16
+          },
+          {
+            "G": 3,
+            "L": "Fixture text"
+          },
+          {
+            "L": "Fixture text",
+            "N": "129#0VvxvxfhXwCc_IjNqg_eJpjCOv2VlL96-hJHZFJK9uM",
+            "G": 17
+          }
+        ]
+      },
+      "AvecTafPublie": false,
+      "cahierDeTextes": {
+        "_T": 24,
+        "V": {
+          "N": "18#QmABOkMydBbYV2yDkbbeMDLnXjzWt3hytZzto53hOb8",
+          "originesCategorie": {
+            "_T": 24,
+            "V": []
+          }
+        }
+      },
+      "AvecCdT": true
+    },
+    {
+      "N": "29#d-ww3CfpCWY63uS1SAywpbinDYlsY6ZSJw3XcUWTjOY",
+      "G": 0,
+      "P": 390,
+      "place": 4,
+      "duree": 2,
+      "DateDuCours": {
+        "_T": 7,
+        "V": "21/09/2026 10:00:00"
+      },
+      "CouleurFond": "#2BD5F3",
+      "ListeContenus": {
+        "_T": 24,
+        "V": [
+          {
+            "L": "Fixture text",
+            "N": "79#g_8xS46W6vLQGrYjbbnmg51-wXxrkIlkrNUNd5tN4nc",
+            "G": 16
+          },
+          {
+            "G": 3,
+            "L": "Fixture text"
+          },
+          {
+            "L": "Fixture text",
+            "N": "129#NmELYsTF4VhfKjXeocdn0rQ3Zo6Nu-FEHJ_YtEZaKLI",
+            "G": 17
+          }
+        ]
+      },
+      "AvecTafPublie": false,
+      "cahierDeTextes": {
+        "_T": 24,
+        "V": {
+          "N": "18#slJv6WOX7-8QY7KAgdwysLcse1u_e5clO-WIGocH4WY",
+          "originesCategorie": {
+            "_T": 24,
+            "V": []
+          }
+        }
+      },
+      "AvecCdT": true
+    },
+    {
+      "N": "29#XABkVx1cESmt-2D9e9VA8xWsW8ClnE1fN_f0CnQ9qmE",
+      "G": 0,
+      "P": 386,
+      "place": 2,
+      "duree": 2,
+      "DateDuCours": {
+        "_T": 7,
+        "V": "21/09/2026 09:00:00"
+      },
+      "CouleurFond": "#2338BB",
+      "ListeContenus": {
+        "_T": 24,
+        "V": [
+          {
+            "L": "Fixture text",
+            "N": "79#7sgEdJP8DL5vHz6q32fAeL5jKU_MUoAGgYHusHCvBQ8",
+            "G": 16
+          },
+          {
+            "G": 3,
+            "L": "Fixture text"
+          },
+          {
+            "L": "Fixture text",
+            "N": "129#uZ-bW13nvKNLUCF8lbiEewhFJFPKRFJrCFlxhBlahUk",
+            "G": 17
+          }
+        ]
+      },
+      "AvecTafPublie": false,
+      "cahierDeTextes": {
+        "_T": 24,
+        "V": {
+          "N": "18#b5lqpiGtDxher2WXP20jtb1V5FLh18x6ICS1wOb8XxQ",
+          "originesCategorie": {
+            "_T": 24,
+            "V": []
+          }
+        }
+      },
+      "AvecCdT": true
+    }
+  ],
+  "premierePlaceHebdoDuJour": 0,
+  "debutDemiPensionHebdo": 8,
+  "finDemiPensionHebdo": 11,
+  "absences": {
+    "joursCycle": {
+      "_T": 24,
+      "V": [
+        {
+          "jourCycle": 0,
+          "numeroSemaine": 4,
+          "DP": {
+            "midi": {
+              "icone": {
+                "text": "",
+                "delete": true
+              },
+              "hint": "Fixture text"
+            }
+          }
+        },
+        {
+          "jourCycle": 1,
+          "numeroSemaine": 4,
+          "DP": {
+            "midi": {
+              "icone": {
+                "text": "",
+                "check": true
+              },
+              "hint": "Fixture text"
+            }
+          }
+        },
+        {
+          "jourCycle": 2,
+          "numeroSemaine": 4,
+          "DP": {
+            "midi": {
+              "icone": {
+                "text": "",
+                "check": true
+              },
+              "hint": "Fixture text"
+            }
+          }
+        },
+        {
+          "jourCycle": 3,
+          "numeroSemaine": 4,
+          "DP": {
+            "midi": {
+              "icone": {
+                "text": "",
+                "delete": true
+              },
+              "hint": "Fixture text"
+            }
+          }
+        },
+        {
+          "jourCycle": 4,
+          "numeroSemaine": 4,
+          "DP": {
+            "midi": {
+              "icone": {
+                "text": "",
+                "check": true
+              },
+              "hint": "Fixture text"
+            }
+          }
+        }
+      ]
+    }
+  },
+  "recreations": {
+    "_T": 24,
+    "V": [
+      {
+        "L": "Fixture text",
+        "place": 4
+      }
+    ]
+  },
+  "elections": {
+    "listeElections": {
+      "_T": 24,
+      "V": []
+    }
+  },
+  "notes": {
+    "avecDetailDevoir": true,
+    "avecDetailService": true,
+    "listeDevoirs": {
+      "_T": 24,
+      "V": [
+        {
+          "N": "33#4Hxh4NdgAIOwWHekBYIkPyXq9Szk5xRYnTBEEp1oM2k",
+          "G": 59,
+          "note": {
+            "_T": 10,
+            "V": "19"
+          },
+          "bareme": {
+            "_T": 10,
+            "V": "20"
+          },
+          "baremeParDefaut": {
+            "_T": 10,
+            "V": "20"
+          },
+          "date": {
+            "_T": 7,
+            "V": "17/09/2026"
+          },
+          "service": {
+            "_T": 24,
+            "V": {
+              "L": "Fixture text",
+              "N": "131#n6Chcvmcloswn9BKIBLtzIYOJ_mzPUVN4EzKo80wf9Q",
+              "G": 12,
+              "couleur": "#2338BB"
+            }
+          },
+          "periode": {
+            "_T": 24,
+            "V": {
+              "L": "Fixture text",
+              "N": "105#La4qi6k-D9L4RNvrwvBkRB1Xx2X2ZlapmJmERoLOJVE"
+            }
+          },
+          "ListeThemes": {
+            "_T": 24,
+            "V": []
+          }
+        },
+        {
+          "N": "33#lFH1h8W9Qv8jSzfLy-lzZK_rigfB9zhFiLVnRFVI3es",
+          "G": 59,
+          "note": {
+            "_T": 10,
+            "V": "15"
+          },
+          "bareme": {
+            "_T": 10,
+            "V": "20"
+          },
+          "baremeParDefaut": {
+            "_T": 10,
+            "V": "20"
+          },
+          "date": {
+            "_T": 7,
+            "V": "14/09/2026"
+          },
+          "service": {
+            "_T": 24,
+            "V": {
+              "L": "Fixture text",
+              "N": "131#9hWQaooCXv3jcVJ2Ydn-PU7PwODXTm2Ix5A88WNwX0Y",
+              "G": 12,
+              "couleur": "#B6A6EB"
+            }
+          },
+          "periode": {
+            "_T": 24,
+            "V": {
+              "L": "Fixture text",
+              "N": "105#La4qi6k-D9L4RNvrwvBkRB1Xx2X2ZlapmJmERoLOJVE"
+            }
+          },
+          "ListeThemes": {
+            "_T": 24,
+            "V": []
+          }
+        },
+        {
+          "N": "33#KcR6VAhIVApSObWa8tJYD_8eDP0BrN8C0jvCuE97twQ",
+          "G": 59,
+          "note": {
+            "_T": 10,
+            "V": "14"
+          },
+          "bareme": {
+            "_T": 10,
+            "V": "20"
+          },
+          "baremeParDefaut": {
+            "_T": 10,
+            "V": "20"
+          },
+          "date": {
+            "_T": 7,
+            "V": "17/09/2026"
+          },
+          "service": {
+            "_T": 24,
+            "V": {
+              "L": "Fixture text",
+              "N": "131#n6Chcvmcloswn9BKIBLtzIYOJ_mzPUVN4EzKo80wf9Q",
+              "G": 12,
+              "couleur": "#2338BB"
+            }
+          },
+          "periode": {
+            "_T": 24,
+            "V": {
+              "L": "Fixture text",
+              "N": "105#muz6uEJaXwypcI_4J7OG5DyNeASgi9M4THAJA1vpFXI"
+            }
+          },
+          "ListeThemes": {
+            "_T": 24,
+            "V": []
+          }
+        }
+      ]
+    },
+    "page": {
+      "periode": {
+        "_T": 24,
+        "V": {
+          "L": "Fixture text",
+          "N": "105#muz6uEJaXwypcI_4J7OG5DyNeASgi9M4THAJA1vpFXI"
+        }
+      }
+    }
+  },
+  "competences": {
+    "listeEvaluations": {
+      "_T": 24,
+      "V": [
+        {
+          "L": "Fixture text",
+          "N": "52#AC8GNEEW19CZ0NmryNuFCslRgrWCNdMVBhP-HNVIWSA",
+          "G": 29,
+          "listeNiveauxDAcquisitions": {
+            "_T": 24,
+            "V": [
+              {
+                "L": "Fixture text",
+                "N": "93#b_8RXynkvhNmjJgMfRWtX50x-FN2uztwiLfDeMhi7q4",
+                "G": 2,
+                "abbreviation": "A",
+                "ordre": 9,
+                "pilier": {
+                  "_T": 24,
+                  "V": {
+                    "L": "Fixture text",
+                    "N": "107#MFMphKI00Lb9Hp7KClxBScFKdVV3tedgrRIzo7nsanU",
+                    "G": 0,
+                    "ordre": 51,
+                    "strPrefixes": ""
+                  }
+                },
+                "coefficient": 1,
+                "domaine": {
+                  "_T": 24,
+                  "V": {
+                    "L": "Fixture text",
+                    "N": "44#b6tL6suqPC1YimVpECZjNIU6g2VOlml7xUWeq31OjDU"
+                  }
+                },
+                "item": {
+                  "_T": 24,
+                  "V": {
+                    "L": "Fixture text",
+                    "N": "25#SQYh4seyo9wVIzpeKEajZAzVw7s0m6F0XEQ5o4uuMok"
+                  }
+                }
+              },
+              {
+                "L": "Fixture text",
+                "N": "93#z-mDfpWrYtrmUmdPJ2X8ddJgfozpvjYaAsKEBJh56Rs",
+                "G": 4,
+                "abbreviation": "C",
+                "ordre": 8,
+                "pilier": {
+                  "_T": 24,
+                  "V": {
+                    "L": "Fixture text",
+                    "N": "107#MFMphKI00Lb9Hp7KClxBScFKdVV3tedgrRIzo7nsanU",
+                    "G": 0,
+                    "ordre": 51,
+                    "strPrefixes": ""
+                  }
+                },
+                "coefficient": 1,
+                "domaine": {
+                  "_T": 24,
+                  "V": {
+                    "L": "Fixture text",
+                    "N": "44#b6tL6suqPC1YimVpECZjNIU6g2VOlml7xUWeq31OjDU"
+                  }
+                },
+                "item": {
+                  "_T": 24,
+                  "V": {
+                    "L": "Fixture text",
+                    "N": "25#f33VpPe3k6hP6QgAkvPrBnaTt811AMEwUMJZNJLF6DA"
+                  }
+                }
+              },
+              {
+                "L": "Fixture text",
+                "N": "93#xQL--S7l5d5wailgkrMglQxm83dok6A1iA9GvsCmDkw",
+                "G": 1,
+                "abbreviation": "A+",
+                "ordre": 7,
+                "pilier": {
+                  "_T": 24,
+                  "V": {
+                    "L": "Fixture text",
+                    "N": "107#MFMphKI00Lb9Hp7KClxBScFKdVV3tedgrRIzo7nsanU",
+                    "G": 0,
+                    "ordre": 51,
+                    "strPrefixes": ""
+                  }
+                },
+                "coefficient": 1,
+                "domaine": {
+                  "_T": 24,
+                  "V": {
+                    "L": "Fixture text",
+                    "N": "44#b6tL6suqPC1YimVpECZjNIU6g2VOlml7xUWeq31OjDU"
+                  }
+                },
+                "item": {
+                  "_T": 24,
+                  "V": {
+                    "L": "Fixture text",
+                    "N": "25#-_QfYgbgwREey8VQRSev7zsR9ukesnc21jpjr3BqiPM"
+                  }
+                }
+              },
+              {
+                "L": "Fixture text",
+                "N": "93#rxrPqCOypNa4i4czeQ8bTy_k9DwkZlQfuXXGisjviPc",
+                "G": 3,
+                "abbreviation": "B",
+                "ordre": 6,
+                "pilier": {
+                  "_T": 24,
+                  "V": {
+                    "L": "Fixture text",
+                    "N": "107#MFMphKI00Lb9Hp7KClxBScFKdVV3tedgrRIzo7nsanU",
+                    "G": 0,
+                    "ordre": 51,
+                    "strPrefixes": ""
+                  }
+                },
+                "coefficient": 1,
+                "domaine": {
+                  "_T": 24,
+                  "V": {
+                    "L": "Fixture text",
+                    "N": "44#b6tL6suqPC1YimVpECZjNIU6g2VOlml7xUWeq31OjDU"
+                  }
+                },
+                "item": {
+                  "_T": 24,
+                  "V": {
+                    "L": "Fixture text",
+                    "N": "25#fn-eRY_XW3FOXxdLoYymsZWCom97QcIjEYcaMc3Q2Vw"
+                  }
+                }
+              },
+              {
+                "L": "Fixture text",
+                "N": "93#rxrPqCOypNa4i4czeQ8bTy_k9DwkZlQfuXXGisjviPc",
+                "G": 3,
+                "abbreviation": "B",
+                "ordre": 5,
+                "pilier": {
+                  "_T": 24,
+                  "V": {
+                    "L": "Fixture text",
+                    "N": "107#MFMphKI00Lb9Hp7KClxBScFKdVV3tedgrRIzo7nsanU",
+                    "G": 0,
+                    "ordre": 51,
+                    "strPrefixes": ""
+                  }
+                },
+                "coefficient": 1,
+                "domaine": {
+                  "_T": 24,
+                  "V": {
+                    "L": "Fixture text",
+                    "N": "44#b6tL6suqPC1YimVpECZjNIU6g2VOlml7xUWeq31OjDU"
+                  }
+                },
+                "item": {
+                  "_T": 24,
+                  "V": {
+                    "L": "Fixture text",
+                    "N": "25#x2oZVdXkRP6HjJOC4pQNRLAS28tQ8mXJ7Ucsqwhb4XI"
+                  }
+                }
+              }
+            ]
+          },
+          "listePaliers": {
+            "_T": 24,
+            "V": [
+              {
+                "L": "Fixture text",
+                "N": "100#_H8WJgfYkU03C2yv2i6_j5UwHPW21Z197GRz53eC_84"
+              }
+            ]
+          },
+          "matiere": {
+            "_T": 24,
+            "V": {
+              "L": "Fixture text",
+              "N": "79#doCzrmnyS-1-guoBKIgTwkA0gnfXAMJkD1hMZ-KlbaQ",
+              "G": 16,
+              "couleur": "#E19C84",
+              "ordre": 13,
+              "serviceConcerne": {
+                "_T": 24,
+                "V": {
+                  "N": "131#lGZ_HmrRmTdetMzD73kMTl6mcqLI-KjQDJb_zhtEtNo",
+                  "G": 12
+                }
+              }
+            }
+          },
+          "ListeThemes": {
+            "_T": 24,
+            "V": []
+          },
+          "individu": {
+            "_T": 24,
+            "V": {
+              "L": "Fixture text",
+              "N": "109#qIemVVVJt8amCT9dEaa13-XoPN_kL-90djE1k9O4tOc"
+            }
+          },
+          "coefficient": 1,
+          "descriptif": "",
+          "date": {
+            "_T": 7,
+            "V": "17/09/2026"
+          },
+          "periode": {
+            "_T": 24,
+            "V": {
+              "L": "Fixture text",
+              "N": "105#La4qi6k-D9L4RNvrwvBkRB1Xx2X2ZlapmJmERoLOJVE"
+            }
+          }
+        },
+        {
+          "L": "Fixture text",
+          "N": "52#fsDIbHrQR4qa3yQIAg6TQtUXhFmhWWU86IRIKehhUUM",
+          "G": 29,
+          "listeNiveauxDAcquisitions": {
+            "_T": 24,
+            "V": [
+              {
+                "L": "Fixture text",
+                "N": "93#xQL--S7l5d5wailgkrMglQxm83dok6A1iA9GvsCmDkw",
+                "G": 1,
+                "abbreviation": "A+",
+                "ordre": 3,
+                "pilier": {
+                  "_T": 24,
+                  "V": {
+                    "L": "Fixture text",
+                    "N": "86#pXbbBwhKoy5TPGBg2trw_rWpIuMsqSiKgBBhDEqk_us",
+                    "G": 1,
+                    "strPrefixes": "D1.2, D2, D3"
+                  }
+                },
+                "coefficient": 1,
+                "domaine": {
+                  "_T": 24,
+                  "V": {
+                    "L": "Fixture text",
+                    "N": "44#ZIj2wJYGwe91Z4cD0IgXuJapCgLvd-ujVFljk5sAgjg"
+                  }
+                },
+                "item": {
+                  "_T": 24,
+                  "V": {
+                    "L": "Fixture text",
+                    "N": "25#JvGV5lqIPBm3k7uqV-9g3QoCllpF7zkNXi7f7QeqqM8"
+                  }
+                }
+              },
+              {
+                "L": "Fixture text",
+                "N": "93#b_8RXynkvhNmjJgMfRWtX50x-FN2uztwiLfDeMhi7q4",
+                "G": 2,
+                "abbreviation": "A",
+                "ordre": 2,
+                "pilier": {
+                  "_T": 24,
+                  "V": {
+                    "L": "Fixture text",
+                    "N": "86#pXbbBwhKoy5TPGBg2trw_rWpIuMsqSiKgBBhDEqk_us",
+                    "G": 1,
+                    "strPrefixes": "D1.2, D2, D3"
+                  }
+                },
+                "coefficient": 1,
+                "domaine": {
+                  "_T": 24,
+                  "V": {
+                    "L": "Fixture text",
+                    "N": "44#ZIj2wJYGwe91Z4cD0IgXuJapCgLvd-ujVFljk5sAgjg"
+                  }
+                },
+                "item": {
+                  "_T": 24,
+                  "V": {
+                    "L": "Fixture text",
+                    "N": "25#-V4zQQXSynnW9JZhYhy0mDvN4PJOovO3UrFRYYNW2Vk"
+                  }
+                }
+              },
+              {
+                "L": "Fixture text",
+                "N": "93#b_8RXynkvhNmjJgMfRWtX50x-FN2uztwiLfDeMhi7q4",
+                "G": 2,
+                "abbreviation": "A",
+                "ordre": 1,
+                "pilier": {
+                  "_T": 24,
+                  "V": {
+                    "L": "Fixture text",
+                    "N": "86#pXbbBwhKoy5TPGBg2trw_rWpIuMsqSiKgBBhDEqk_us",
+                    "G": 1,
+                    "strPrefixes": "D1.2, D2"
+                  }
+                },
+                "coefficient": 1,
+                "domaine": {
+                  "_T": 24,
+                  "V": {
+                    "L": "Fixture text",
+                    "N": "44#i95jiJUQ4VZGj45UihXS7Haxhh-VSKZNYyadXvyJDtg"
+                  }
+                },
+                "item": {
+                  "_T": 24,
+                  "V": {
+                    "L": "Fixture text",
+                    "N": "25#eRNi3mAdMMWhSyXkxX6v4fil5yXy-ecl3w13Hm3HBNI"
+                  }
+                }
+              }
+            ]
+          },
+          "listePaliers": {
+            "_T": 24,
+            "V": [
+              {
+                "L": "Fixture text",
+                "N": "100#2V-j0sFeefUK2Is6encOsr829ooKzsX7XbH6vORrw9s"
+              }
+            ]
+          },
+          "matiere": {
+            "_T": 24,
+            "V": {
+              "L": "Fixture text",
+              "N": "79#36y6vfqEeBwho0zfaP_qzl11qKZNmENakQsRnbMxqFI",
+              "G": 16,
+              "couleur": "#E0E5A4",
+              "ordre": 1,
+              "serviceConcerne": {
+                "_T": 24,
+                "V": {
+                  "N": "131#QC4HwriEeO-xKQRLydmvWJbOLn55MAzTiwOmDxBZVZA",
+                  "G": 12
+                }
+              }
+            }
+          },
+          "ListeThemes": {
+            "_T": 24,
+            "V": []
+          },
+          "individu": {
+            "_T": 24,
+            "V": {
+              "L": "Fixture text",
+              "N": "109#pFmgTaSYmcFOB56R70UjlMgTAOvMLl7yIwcsCeZxmNA"
+            }
+          },
+          "coefficient": 1,
+          "descriptif": "",
+          "date": {
+            "_T": 7,
+            "V": "14/09/2026"
+          },
+          "periode": {
+            "_T": 24,
+            "V": {
+              "L": "Fixture text",
+              "N": "105#La4qi6k-D9L4RNvrwvBkRB1Xx2X2ZlapmJmERoLOJVE"
+            }
+          }
+        },
+        {
+          "L": "Fixture text",
+          "N": "52#EYL9l4N3chE8AowbBe8F33ne0wbxQZL1yHSxNfJdHig",
+          "G": 29,
+          "listeNiveauxDAcquisitions": {
+            "_T": 24,
+            "V": [
+              {
+                "L": "Fixture text",
+                "N": "93#xQL--S7l5d5wailgkrMglQxm83dok6A1iA9GvsCmDkw",
+                "G": 1,
+                "abbreviation": "A+",
+                "ordre": 10,
+                "pilier": {
+                  "_T": 24,
+                  "V": {
+                    "L": "Fixture text",
+                    "N": "107#MFMphKI00Lb9Hp7KClxBScFKdVV3tedgrRIzo7nsanU",
+                    "G": 0,
+                    "ordre": 51,
+                    "strPrefixes": ""
+                  }
+                },
+                "coefficient": 1,
+                "domaine": {
+                  "_T": 24,
+                  "V": {
+                    "L": "Fixture text",
+                    "N": "44#fSe58KwI8--qh5uH3a1aPOfmY0MHUSbVd3jerCaLIKI"
+                  }
+                },
+                "item": {
+                  "_T": 24,
+                  "V": {
+                    "L": "Fixture text",
+                    "N": "25#vpdriV-9S__HbGqJxLEsYDK0ZkpV5AbMUi-H_JYZfAo"
+                  }
+                }
+              },
+              {
+                "L": "Fixture text",
+                "N": "93#rxrPqCOypNa4i4czeQ8bTy_k9DwkZlQfuXXGisjviPc",
+                "G": 3,
+                "abbreviation": "B",
+                "ordre": 9,
+                "pilier": {
+                  "_T": 24,
+                  "V": {
+                    "L": "Fixture text",
+                    "N": "107#MFMphKI00Lb9Hp7KClxBScFKdVV3tedgrRIzo7nsanU",
+                    "G": 0,
+                    "ordre": 51,
+                    "strPrefixes": ""
+                  }
+                },
+                "coefficient": 1,
+                "domaine": {
+                  "_T": 24,
+                  "V": {
+                    "L": "Fixture text",
+                    "N": "44#fSe58KwI8--qh5uH3a1aPOfmY0MHUSbVd3jerCaLIKI"
+                  }
+                },
+                "item": {
+                  "_T": 24,
+                  "V": {
+                    "L": "Fixture text",
+                    "N": "25#37skZg_aGPdPUxulpLM8xezsirWZJ9lo8llPlYsbFEs"
+                  }
+                }
+              },
+              {
+                "L": "Fixture text",
+                "N": "93#z-mDfpWrYtrmUmdPJ2X8ddJgfozpvjYaAsKEBJh56Rs",
+                "G": 4,
+                "abbreviation": "C",
+                "ordre": 8,
+                "pilier": {
+                  "_T": 24,
+                  "V": {
+                    "L": "Fixture text",
+                    "N": "107#MFMphKI00Lb9Hp7KClxBScFKdVV3tedgrRIzo7nsanU",
+                    "G": 0,
+                    "ordre": 51,
+                    "strPrefixes": ""
+                  }
+                },
+                "coefficient": 1,
+                "domaine": {
+                  "_T": 24,
+                  "V": {
+                    "L": "Fixture text",
+                    "N": "44#fSe58KwI8--qh5uH3a1aPOfmY0MHUSbVd3jerCaLIKI"
+                  }
+                },
+                "item": {
+                  "_T": 24,
+                  "V": {
+                    "L": "Fixture text",
+                    "N": "25#Q5fQzTR4r6-yGJKSOsSM1mCNDUOt5vPB0NY2CXYN8ZM"
+                  }
+                }
+              },
+              {
+                "L": "Fixture text",
+                "N": "93#b_8RXynkvhNmjJgMfRWtX50x-FN2uztwiLfDeMhi7q4",
+                "G": 2,
+                "abbreviation": "A",
+                "ordre": 7,
+                "pilier": {
+                  "_T": 24,
+                  "V": {
+                    "L": "Fixture text",
+                    "N": "107#MFMphKI00Lb9Hp7KClxBScFKdVV3tedgrRIzo7nsanU",
+                    "G": 0,
+                    "ordre": 51,
+                    "strPrefixes": ""
+                  }
+                },
+                "coefficient": 1,
+                "domaine": {
+                  "_T": 24,
+                  "V": {
+                    "L": "Fixture text",
+                    "N": "44#fSe58KwI8--qh5uH3a1aPOfmY0MHUSbVd3jerCaLIKI"
+                  }
+                },
+                "item": {
+                  "_T": 24,
+                  "V": {
+                    "L": "Fixture text",
+                    "N": "25#xtHLCqKqNrKe7STxBmK5tPBTI2A85-kBc5IGBvBrUa8"
+                  }
+                }
+              },
+              {
+                "L": "Fixture text",
+                "N": "93#rxrPqCOypNa4i4czeQ8bTy_k9DwkZlQfuXXGisjviPc",
+                "G": 3,
+                "abbreviation": "B",
+                "ordre": 6,
+                "pilier": {
+                  "_T": 24,
+                  "V": {
+                    "L": "Fixture text",
+                    "N": "107#MFMphKI00Lb9Hp7KClxBScFKdVV3tedgrRIzo7nsanU",
+                    "G": 0,
+                    "ordre": 51,
+                    "strPrefixes": ""
+                  }
+                },
+                "coefficient": 1,
+                "domaine": {
+                  "_T": 24,
+                  "V": {
+                    "L": "Fixture text",
+                    "N": "44#fSe58KwI8--qh5uH3a1aPOfmY0MHUSbVd3jerCaLIKI"
+                  }
+                },
+                "item": {
+                  "_T": 24,
+                  "V": {
+                    "L": "Fixture text",
+                    "N": "25#mgw5z3I2AncvcQ96Z01GD_CZAjm_A-5q6v8K5aGw7Ag"
+                  }
+                }
+              }
+            ]
+          },
+          "listePaliers": {
+            "_T": 24,
+            "V": [
+              {
+                "L": "Fixture text",
+                "N": "100#_H8WJgfYkU03C2yv2i6_j5UwHPW21Z197GRz53eC_84"
+              }
+            ]
+          },
+          "matiere": {
+            "_T": 24,
+            "V": {
+              "L": "Fixture text",
+              "N": "79#doCzrmnyS-1-guoBKIgTwkA0gnfXAMJkD1hMZ-KlbaQ",
+              "G": 16,
+              "couleur": "#E19C84",
+              "ordre": 13,
+              "serviceConcerne": {
+                "_T": 24,
+                "V": {
+                  "N": "131#lGZ_HmrRmTdetMzD73kMTl6mcqLI-KjQDJb_zhtEtNo",
+                  "G": 12
+                }
+              }
+            }
+          },
+          "ListeThemes": {
+            "_T": 24,
+            "V": []
+          },
+          "individu": {
+            "_T": 24,
+            "V": {
+              "L": "Fixture text",
+              "N": "109#qIemVVVJt8amCT9dEaa13-XoPN_kL-90djE1k9O4tOc"
+            }
+          },
+          "coefficient": 1,
+          "descriptif": "",
+          "date": {
+            "_T": 7,
+            "V": "10/09/2026"
+          },
+          "periode": {
+            "_T": 24,
+            "V": {
+              "L": "Fixture text",
+              "N": "105#La4qi6k-D9L4RNvrwvBkRB1Xx2X2ZlapmJmERoLOJVE"
+            }
+          }
+        }
+      ]
+    },
+    "page": {
+      "periode": {
+        "_T": 24,
+        "V": {
+          "L": "Fixture text",
+          "N": "105#La4qi6k-D9L4RNvrwvBkRB1Xx2X2ZlapmJmERoLOJVE"
+        }
+      }
+    }
+  },
+  "devoirSurveille": {
+    "listeDS": {
+      "_T": 24,
+      "V": [
+        {
+          "L": "Fixture text",
+          "N": "27#yjJrKcmSewpk48LijHlgFqxYFAreIdsD0Fcl6KhB13o",
+          "G": 0,
+          "matiere": {
+            "_T": 24,
+            "V": {
+              "L": "Fixture text",
+              "N": "79#kcn6wozqbslBZw9Ct9hjhT4fL4jSZjI-UspaddY-u6w"
+            }
+          },
+          "couleur": "#E55748",
+          "dateDebut": {
+            "_T": 7,
+            "V": "14/01/2027 11:00:00"
+          },
+          "dateFin": {
+            "_T": 7,
+            "V": "14/01/2027 12:00:00"
+          },
+          "listeSalles": {
+            "_T": 24,
+            "V": [
+              {
+                "L": "Fixture text",
+                "N": "129#zFOb9GaWctn-BdZbFdepmdwv-sbX44If0C4WDtq6HVU"
+              }
+            ]
+          }
+        }
+      ]
+    }
+  },
+  "enseignementADistance": {
+    "jours": {
+      "_T": 24,
+      "V": [
+        {
+          "G": 1,
+          "setOfDJCours": {
+            "_T": 26,
+            "V": "[0,1]"
+          },
+          "date": {
+            "_T": 7,
+            "V": "21/09/2026"
+          },
+          "enEtablissement": true,
+          "aDistance": false,
+          "jourEntier": true,
+          "setOfDJTravaille": {
+            "_T": 26,
+            "V": "[0,1]"
+          },
+          "listeVisios": {
+            "_T": 24,
+            "V": []
+          }
+        },
+        {
+          "G": 2,
+          "setOfDJCours": {
+            "_T": 26,
+            "V": "[0,1]"
+          },
+          "date": {
+            "_T": 7,
+            "V": "22/09/2026"
+          },
+          "enEtablissement": true,
+          "aDistance": false,
+          "jourEntier": true,
+          "setOfDJTravaille": {
+            "_T": 26,
+            "V": "[0,1]"
+          },
+          "listeVisios": {
+            "_T": 24,
+            "V": []
+          }
+        },
+        {
+          "G": 3,
+          "setOfDJCours": {
+            "_T": 26,
+            "V": "[0]"
+          },
+          "date": {
+            "_T": 7,
+            "V": "23/09/2026"
+          },
+          "enEtablissement": true,
+          "aDistance": false,
+          "jourEntier": false,
+          "setOfDJTravaille": {
+            "_T": 26,
+            "V": "[0]"
+          },
+          "listeVisios": {
+            "_T": 24,
+            "V": []
+          }
+        },
+        {
+          "G": 4,
+          "setOfDJCours": {
+            "_T": 26,
+            "V": "[0,1]"
+          },
+          "date": {
+            "_T": 7,
+            "V": "24/09/2026"
+          },
+          "enEtablissement": true,
+          "aDistance": false,
+          "jourEntier": true,
+          "setOfDJTravaille": {
+            "_T": 26,
+            "V": "[0,1]"
+          },
+          "listeVisios": {
+            "_T": 24,
+            "V": []
+          }
+        },
+        {
+          "G": 5,
+          "setOfDJCours": {
+            "_T": 26,
+            "V": "[0,1]"
+          },
+          "date": {
+            "_T": 7,
+            "V": "25/09/2026"
+          },
+          "enEtablissement": true,
+          "aDistance": false,
+          "jourEntier": true,
+          "setOfDJTravaille": {
+            "_T": 26,
+            "V": "[0,1]"
+          },
+          "listeVisios": {
+            "_T": 24,
+            "V": []
+          }
+        }
+      ]
+    },
+    "actif": false
+  },
+  "kiosque": {
+    "listeRessources": {
+      "_T": 24,
+      "V": []
+    }
+  },
+  "lienUtile": {
+    "titre": "Liens et numéros utiles",
+    "listeLiens": {
+      "_T": 24,
+      "V": [
+        {
+          "L": "Fixture text",
+          "commentaire": "",
+          "url": "https://example.invalid/fixture"
+        },
+        {
+          "L": "Fixture text",
+          "commentaire": "",
+          "url": "https://example.invalid/fixture"
+        },
+        {
+          "L": "Fixture text",
+          "commentaire": "",
+          "url": "https://example.invalid/fixture"
+        },
+        {
+          "L": "Fixture text",
+          "commentaire": "",
+          "url": "https://example.invalid/fixture"
+        }
+      ]
+    }
+  },
+  "partenaireCDI": {},
+  "voteElecMembreBureau": {
+    "listeOperationsEP": {
+      "_T": 24,
+      "V": []
+    }
+  },
+  "voteElecElecteur": {
+    "listeOperationsEP": {
+      "_T": 24,
+      "V": []
+    }
+  },
+  "documentsASigner": {
+    "nombreDocumentsDocumentsSignatures": 0
+  }
+}

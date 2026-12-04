@@ -1,0 +1,92 @@
+{
+  "ListeEvenements": [
+    {
+      "L": "Fixture text",
+      "N": "71#Dw9TcKwNyI4gmVOBEVpV81PJJJc8bSQxuIFUWs7-UTc",
+      "G": 0,
+      "DateDebut": {
+        "_T": 7,
+        "V": "17/09/2026 14:00:00"
+      },
+      "DateFin": {
+        "_T": 7,
+        "V": "24/09/2026 17:00:00"
+      },
+      "datePublication": {
+        "_T": 7,
+        "V": "21/06/2025"
+      },
+      "Commentaire": "Fixture text",
+      "estConseilClasse": false,
+      "CouleurCellule": "#FFED00",
+      "listeFichiers": {
+        "_T": 24,
+        "V": []
+      },
+      "estPeriodique": false
+    }
+  ],
+  "listeFamilles": {
+    "_T": 24,
+    "V": [
+      {
+        "L": "Fixture text",
+        "N": "57#VrRz2wZz-9kSIPdL7p2UfjrCGwGDT9QE5tqdbXBGUT4",
+        "couleur": "#A6CAF0"
+      },
+      {
+        "L": "Fixture text",
+        "N": "57#cTi2htZgodLZPpXz_2r4LciGeIi4WmvgdzwrvyPuE9g",
+        "couleur": "#FFED00"
+      },
+      {
+        "L": "Fixture text",
+        "N": "57#Us61WaPPfdlKeJI-9OvRAAYhK2-1EZq5RUSPEtu3GOE",
+        "couleur": "#7CB927"
+      },
+      {
+        "L": "Fixture text",
+        "N": "57#jOfwJ98J4VcU_5NMROZ9BjWFXtdqvL3xwRQc5m58hmk",
+        "couleur": "#E73A1F"
+      },
+      {
+        "L": "Fixture text",
+        "N": "57#0MStNsS1GaO563IHsSELbk673dDxjyrNBzcPhSYvPJU",
+        "couleur": "#FF8C00"
+      }
+    ]
+  },
+  "listeJourDansMois": {
+    "_T": 24,
+    "V": [
+      {
+        "L": "Fixture text",
+        "P": 1
+      },
+      {
+        "L": "Fixture text",
+        "P": 2
+      },
+      {
+        "L": "Fixture text",
+        "P": 3
+      },
+      {
+        "L": "Fixture text",
+        "P": 4
+      },
+      {
+        "L": "Fixture text",
+        "P": 5
+      }
+    ]
+  },
+  "dateDebutPrevisionnel": {
+    "_T": 7,
+    "V": "21/08/2026"
+  },
+  "dateFinPrevisionnel": {
+    "_T": 7,
+    "V": "15/10/2027"
+  }
+}

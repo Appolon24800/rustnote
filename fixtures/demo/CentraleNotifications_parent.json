@@ -1,0 +1,35 @@
+{
+  "liste": {
+    "_T": 24,
+    "V": [
+      {
+        "L": "Fixture text",
+        "ident": "secMessagerie",
+        "liste": {
+          "_T": 24,
+          "V": [
+            {
+              "type": 2,
+              "action": 2,
+              "id": "insh_IdDiscussions",
+              "titre": {
+                "_T": 21,
+                "V": ""
+              },
+              "message": {
+                "_T": 21,
+                "V": "Fixture text"
+              },
+              "compteur": 1,
+              "modalites": {
+                "_T": 26,
+                "V": "[0]"
+              }
+            }
+          ]
+        }
+      }
+    ]
+  },
+  "nbNotifs": 1
+}

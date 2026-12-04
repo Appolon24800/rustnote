@@ -1,0 +1,192 @@
+{
+  "listeEtiquettes": {
+    "_T": 24,
+    "V": [
+      {
+        "L": "Fixture text",
+        "N": "51#nDFYoGuPZ26zbSo14Zcddzhy35bA4RTci8dp5LBHGvA",
+        "G": 4
+      },
+      {
+        "L": "Fixture text",
+        "N": "51#HgJgdDcYnow3n-Ack3UuiZO54jpHl_QKZRX8WIgqNDs",
+        "G": 5
+      }
+    ]
+  },
+  "listeMessagerie": {
+    "_T": 24,
+    "V": [
+      {
+        "N": "0",
+        "estUneDiscussion": true,
+        "nombreMessages": 2,
+        "objet": "Fixture text",
+        "listePossessionsMessages": {
+          "_T": 24,
+          "V": [
+            {
+              "N": "108#uIJAOFhLDWi852MLIRy-Qg1gDwzMo7Usea2CWPioXAE"
+            },
+            {
+              "N": "108#gMv0bwvHqF15irP46mgaVcYQeRgllT8g47YpSU8BfXg"
+            }
+          ]
+        },
+        "avecReponse": true,
+        "messagePourParticipants": {
+          "_T": 24,
+          "V": {
+            "N": "85#vUHiVtjLErQ4zIpzBoXRnbAci4jN7c7AXhAK0fbPgS0"
+          }
+        },
+        "nbPublic": 3,
+        "initiateur": "M. PROFESSEUR M.",
+        "dernierPossessionMessage": {
+          "_T": 24,
+          "V": {
+            "N": "108#gMv0bwvHqF15irP46mgaVcYQeRgllT8g47YpSU8BfXg"
+          }
+        },
+        "messageFenetre": {
+          "_T": 24,
+          "V": {
+            "N": "85#vUHiVtjLErQ4zIpzBoXRnbAci4jN7c7AXhAK0fbPgS0",
+            "G": 0
+          }
+        },
+        "lu": true,
+        "libelleDate": "24/11/22",
+        "estNonPossede": false,
+        "profondeur": 0
+      },
+      {
+        "N": "0",
+        "estUneDiscussion": true,
+        "nombreMessages": 1,
+        "objet": "Fixture text",
+        "listePossessionsMessages": {
+          "_T": 24,
+          "V": [
+            {
+              "N": "108#uIJAOFhLDWi852MLIRy-Qg1gDwzMo7Usea2CWPioXAE"
+            }
+          ]
+        },
+        "avecReponse": true,
+        "messagePourParticipants": {
+          "_T": 24,
+          "V": {
+            "N": "85#11AzL3pLe3MVYDv6qzXJ4eF_ReoFMw37TWgRY0qBakw"
+          }
+        },
+        "public": "M. PROFESSEUR M.",
+        "initiateur": "M. PROFESSEUR M.",
+        "lu": true,
+        "libelleDate": "24/11/22",
+        "estNonPossede": false,
+        "indicePere": 0,
+        "profondeur": 1
+      },
+      {
+        "N": "85#11AzL3pLe3MVYDv6qzXJ4eF_ReoFMw37TWgRY0qBakw",
+        "listePossessionsMessages": {
+          "_T": 24,
+          "V": [
+            {
+              "N": "108#uIJAOFhLDWi852MLIRy-Qg1gDwzMo7Usea2CWPioXAE"
+            }
+          ]
+        },
+        "estNonPossede": false,
+        "indicePere": 1,
+        "profondeur": 2
+      },
+      {
+        "N": "0",
+        "estUneDiscussion": true,
+        "nombreMessages": 2,
+        "objet": "Fixture text",
+        "listePossessionsMessages": {
+          "_T": 24,
+          "V": [
+            {
+              "N": "108#rpxRwF4LFcYMFGpm1t48H7bh3p43R45HyY1DC29m3v0"
+            },
+            {
+              "N": "108#0hjnS0BW2-fO1c5gMLj5KUo47R2Ja9fsuuB5f7rn2ak"
+            }
+          ]
+        },
+        "avecReponse": true,
+        "messagePourParticipants": {
+          "_T": 24,
+          "V": {
+            "N": "85#DvuqaBfMyZ7eVtCfho4A3ls99Y_SRNT8bsAHZGAWuJE"
+          }
+        },
+        "nbNonLus": 1,
+        "public": "M. PROFESSEUR M.",
+        "dernierPossessionMessage": {
+          "_T": 24,
+          "V": {
+            "N": "108#0hjnS0BW2-fO1c5gMLj5KUo47R2Ja9fsuuB5f7rn2ak"
+          }
+        },
+        "fermable": true,
+        "messageFenetre": {
+          "_T": 24,
+          "V": {
+            "N": "85#DvuqaBfMyZ7eVtCfho4A3ls99Y_SRNT8bsAHZGAWuJE",
+            "G": 0
+          }
+        },
+        "avecModifObjet": true,
+        "libelleDate": "20/10/22",
+        "estNonPossede": false,
+        "profondeur": 0
+      },
+      {
+        "N": "0",
+        "estUneDiscussion": true,
+        "nombreMessages": 1,
+        "objet": "Fixture text",
+        "listePossessionsMessages": {
+          "_T": 24,
+          "V": [
+            {
+              "N": "108#53EupcrrrElkhJ4ku_svREiVAdkWKvG5emn66smesX4"
+            }
+          ]
+        },
+        "messagePourParticipants": {
+          "_T": 24,
+          "V": {
+            "N": "85#fexfHd_C8XECVXPWAZSoSxseZPGXTl6EL6VVQdvB6tg"
+          }
+        },
+        "nbPublic": 3,
+        "initiateur": "SUPERVISEUR",
+        "dernierPossessionMessage": {
+          "_T": 24,
+          "V": {
+            "N": "108#53EupcrrrElkhJ4ku_svREiVAdkWKvG5emn66smesX4"
+          }
+        },
+        "messageFenetre": {
+          "_T": 24,
+          "V": {
+            "N": "85#fexfHd_C8XECVXPWAZSoSxseZPGXTl6EL6VVQdvB6tg",
+            "G": 0
+          }
+        },
+        "lu": true,
+        "libelleDate": "22/08/19",
+        "ferme": true,
+        "estNonPossede": false,
+        "profondeur": 0
+      }
+    ]
+  },
+  "messagerieDesactivee": true
+}

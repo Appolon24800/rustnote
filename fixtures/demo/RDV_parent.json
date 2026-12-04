@@ -1,0 +1,43 @@
+{
+  "listeRDV": {
+    "_T": 24,
+    "V": []
+  },
+  "lieux": {
+    "_T": 24,
+    "V": [
+      {
+        "L": "Fixture text",
+        "N": "129#KOCKOL8czYT2NfxWDIjT6LwOacEkAsuqsw4fgzDUaD0",
+        "G": 17,
+        "P": 2
+      },
+      {
+        "L": "Fixture text",
+        "N": "75#RfPtjTj4XQpT58HiBIQa7d5h5bFcRvbeFdQlT4dK3E8",
+        "G": 82,
+        "P": 4
+      },
+      {
+        "L": "Fixture text",
+        "N": "129#3Fh5ypqCZfU82dvMYwa0F3I0Dti_kJPORYrcWYOSJWQ",
+        "G": 17,
+        "P": 3
+      },
+      {
+        "L": "Fixture text",
+        "N": "129#PGR2Fcr7E27phlbD5AKDTjhkFhRFMTiJ47ghji6b3eY",
+        "G": 17,
+        "P": 4
+      },
+      {
+        "L": "Fixture text",
+        "N": "129#kHAfcaMEuO89sjUynNMQcoC-HBYWx4My_Pg1EPGN624",
+        "G": 17,
+        "P": 5
+      }
+    ]
+  },
+  "telephone": "Fixture text",
+  "indTelephone": "33"
+}

@@ -1,0 +1,124 @@
+{
+  "ListeEvenements": [
+    {
+      "L": "Fixture text",
+      "N": "71#B1IkfpDAzvwoeI0f0ZBZbdB5zlbBzfY3ih44otkMaKw",
+      "G": 0,
+      "DateDebut": {
+        "_T": 7,
+        "V": "17/09/2026 14:00:00"
+      },
+      "DateFin": {
+        "_T": 7,
+        "V": "24/09/2026 17:00:00"
+      },
+      "datePublication": {
+        "_T": 7,
+        "V": "21/06/2025"
+      },
+      "Commentaire": "Fixture text",
+      "estConseilClasse": false,
+      "CouleurCellule": "#FFED00",
+      "listeFichiers": {
+        "_T": 24,
+        "V": []
+      },
+      "estPeriodique": false,
+      "listeEleves": [
+        "Fanny",
+        "Manon"
+      ]
+    },
+    {
+      "L": "Fixture text",
+      "N": "71#HurFodXJpMUbUeC1ugzat7Z8rHtuheGjzGZfkMoN_i4",
+      "G": 0,
+      "DateDebut": {
+        "_T": 7,
+        "V": "21/09/2026 17:00:00"
+      },
+      "DateFin": {
+        "_T": 7,
+        "V": "21/09/2026 19:00:00"
+      },
+      "datePublication": {
+        "_T": 7,
+        "V": "21/06/2025"
+      },
+      "Commentaire": "",
+      "estConseilClasse": false,
+      "CouleurCellule": "#FFED00",
+      "listeFichiers": {
+        "_T": 24,
+        "V": []
+      },
+      "estPeriodique": false,
+      "listeEleves": [
+        "Manon"
+      ]
+    }
+  ],
+  "listeFamilles": {
+    "_T": 24,
+    "V": [
+      {
+        "L": "Fixture text",
+        "N": "57#nsiM8zypdJg7Fqd2VhRS-yrz0Y3YKTUWDUYRavy3eyg",
+        "couleur": "#A6CAF0"
+      },
+      {
+        "L": "Fixture text",
+        "N": "57#DTBAfrCzGUnU0Lspajx07C8kLG_3frw4_VCo4A3Vr3I",
+        "couleur": "#FFED00"
+      },
+      {
+        "L": "Fixture text",
+        "N": "57#6dKN4ho7bM9KE-45TmiQoO17XsXiR4QC9gQC_X1ErWQ",
+        "couleur": "#7CB927"
+      },
+      {
+        "L": "Fixture text",
+        "N": "57#QoetMvZonAwBWMGp2HVG8lH9_YXfxC3ayMvJ1nZxnBw",
+        "couleur": "#E73A1F"
+      },
+      {
+        "L": "Fixture text",
+        "N": "57#dTuxnNNm9Lug_pml2sZZV89eXh1I2v6S8oo4RuGp1Es",
+        "couleur": "#FF8C00"
+      }
+    ]
+  },
+  "listeJourDansMois": {
+    "_T": 24,
+    "V": [
+      {
+        "L": "Fixture text",
+        "P": 1
+      },
+      {
+        "L": "Fixture text",
+        "P": 2
+      },
+      {
+        "L": "Fixture text",
+        "P": 3
+      },
+      {
+        "L": "Fixture text",
+        "P": 4
+      },
+      {
+        "L": "Fixture text",
+        "P": 5
+      }
+    ]
+  },
+  "dateDebutPrevisionnel": {
+    "_T": 7,
+    "V": "21/08/2026"
+  },
+  "dateFinPrevisionnel": {
+    "_T": 7,
+    "V": "15/10/2027"
+  }
+}

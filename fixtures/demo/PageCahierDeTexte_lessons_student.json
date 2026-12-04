@@ -1,0 +1,623 @@
+{
+  "ListeCahierDeTextes": {
+    "_T": 24,
+    "V": [
+      {
+        "N": "18#Loj_fHZ--mGAm4a1FNO6Tja_Is5n1_iGB19h5SLLlxI",
+        "cours": {
+          "_T": 24,
+          "V": {
+            "N": "29#RK_fu8JZVeh3rEX_V0NjxaYrUU2J6kbvfhsOMKMSN6M"
+          }
+        },
+        "verrouille": false,
+        "listeGroupes": {
+          "_T": 24,
+          "V": []
+        },
+        "Matiere": {
+          "_T": 24,
+          "V": {
+            "L": "Fixture text",
+            "N": "79#Ttab0BCdl5twb5K8B8TuJ19zc5qp56WI52JWEICPYFA"
+          }
+        },
+        "CouleurFond": "#E0E5A4",
+        "listeProfesseurs": {
+          "_T": 24,
+          "V": [
+            {
+              "L": "Fixture text",
+              "N": "109#9OUz3yK-NGsPSMWOwyKXkudeFeHJwTMTq-oQPva6Uao"
+            }
+          ]
+        },
+        "Date": {
+          "_T": 7,
+          "V": "16/02/2027 14:30:00"
+        },
+        "DateFin": {
+          "_T": 7,
+          "V": "16/02/2027 15:30:00"
+        },
+        "listeContenus": {
+          "_T": 24,
+          "V": [
+            {
+              "L": "Fixture text",
+              "N": "27#kuqgrtxRgwyRVRNRx2G5889mDEMB6tlmxhULbF5qQIg",
+              "descriptif": {
+                "_T": 21,
+                "V": "<p>Fixture text</p>"
+              },
+              "categorie": {
+                "_T": 24,
+                "V": {
+                  "L": "Fixture text",
+                  "N": "19#7Vg7I7Ahn-HHKGFMG4ONFd3jNznQdpnEIFnaNGsWEKE",
+                  "G": 6,
+                  "libelleIcone": ""
+                }
+              },
+              "ListeThemes": {
+                "_T": 24,
+                "V": []
+              },
+              "libelleCBTheme": "Des matières du contenu",
+              "parcoursEducatif": -1,
+              "ListePieceJointe": {
+                "_T": 24,
+                "V": []
+              },
+              "training": {
+                "_T": 24,
+                "V": {
+                  "ListeExecutionsQCM": []
+                }
+              }
+            }
+          ]
+        },
+        "listeElementsProgrammeCDT": {
+          "_T": 24,
+          "V": [
+            {
+              "L": "Fixture text",
+              "N": "45#U7dSRDsPwUNh4vrmHWwAq59lp4QXnxfxkdGCFw31jQg"
+            },
+            {
+              "L": "Fixture text",
+              "N": "45#z8P2ZpjzKjedW367cwXN6kGqmDBe4MZHRVwcmqYGYos"
+            }
+          ]
+        }
+      },
+      {
+        "N": "18#IPTdgvvZWFTntMl7JrCGgpZsl6TCZNlroLNlUvRPueo",
+        "cours": {
+          "_T": 24,
+          "V": {
+            "N": "29#bx8iyau2SFXkR-WlqTn3APib1wr8OieHYoq1_NC-CHY"
+          }
+        },
+        "verrouille": false,
+        "listeGroupes": {
+          "_T": 24,
+          "V": []
+        },
+        "Matiere": {
+          "_T": 24,
+          "V": {
+            "L": "Fixture text",
+            "N": "79#vNSS17nP5JJAcSMamhgOJSgCDMYomUUYf1tce_9200g"
+          }
+        },
+        "CouleurFond": "#FF8040",
+        "listeProfesseurs": {
+          "_T": 24,
+          "V": [
+            {
+              "L": "Fixture text",
+              "N": "109#Kl_o5A4yGFP_-qXdwotf9ilBjKGyNil9EbaULLtX1Rc"
+            }
+          ]
+        },
+        "Date": {
+          "_T": 7,
+          "V": "28/01/2027 08:00:00"
+        },
+        "DateFin": {
+          "_T": 7,
+          "V": "28/01/2027 10:00:00"
+        },
+        "dateTAF": {
+          "_T": 7,
+          "V": "01/02/2027"
+        },
+        "listeContenus": {
+          "_T": 24,
+          "V": []
+        },
+        "listeElementsProgrammeCDT": {
+          "_T": 24,
+          "V": []
+        }
+      },
+      {
+        "N": "18#d4cGkO9ARJsDb5nHq-d7xZlt0uzBBSqtn6hf_oVJXkM",
+        "cours": {
+          "_T": 24,
+          "V": {
+            "N": "29#ChTYoAYeIZCV0J5N77YtI04DlYdn9CJd1qoEt99y5bM"
+          }
+        },
+        "verrouille": false,
+        "listeGroupes": {
+          "_T": 24,
+          "V": []
+        },
+        "Matiere": {
+          "_T": 24,
+          "V": {
+            "L": "Fixture text",
+            "N": "79#Ttab0BCdl5twb5K8B8TuJ19zc5qp56WI52JWEICPYFA"
+          }
+        },
+        "CouleurFond": "#E0E5A4",
+        "listeProfesseurs": {
+          "_T": 24,
+          "V": [
+            {
+              "L": "Fixture text",
+              "N": "109#9OUz3yK-NGsPSMWOwyKXkudeFeHJwTMTq-oQPva6Uao"
+            }
+          ]
+        },
+        "Date": {
+          "_T": 7,
+          "V": "12/04/2027 14:30:00"
+        },
+        "DateFin": {
+          "_T": 7,
+          "V": "12/04/2027 15:30:00"
+        },
+        "listeContenus": {
+          "_T": 24,
+          "V": [
+            {
+              "L": "Fixture text",
+              "N": "27#fFtKXp5sdVnYtqUnqVERDKb_gR7DTRKILX8ui5cKN2g",
+              "descriptif": {
+                "_T": 21,
+                "V": "<p>Fixture text</p>"
+              },
+              "categorie": {
+                "_T": 24,
+                "V": {
+                  "L": "Fixture text",
+                  "N": "19#7Vg7I7Ahn-HHKGFMG4ONFd3jNznQdpnEIFnaNGsWEKE",
+                  "G": 6,
+                  "libelleIcone": ""
+                }
+              },
+              "ListeThemes": {
+                "_T": 24,
+                "V": []
+              },
+              "libelleCBTheme": "Des matières du contenu",
+              "parcoursEducatif": -1,
+              "ListePieceJointe": {
+                "_T": 24,
+                "V": []
+              },
+              "training": {
+                "_T": 24,
+                "V": {
+                  "ListeExecutionsQCM": []
+                }
+              }
+            }
+          ]
+        },
+        "listeElementsProgrammeCDT": {
+          "_T": 24,
+          "V": [
+            {
+              "L": "Fixture text",
+              "N": "45#U7dSRDsPwUNh4vrmHWwAq59lp4QXnxfxkdGCFw31jQg"
+            },
+            {
+              "L": "Fixture text",
+              "N": "45#z8P2ZpjzKjedW367cwXN6kGqmDBe4MZHRVwcmqYGYos"
+            }
+          ]
+        }
+      },
+      {
+        "N": "18#ibkjnNMiiz_rb5EVQhFBAiV1o61XY0Yio4RUP6bYVU0",
+        "cours": {
+          "_T": 24,
+          "V": {
+            "N": "29#FGMRLSazd8Ez6vCdCPrRsopV66F1H9xqYpLzcRfNPFg"
+          }
+        },
+        "verrouille": false,
+        "listeGroupes": {
+          "_T": 24,
+          "V": []
+        },
+        "Matiere": {
+          "_T": 24,
+          "V": {
+            "L": "Fixture text",
+            "N": "79#Ttab0BCdl5twb5K8B8TuJ19zc5qp56WI52JWEICPYFA"
+          }
+        },
+        "CouleurFond": "#E0E5A4",
+        "listeProfesseurs": {
+          "_T": 24,
+          "V": [
+            {
+              "L": "Fixture text",
+              "N": "109#9OUz3yK-NGsPSMWOwyKXkudeFeHJwTMTq-oQPva6Uao"
+            }
+          ]
+        },
+        "Date": {
+          "_T": 7,
+          "V": "16/04/2027 09:00:00"
+        },
+        "DateFin": {
+          "_T": 7,
+          "V": "16/04/2027 10:00:00"
+        },
+        "listeContenus": {
+          "_T": 24,
+          "V": [
+            {
+              "L": "Fixture text",
+              "N": "27#WfWNLXNdUWC-7dRblzsAxWn-I-JJVLsCiXbQD54xwII",
+              "descriptif": {
+                "_T": 21,
+                "V": "<p>Fixture text</p>"
+              },
+              "categorie": {
+                "_T": 24,
+                "V": {
+                  "L": "Fixture text",
+                  "N": "19#7Vg7I7Ahn-HHKGFMG4ONFd3jNznQdpnEIFnaNGsWEKE",
+                  "G": 6,
+                  "libelleIcone": ""
+                }
+              },
+              "ListeThemes": {
+                "_T": 24,
+                "V": []
+              },
+              "libelleCBTheme": "Des matières du contenu",
+              "parcoursEducatif": -1,
+              "ListePieceJointe": {
+                "_T": 24,
+                "V": []
+              },
+              "training": {
+                "_T": 24,
+                "V": {
+                  "ListeExecutionsQCM": []
+                }
+              }
+            }
+          ]
+        },
+        "listeElementsProgrammeCDT": {
+          "_T": 24,
+          "V": [
+            {
+              "L": "Fixture text",
+              "N": "45#U7dSRDsPwUNh4vrmHWwAq59lp4QXnxfxkdGCFw31jQg"
+            },
+            {
+              "L": "Fixture text",
+              "N": "45#z8P2ZpjzKjedW367cwXN6kGqmDBe4MZHRVwcmqYGYos"
+            }
+          ]
+        }
+      },
+      {
+        "N": "18#YgmTMmY9rrcjVCM2KE_ezVSQtzBX-RSJUcUzvYRiFEE",
+        "cours": {
+          "_T": 24,
+          "V": {
+            "N": "29#ChTYoAYeIZCV0J5N77YtI04DlYdn9CJd1qoEt99y5bM"
+          }
+        },
+        "verrouille": false,
+        "listeGroupes": {
+          "_T": 24,
+          "V": []
+        },
+        "Matiere": {
+          "_T": 24,
+          "V": {
+            "L": "Fixture text",
+            "N": "79#Ttab0BCdl5twb5K8B8TuJ19zc5qp56WI52JWEICPYFA"
+          }
+        },
+        "CouleurFond": "#E0E5A4",
+        "listeProfesseurs": {
+          "_T": 24,
+          "V": [
+            {
+              "L": "Fixture text",
+              "N": "109#9OUz3yK-NGsPSMWOwyKXkudeFeHJwTMTq-oQPva6Uao"
+            }
+          ]
+        },
+        "Date": {
+          "_T": 7,
+          "V": "31/05/2027 14:30:00"
+        },
+        "DateFin": {
+          "_T": 7,
+          "V": "31/05/2027 15:30:00"
+        },
+        "listeContenus": {
+          "_T": 24,
+          "V": [
+            {
+              "L": "Fixture text",
+              "N": "27#_yMLw2SLErWT6RPy1ErHpua7oMszI6j7wjk3LSr_2UI",
+              "descriptif": {
+                "_T": 21,
+                "V": "<p>Fixture text</p>"
+              },
+              "categorie": {
+                "_T": 24,
+                "V": {
+                  "L": "Fixture text",
+                  "N": "19#qsxJllpAtxXdShp0Cg5UFRFsxiyzbLcW1dMb3XDarwE",
+                  "G": 1,
+                  "libelleIcone": ""
+                }
+              },
+              "ListeThemes": {
+                "_T": 24,
+                "V": []
+              },
+              "libelleCBTheme": "Des matières du contenu",
+              "parcoursEducatif": -1,
+              "ListePieceJointe": {
+                "_T": 24,
+                "V": []
+              },
+              "training": {
+                "_T": 24,
+                "V": {
+                  "ListeExecutionsQCM": []
+                }
+              }
+            }
+          ]
+        },
+        "listeElementsProgrammeCDT": {
+          "_T": 24,
+          "V": [
+            {
+              "L": "Fixture text",
+              "N": "45#U7dSRDsPwUNh4vrmHWwAq59lp4QXnxfxkdGCFw31jQg"
+            },
+            {
+              "L": "Fixture text",
+              "N": "45#z8P2ZpjzKjedW367cwXN6kGqmDBe4MZHRVwcmqYGYos"
+            }
+          ]
+        }
+      }
+    ]
+  },
+  "ListeRessourcesPedagogiques": {
+    "_T": 24,
+    "V": {
+      "listeRessources": {
+        "_T": 24,
+        "V": [
+          {
+            "G": 0,
+            "ressource": {
+              "_T": 24,
+              "V": {
+                "L": "Fixture text",
+                "N": "37#TiYkb3HAgZ0mnrAoWW-v8QIOLdUXQcpWaLmNO-2Pz0w",
+                "G": 48
+              }
+            },
+            "ListeThemes": {
+              "_T": 24,
+              "V": [
+                {
+                  "L": "Fixture text",
+                  "N": "187#cDggbx2EJrG3eVqf6mwRG82q2T4pfXtjn-VRsObRd1c",
+                  "Matiere": {
+                    "_T": 24,
+                    "V": {
+                      "L": "Fixture text",
+                      "N": "79#vNSS17nP5JJAcSMamhgOJSgCDMYomUUYf1tce_9200g"
+                    }
+                  }
+                }
+              ]
+            },
+            "date": {
+              "_T": 7,
+              "V": "31/05/2027 11:00:00"
+            },
+            "matiere": {
+              "_T": 24,
+              "V": {
+                "N": "79#vNSS17nP5JJAcSMamhgOJSgCDMYomUUYf1tce_9200g"
+              }
+            }
+          },
+          {
+            "estForumPeda": true,
+            "ressource": {
+              "_T": 24,
+              "V": {
+                "L": "Fixture text",
+                "N": "189#qn60zXv5lcgzHmJSy_STIU8CEjEtSpV1I2lO3kqS_Fk"
+              }
+            },
+            "ListeThemes": {
+              "_T": 24,
+              "V": [
+                {
+                  "L": "Fixture text",
+                  "N": "187#4kDCmrOcOBS7Ld0V2Rk3Mht_Qv6-DmK77NmpIHBudRY",
+                  "Matiere": {
+                    "_T": 24,
+                    "V": {
+                      "L": "Fixture text",
+                      "N": "79#3me1de54wRn7tulIzVkr0bHDArCRkzsKDITezYbJNq0"
+                    }
+                  }
+                }
+              ]
+            },
+            "date": {
+              "_T": 7,
+              "V": "17/10/2022 15:57:42"
+            },
+            "matiere": {
+              "_T": 24,
+              "V": {
+                "N": "79#Z1msfW7ycgxLBcbTwz1hqFlx13NGWJxb4vLqCTtB8ow"
+              }
+            }
+          },
+          {
+            "G": 0,
+            "ressource": {
+              "_T": 24,
+              "V": {
+                "L": "Fixture text",
+                "N": "37#WAq3iMYPBnyDaj-jKnEJ-pfYfqh449cI1v_lcrSciIQ",
+                "G": 48
+              }
+            },
+            "ListeThemes": {
+              "_T": 24,
+              "V": []
+            },
+            "date": {
+              "_T": 7,
+              "V": "20/05/2027 11:00:00"
+            },
+            "matiere": {
+              "_T": 24,
+              "V": {
+                "N": "79#L4k_UfQIj_mcL-bYB62uuLMVqupJwakugjLoN9utV6A"
+              }
+            }
+          },
+          {
+            "G": 0,
+            "ressource": {
+              "_T": 24,
+              "V": {
+                "L": "Fixture text",
+                "N": "37#bgi0nScOlE7IrcroM93SmbOr4I3y78jRKr5lCMktyoc",
+                "G": 48
+              }
+            },
+            "ListeThemes": {
+              "_T": 24,
+              "V": [
+                {
+                  "L": "Fixture text",
+                  "N": "187#XxPDJFTnMvreRg50fQzPoZeruJQ3ud-T9yc4Fkir2LY",
+                  "Matiere": {
+                    "_T": 24,
+                    "V": {
+                      "L": "Fixture text",
+                      "N": "79#vNSS17nP5JJAcSMamhgOJSgCDMYomUUYf1tce_9200g"
+                    }
+                  }
+                }
+              ]
+            },
+            "date": {
+              "_T": 7,
+              "V": "20/05/2027 08:00:00"
+            },
+            "matiere": {
+              "_T": 24,
+              "V": {
+                "N": "79#vNSS17nP5JJAcSMamhgOJSgCDMYomUUYf1tce_9200g"
+              }
+            }
+          },
+          {
+            "G": 0,
+            "ressource": {
+              "_T": 24,
+              "V": {
+                "L": "Fixture text",
+                "N": "37#EmHmIP1f_QiN1rz8chwYHSqSWjQV_AuJsWpFQogCh_E",
+                "G": 48
+              }
+            },
+            "ListeThemes": {
+              "_T": 24,
+              "V": []
+            },
+            "date": {
+              "_T": 7,
+              "V": "23/04/2027 09:00:00"
+            },
+            "matiere": {
+              "_T": 24,
+              "V": {
+                "N": "79#Ttab0BCdl5twb5K8B8TuJ19zc5qp56WI52JWEICPYFA"
+              }
+            }
+          }
+        ]
+      },
+      "listeMatieres": {
+        "_T": 24,
+        "V": [
+          {
+            "L": "Fixture text",
+            "N": "79#Ttab0BCdl5twb5K8B8TuJ19zc5qp56WI52JWEICPYFA",
+            "G": 16,
+            "couleur": "#E0E5A4"
+          },
+          {
+            "L": "Fixture text",
+            "N": "79#uS-WJ8RdF1f15dc8paQG7zTltWz0JW0gJC9n5aD5Djc",
+            "G": 16,
+            "couleur": "#173ED9"
+          },
+          {
+            "L": "Fixture text",
+            "N": "79#L4k_UfQIj_mcL-bYB62uuLMVqupJwakugjLoN9utV6A",
+            "G": 16,
+            "couleur": "#E55748"
+          },
+          {
+            "L": "Fixture text",
+            "N": "79#V-7ADD0XXm87oppGuENsnv1Qm1Q5vxl6ZdJjroeWMso",
+            "G": 16,
+            "couleur": "#2BD5F3"
+          },
+          {
+            "L": "Fixture text",
+            "N": "79#WzvciDvBXBOmNHfC2SlxB-PXiIgevNpYZXmKC4D5Ewg",
+            "G": 16,
+            "couleur": "#A202AC"
+          }
+        ]
+      }
+    }
+  }
+}

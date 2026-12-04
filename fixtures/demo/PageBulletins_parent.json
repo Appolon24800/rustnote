@@ -1,0 +1,1180 @@
+{
+  "Editable": false,
+  "Classe": {
+    "_T": 24,
+    "V": {
+      "L": "Fixture text",
+      "N": "23#qqgrBOELil9mWRKIiHFswDxqO5Hcx0XnIs6NqOY_dKw"
+    }
+  },
+  "ParametresAffichages": {
+    "_T": 24,
+    "V": {
+      "AvecAppreciationParSousService": false,
+      "AvecDureeDesAbsenses": false,
+      "AvecVolumeHoraire": false,
+      "AvecCoefficient": false,
+      "AvecNombreDevoirs": false,
+      "AvecClassementEleve": false,
+      "AvecNombrePointsEleve": false,
+      "AvecNombrePointsEntre": false,
+      "AvecEvolution": false,
+      "NombreMoyennesPeriodes": 0,
+      "AvecMoyenneGenerale": true,
+      "AvecClassementGeneral": false,
+      "AvecMoyenneEleve": true,
+      "AvecNivMaitriseEleve": false,
+      "AvecMoyenneProposee": false,
+      "AvecMoyenneDeliberee": false,
+      "AvecMoyenneClasse": true,
+      "AvecMoyenneMediane": false,
+      "AvecMoyenneInfSup": false,
+      "AvecMoyennePeriode": false,
+      "AvecMoyenneAnnuelle": false,
+      "NombreAppreciations": 2,
+      "avecECTS": false,
+      "alignementMoyADroite": false,
+      "avecElementProgramme": true,
+      "intituleElementProgramme": "Éléments du programme travaillés durant la période",
+      "avecDevoirsCommentaire": false,
+      "avecDevoirsDate": false,
+      "avecDevoirsCoefficient": false,
+      "avecDevoirComplet": false,
+      "AvecSousService": false,
+      "listePeriodes": {
+        "_T": 24,
+        "V": []
+      },
+      "listeLibellesPeriodes": {
+        "_T": 24,
+        "V": [
+          {
+            "L": "Fixture text",
+            "N": "105#La4qi6k-D9L4RNvrwvBkRB1Xx2X2ZlapmJmERoLOJVE",
+            "G": 4
+          },
+          {
+            "L": "Fixture text",
+            "N": "105#nGtz9lJeFK59VTPYw0sz6KkEE1jsFCQxRWZ-puREnIE",
+            "G": 4
+          },
+          {
+            "L": "Fixture text",
+            "N": "105#muz6uEJaXwypcI_4J7OG5DyNeASgi9M4THAJA1vpFXI",
+            "G": 4
+          }
+        ]
+      },
+      "listeAbbreviationsPeriodes": {
+        "_T": 24,
+        "V": [
+          {
+            "L": "Fixture text",
+            "N": "105#La4qi6k-D9L4RNvrwvBkRB1Xx2X2ZlapmJmERoLOJVE",
+            "G": 4
+          },
+          {
+            "L": "Fixture text",
+            "N": "105#nGtz9lJeFK59VTPYw0sz6KkEE1jsFCQxRWZ-puREnIE",
+            "G": 4
+          },
+          {
+            "L": "Fixture text",
+            "N": "105#muz6uEJaXwypcI_4J7OG5DyNeASgi9M4THAJA1vpFXI",
+            "G": 4
+          }
+        ]
+      },
+      "ListeIntitulesAppreciations": {
+        "_T": 24,
+        "V": [
+          {
+            "G": 1,
+            "L": "Fixture text"
+          },
+          {
+            "G": 2,
+            "L": "Fixture text"
+          }
+        ]
+      }
+    }
+  },
+  "ListeServices": {
+    "_T": 24,
+    "V": [
+      {
+        "L": "Fixture text",
+        "N": "131#QC4HwriEeO-xKQRLydmvWJbOLn55MAzTiwOmDxBZVZA",
+        "A": true,
+        "AvecMatiere": true,
+        "AvecSousMatiere": true,
+        "AvecAppreciationParSousService": false,
+        "AvecMoyenneSousMatiere": true,
+        "AvecLibelleEnseignantSousMatiere": false,
+        "AvecLibelleEnseignantMatiereSurMemeLigne": false,
+        "AvecLibelleSousMatiere": true,
+        "AvecMoyenneRegroupement": false,
+        "ListeProfesseurs": {
+          "_T": 24,
+          "V": [
+            {
+              "L": "Fixture text",
+              "N": "109#pFmgTaSYmcFOB56R70UjlMgTAOvMLl7yIwcsCeZxmNA"
+            }
+          ]
+        },
+        "Matiere": {
+          "_T": 24,
+          "V": {
+            "L": "Fixture text",
+            "N": "79#36y6vfqEeBwho0zfaP_qzl11qKZNmENakQsRnbMxqFI"
+          }
+        },
+        "couleur": "#E0E5A4",
+        "Coefficient": {
+          "_T": 10,
+          "V": "1"
+        },
+        "MoyenneEleve": {
+          "_T": 10,
+          "V": "14"
+        },
+        "MoyenneClasse": {
+          "_T": 10,
+          "V": "10,86"
+        },
+        "ListeAppreciations": {
+          "_T": 24,
+          "V": [
+            {
+              "L": "Fixture text",
+              "N": "10#i0GzQdROlS9Luw2-dCPNPxHWRkUFCQelcOsJLrDy4k0",
+              "G": 1
+            },
+            {
+              "L": "Fixture text",
+              "N": "10#YvWFZk6FzMQnRKtgd3MEKcZFjHvQ7N-zBlVWtpmwbc8",
+              "G": 2
+            }
+          ]
+        },
+        "ElementsProgrammeBulletin": {
+          "_T": 24,
+          "V": [
+            {
+              "L": "Fixture text",
+              "N": "45#tpu0nyxrNtuWQo73Zs_suq-GRJScYHCPcd7m1xtK8xM",
+              "G": 83,
+              "P": 1
+            },
+            {
+              "L": "Fixture text",
+              "N": "45#Bv3medSNDtpr8-Wx9pvVpDTXtsSMn60kIza_4ihCYrU",
+              "G": 83,
+              "P": 2
+            },
+            {
+              "L": "Fixture text",
+              "N": "45#Kzeb5ePPU1_ia6_Z8vg2JGOhzvPtreUnFD_SD-DPWUM",
+              "G": 83,
+              "P": 3
+            }
+          ]
+        },
+        "OrdreRegroupement": 1,
+        "OrdreDansRegroupement": 1
+      },
+      {
+        "L": "Fixture text",
+        "N": "131#K-BVeKgOEYBEh1qb56Bv4q4mTuXPiMn3t_4fbjZLGdk",
+        "A": true,
+        "AvecMatiere": true,
+        "AvecSousMatiere": true,
+        "AvecAppreciationParSousService": false,
+        "AvecMoyenneSousMatiere": true,
+        "AvecLibelleEnseignantSousMatiere": false,
+        "AvecLibelleEnseignantMatiereSurMemeLigne": false,
+        "AvecLibelleSousMatiere": true,
+        "AvecMoyenneRegroupement": false,
+        "ListeProfesseurs": {
+          "_T": 24,
+          "V": [
+            {
+              "L": "Fixture text",
+              "N": "109#TAKuP1eJusiImir_48M0bG_mkJ7yC7YPVCKH6IemST8"
+            }
+          ]
+        },
+        "Matiere": {
+          "_T": 24,
+          "V": {
+            "L": "Fixture text",
+            "N": "79#kFbpmTcs_e9JlYEBkiU1PsBZvwgyV9phsgW5zfnVRbI"
+          }
+        },
+        "couleur": "#FF8040",
+        "Coefficient": {
+          "_T": 10,
+          "V": "1"
+        },
+        "MoyenneEleve": {
+          "_T": 10,
+          "V": "16,88"
+        },
+        "MoyenneClasse": {
+          "_T": 10,
+          "V": "11,24"
+        },
+        "ListeAppreciations": {
+          "_T": 24,
+          "V": [
+            {
+              "L": "Fixture text",
+              "N": "10#e5uTmQ3qRWICnZrStWy6d_I7nKCodqOCOS6OTT4_T4w",
+              "G": 1
+            },
+            {
+              "L": "Fixture text",
+              "N": "10#4zkczKlcnZpLpZXGn-Pi6CkLG7BHCdnbc31niUgz88I",
+              "G": 2
+            }
+          ]
+        },
+        "ElementsProgrammeBulletin": {
+          "_T": 24,
+          "V": [
+            {
+              "L": "Fixture text",
+              "N": "45#eqgwbBDyRenHm1RXtdBgfBUZg0IPEaLOyBx7cAgAylM",
+              "G": 83,
+              "P": 1
+            },
+            {
+              "L": "Fixture text",
+              "N": "45#KB_Pbi84cCnjRXLSRFBF3oA_1U59MSHouZ4wNF-ws-k",
+              "G": 83,
+              "P": 2
+            },
+            {
+              "L": "Fixture text",
+              "N": "45#STDTRaXeYd55pwPkba2BPn9XW8AIH21eVmejeueMx9Y",
+              "G": 83,
+              "P": 3
+            }
+          ]
+        },
+        "OrdreRegroupement": 9,
+        "OrdreDansRegroupement": 1,
+        "ListeElements": {
+          "_T": 24,
+          "V": [
+            {
+              "L": "Fixture text",
+              "N": "131#gykPZA3yPpHbgv2I2oMIjtu5qsG1n4Bk_pxI-OuEe1Q",
+              "A": true,
+              "Matiere": {
+                "_T": 24,
+                "V": {
+                  "L": "Fixture text",
+                  "N": "79#kcn6wozqbslBZw9Ct9hjhT4fL4jSZjI-UspaddY-u6w"
+                }
+              },
+              "couleur": "#FF8040",
+              "Coefficient": {
+                "_T": 10,
+                "V": "1"
+              },
+              "MoyenneEleve": {
+                "_T": 10,
+                "V": "16,88"
+              },
+              "MoyenneClasse": {
+                "_T": 10,
+                "V": "11,24"
+              },
+              "ListeAppreciations": {
+                "_T": 24,
+                "V": [
+                  {
+                    "L": "Fixture text",
+                    "N": "10#kscc_Aa6TmHbQV_2Db_NRyVzNDgGT0bGWnfRkxumV3I",
+                    "G": 1
+                  },
+                  {
+                    "L": "Fixture text",
+                    "N": "10#vblNsoiE2MzA1-dkQrtJ9JiCyLEiNgc9wWm48sxSMGE",
+                    "G": 2
+                  }
+                ]
+              },
+              "ElementsProgrammeBulletin": {
+                "_T": 24,
+                "V": []
+              },
+              "OrdreRegroupement": 9,
+              "OrdreDansRegroupement": 1
+            },
+            {
+              "L": "Fixture text",
+              "N": "131#_Mvfrz7qJxLM1BaORfmQzGJsJL3anbgayVJA75ARbm0",
+              "A": true,
+              "Matiere": {
+                "_T": 24,
+                "V": {
+                  "L": "Fixture text",
+                  "N": "79#1lnNM302uMHY7wfFUJbfKgnIN46Pc7n9Niib_htpjAg"
+                }
+              },
+              "couleur": "#FF8040",
+              "Coefficient": {
+                "_T": 10,
+                "V": "1"
+              },
+              "MoyenneEleve": {
+                "_T": 10,
+                "V": ""
+              },
+              "MoyenneClasse": {
+                "_T": 10,
+                "V": ""
+              },
+              "ListeAppreciations": {
+                "_T": 24,
+                "V": [
+                  {
+                    "L": "Fixture text",
+                    "N": "10#2fxqasW2hhDLuHXsZMYUSzlFly3C4LnVxFghDChaH0A",
+                    "G": 1
+                  },
+                  {
+                    "L": "Fixture text",
+                    "N": "10#gSHwEVRodFLGkaB4KU_Ua8ucwN606YJoj3J_Rpd7-dw",
+                    "G": 2
+                  }
+                ]
+              },
+              "ElementsProgrammeBulletin": {
+                "_T": 24,
+                "V": []
+              },
+              "OrdreRegroupement": 9,
+              "OrdreDansRegroupement": 1
+            }
+          ]
+        }
+      },
+      {
+        "L": "Fixture text",
+        "N": "131#80h4YjnOFEtBrKGkJ0RgcUk8AhgOw9UQ5GE5kIGack4",
+        "A": true,
+        "AvecMatiere": true,
+        "AvecSousMatiere": true,
+        "AvecAppreciationParSousService": false,
+        "AvecMoyenneSousMatiere": true,
+        "AvecLibelleEnseignantSousMatiere": false,
+        "AvecLibelleEnseignantMatiereSurMemeLigne": false,
+        "AvecLibelleSousMatiere": true,
+        "AvecMoyenneRegroupement": false,
+        "ListeProfesseurs": {
+          "_T": 24,
+          "V": [
+            {
+              "L": "Fixture text",
+              "N": "109#uh9CfZPtmMzw4MX7hEyJrWwitCK57HT0NVLWbTmpcg4"
+            }
+          ]
+        },
+        "Matiere": {
+          "_T": 24,
+          "V": {
+            "L": "Fixture text",
+            "N": "79#IhsI0DyPBSQbyCjpkLTLNDllKZgsDmMBRiCPlHSYZxM"
+          }
+        },
+        "couleur": "#37F216",
+        "MoyenneEleve": {
+          "_T": 10,
+          "V": ""
+        },
+        "MoyenneClasse": {
+          "_T": 10,
+          "V": ""
+        },
+        "TypePositionnementClasse": 0,
+        "NiveauDAcquisition": {
+          "_T": 24,
+          "V": {
+            "L": "Fixture text",
+            "N": "93#b_8RXynkvhNmjJgMfRWtX50x-FN2uztwiLfDeMhi7q4",
+            "G": 2
+          }
+        },
+        "ListeAppreciations": {
+          "_T": 24,
+          "V": [
+            {
+              "L": "Fixture text",
+              "N": "10#qyWnsmCcUxVY9rn_CEr5mfLGd-ujJTV27bXK7soJOWk",
+              "G": 1
+            },
+            {
+              "L": "Fixture text",
+              "N": "10#O4S0XMcnWBIO_AMTrhdYxnH6ZG4H-qF04gPRV_N6n7c",
+              "G": 2
+            }
+          ]
+        },
+        "ElementsProgrammeBulletin": {
+          "_T": 24,
+          "V": [
+            {
+              "L": "Fixture text",
+              "N": "45#hQ5azUzrNzLopYOVDJONnKMgKx4XuJWmVfZOUSovoYI",
+              "G": 83,
+              "P": 1
+            },
+            {
+              "L": "Fixture text",
+              "N": "45#oiZQQ9-vulwXnU1zLHTb_tTysTuH5eOLtQtQS8xeCWI",
+              "G": 83,
+              "P": 2
+            },
+            {
+              "L": "Fixture text",
+              "N": "45#H1yYZrWoOQxLYuU_V7SPvbQQbkb_iCeVs0i_KGieAXU",
+              "G": 83,
+              "P": 3
+            }
+          ]
+        },
+        "OrdreRegroupement": 14,
+        "OrdreDansRegroupement": 1
+      },
+      {
+        "L": "Fixture text",
+        "N": "131#IPuoRmqO8hoX-nzbnP_gQJBwWMvRRSoq8rPLUHhjFHY",
+        "A": true,
+        "AvecMatiere": true,
+        "AvecSousMatiere": true,
+        "AvecAppreciationParSousService": false,
+        "AvecMoyenneSousMatiere": false,
+        "AvecLibelleEnseignantSousMatiere": true,
+        "AvecLibelleEnseignantMatiereSurMemeLigne": false,
+        "AvecLibelleSousMatiere": false,
+        "AvecMoyenneRegroupement": false,
+        "Matiere": {
+          "_T": 24,
+          "V": {
+            "L": "Fixture text",
+            "N": "79#w7_xlgzDIo5grnzU5fr0MyykHc_Eio2NDZYBYTg9Ht0"
+          }
+        },
+        "couleur": "#BC7B90",
+        "MoyenneEleve": {
+          "_T": 10,
+          "V": ""
+        },
+        "MoyenneClasse": {
+          "_T": 10,
+          "V": ""
+        },
+        "TypePositionnementClasse": 0,
+        "NiveauDAcquisition": {
+          "_T": 24,
+          "V": {
+            "L": "Fixture text",
+            "N": "93#b_8RXynkvhNmjJgMfRWtX50x-FN2uztwiLfDeMhi7q4",
+            "G": 2
+          }
+        },
+        "ListeAppreciations": {
+          "_T": 24,
+          "V": [
+            {
+              "L": "Fixture text",
+              "N": "10#DWSI0vvk2ggG-YRk3DCIpdu9loU7oy0DDWQz7HlTqbk",
+              "G": 1
+            },
+            {
+              "L": "Fixture text",
+              "N": "10#hMkk-iEh8g_liPAAT2U0VPCvAH4YuyUbCqS5szGNxIw",
+              "G": 2
+            }
+          ]
+        },
+        "ElementsProgrammeBulletin": {
+          "_T": 24,
+          "V": [
+            {
+              "L": "Fixture text",
+              "N": "45#pF-ptWrwlDW9_z418QZ5UBDv-_oYgDNDuM2GOqBSKhI",
+              "G": 83,
+              "P": 1
+            },
+            {
+              "L": "Fixture text",
+              "N": "45#ejfh-Weo6X1a3vd1vlKiWyFyfr8zvzTTAZSz0CuYiG4",
+              "G": 83,
+              "P": 2
+            },
+            {
+              "L": "Fixture text",
+              "N": "45#HHXLsWiz-bYnxBE5bx_owVY7pXQSsAlZY82Iqog0cDs",
+              "G": 83,
+              "P": 3
+            }
+          ]
+        },
+        "SurMatiere": {
+          "_T": 24,
+          "V": {
+            "L": "Fixture text",
+            "N": "144#pesZuyZGjcfnnlDLQYUDknCxvX4A7wiOa8ZdmA3WYEo"
+          }
+        },
+        "OrdreRegroupement": 15,
+        "OrdreDansRegroupement": 1,
+        "ListeElements": {
+          "_T": 24,
+          "V": [
+            {
+              "L": "Fixture text",
+              "N": "131#ZyyZ3FGEOs-_bD80aSXRynMCUo9S59Y9IighvOfyk4Y",
+              "A": true,
+              "ListeProfesseurs": {
+                "_T": 24,
+                "V": [
+                  {
+                    "L": "Fixture text",
+                    "N": "109#qIemVVVJt8amCT9dEaa13-XoPN_kL-90djE1k9O4tOc"
+                  }
+                ]
+              },
+              "ListeAppreciations": {
+                "_T": 24,
+                "V": [
+                  {
+                    "L": "Fixture text",
+                    "N": "10#sFITGEDjm9WLhieYTOk2I1forulFfNubl-I0vB9i1mU",
+                    "G": 1
+                  },
+                  {
+                    "L": "Fixture text",
+                    "N": "10#_sZmS6QUgIDnZjFsfVf_W2pYdU_0nFs_cNOX3D5x9OQ",
+                    "G": 2
+                  }
+                ]
+              },
+              "ElementsProgrammeBulletin": {
+                "_T": 24,
+                "V": []
+              },
+              "SurMatiere": {
+                "_T": 24,
+                "V": {
+                  "L": "Fixture text",
+                  "N": "144#pesZuyZGjcfnnlDLQYUDknCxvX4A7wiOa8ZdmA3WYEo"
+                }
+              },
+              "OrdreRegroupement": 15,
+              "OrdreDansRegroupement": 1
+            },
+            {
+              "L": "Fixture text",
+              "N": "131#IcuEwsBRCPYUUnN0XNsvuT82i77DtETpbVvgQWalQgw",
+              "A": true,
+              "ListeProfesseurs": {
+                "_T": 24,
+                "V": [
+                  {
+                    "L": "Fixture text",
+                    "N": "109#uh9CfZPtmMzw4MX7hEyJrWwitCK57HT0NVLWbTmpcg4"
+                  }
+                ]
+              },
+              "ListeAppreciations": {
+                "_T": 24,
+                "V": [
+                  {
+                    "L": "Fixture text",
+                    "N": "10#oy57RwGlEMyswJsyBoGQhvkF1BIhfJ8eyPBRTxIsvec",
+                    "G": 1
+                  },
+                  {
+                    "L": "Fixture text",
+                    "N": "10#riDMAdJAWDEByHfAtZxLiluSkf6Wv7lOytDgMjLv9ZA",
+                    "G": 2
+                  }
+                ]
+              },
+              "ElementsProgrammeBulletin": {
+                "_T": 24,
+                "V": []
+              },
+              "SurMatiere": {
+                "_T": 24,
+                "V": {
+                  "L": "Fixture text",
+                  "N": "144#pesZuyZGjcfnnlDLQYUDknCxvX4A7wiOa8ZdmA3WYEo"
+                }
+              },
+              "OrdreRegroupement": 15,
+              "OrdreDansRegroupement": 1
+            }
+          ]
+        }
+      },
+      {
+        "L": "Fixture text",
+        "N": "131#_QnD9PLhDHBITb56Hpz7eB1kyz0eG3tiJaGcAmZt9xA",
+        "A": true,
+        "AvecMatiere": true,
+        "AvecSousMatiere": true,
+        "AvecAppreciationParSousService": false,
+        "AvecMoyenneSousMatiere": true,
+        "AvecLibelleEnseignantSousMatiere": false,
+        "AvecLibelleEnseignantMatiereSurMemeLigne": false,
+        "AvecLibelleSousMatiere": true,
+        "AvecMoyenneRegroupement": false,
+        "ListeProfesseurs": {
+          "_T": 24,
+          "V": [
+            {
+              "L": "Fixture text",
+              "N": "109#EmafjCuD1bFNkYP9i96Uhhw0Sx3yZd6QmxfjKFYVZYE"
+            }
+          ]
+        },
+        "Matiere": {
+          "_T": 24,
+          "V": {
+            "L": "Fixture text",
+            "N": "79#zX-klLYE5wPwL6A8UBc2P-LcfQDBY4q09I9QKdn8Z1o"
+          }
+        },
+        "couleur": "#173ED9",
+        "Coefficient": {
+          "_T": 10,
+          "V": "1"
+        },
+        "MoyenneEleve": {
+          "_T": 10,
+          "V": "9"
+        },
+        "MoyenneClasse": {
+          "_T": 10,
+          "V": "10,59"
+        },
+        "ListeAppreciations": {
+          "_T": 24,
+          "V": [
+            {
+              "L": "Fixture text",
+              "N": "10#lel-28ZK0vr30DNEVebNo5VNuB4orxLpqRJ5ck2mCpU",
+              "G": 1
+            },
+            {
+              "L": "Fixture text",
+              "N": "10#h16vxKPa6bnmyFsYxIg47ysEqmk6gEb8ErBV3Z2_QPA",
+              "G": 2
+            }
+          ]
+        },
+        "ElementsProgrammeBulletin": {
+          "_T": 24,
+          "V": [
+            {
+              "L": "Fixture text",
+              "N": "45#i8F7cd5lItz-Oph9anWkZFwWzQWJVcnC37J4snPN-WA",
+              "G": 83,
+              "P": 1
+            },
+            {
+              "L": "Fixture text",
+              "N": "45#TWZR86jv5szQODBi0WC-bk6C528fWWwxAaykLzKxVIU",
+              "G": 83,
+              "P": 2
+            },
+            {
+              "L": "Fixture text",
+              "N": "45#wTvJgxAY4-G0tS77pSuM4cHDrRtM-XU7Q6jLiq_UgWY",
+              "G": 83,
+              "P": 3
+            }
+          ]
+        },
+        "OrdreRegroupement": 2,
+        "OrdreDansRegroupement": 1
+      }
+    ]
+  },
+  "ListeSurMatieres": {
+    "_T": 24,
+    "V": [
+      {
+        "L": "Fixture text",
+        "N": "144#pesZuyZGjcfnnlDLQYUDknCxvX4A7wiOa8ZdmA3WYEo",
+        "Arrondi": {
+          "_T": 14,
+          "V": "0"
+        },
+        "MoyenneClasse": {
+          "_T": 10,
+          "V": ""
+        },
+        "MoyenneMediane": {
+          "_T": 10,
+          "V": ""
+        },
+        "MoyenneInf": {
+          "_T": 10,
+          "V": ""
+        },
+        "MoyenneSup": {
+          "_T": 10,
+          "V": ""
+        }
+      }
+    ]
+  },
+  "existeServiceAvecNotes": true,
+  "existeServiceSansNotes": true,
+  "TypePositionnementClasse": 0,
+  "General": {
+    "_T": 24,
+    "V": {
+      "MoyenneEleve": {
+        "_T": 10,
+        "V": "14,87"
+      },
+      "MoyenneClasse": {
+        "_T": 10,
+        "V": "11,65"
+      }
+    }
+  },
+  "ListeAbsences": {
+    "_T": 24,
+    "V": {
+      "strAbsences": "Absences : 19 demi-journées",
+      "strRetards": "Retards : 2",
+      "strPunitions": "",
+      "strSanctions": ""
+    }
+  },
+  "Orientation": {
+    "_T": 24,
+    "V": {
+      "listeRubriques": {
+        "_T": 24,
+        "V": []
+      }
+    }
+  },
+  "ListeAttestations": {
+    "_T": 24,
+    "V": []
+  },
+  "listeAttestationsEleve": {
+    "_T": 24,
+    "V": []
+  },
+  "eleve": {
+    "_T": 24,
+    "V": {
+      "L": "Fixture text",
+      "N": "46#2BCT5XzYEvlAE6i1XWyTzd6baSlGwJyIfTy8pSeaexg",
+      "P": 320
+    }
+  },
+  "ObjetListeAppreciations": {
+    "_T": 24,
+    "V": {
+      "Editable": false,
+      "ListeAppreciations": {
+        "_T": 24,
+        "V": [
+          {
+            "L": "Fixture text",
+            "N": "10#slrSRe9GBK1lKpHNph23TAIfGL5lYvQ6UZg4ja1x6Hw",
+            "G": 7,
+            "Intitule": "Appréciation CPE",
+            "cloture": false
+          },
+          {
+            "L": "Fixture text",
+            "N": "10#iEK-7YcmjyiKfWN_HgPyu0wg2KOonB_5CapMXv-uZ84",
+            "G": 3,
+            "Intitule": "Appréciation globale",
+            "cloture": false
+          }
+        ]
+      }
+    }
+  },
+  "ListeStages": {
+    "_T": 24,
+    "V": []
+  },
+  "ParcoursEducatif": {
+    "_T": 24,
+    "V": {
+      "listeParcours": {
+        "_T": 24,
+        "V": []
+      },
+      "listeGenreParcours": {
+        "_T": 24,
+        "V": [
+          {
+            "G": 0,
+            "L": "Fixture text",
+            "autorise": true
+          },
+          {
+            "G": 1,
+            "L": "Fixture text",
+            "autorise": true
+          },
+          {
+            "G": 2,
+            "L": "Fixture text",
+            "autorise": true
+          },
+          {
+            "G": 3,
+            "L": "Fixture text",
+            "autorise": true
+          },
+          {
+            "G": 4,
+            "L": "Fixture text",
+            "autorise": true
+          }
+        ]
+      }
+    }
+  },
+  "listeEngagements": {
+    "_T": 24,
+    "V": [
+      {
+        "L": "Fixture text",
+        "N": "47#19oXRAQsBNgocQiJkzSaIdVGfickXNKu6TKizSvcHr0"
+      },
+      {
+        "L": "Fixture text",
+        "N": "47#YPAHD0Ip3yvbyAA6a1JrcvmJeIBm-dKIBlEjr7XkCRY"
+      }
+    ]
+  },
+  "listeMentions": {
+    "_T": 24,
+    "V": [
+      {
+        "L": "Fixture text",
+        "N": "84#zUJBWCutVLaFZ_2Sp-6cqewShqGMcKM7YlJG8B-jZY4",
+        "P": 1,
+        "imprimee": true,
+        "valorisante": true
+      },
+      {
+        "L": "Fixture text",
+        "N": "84#XG-v1OHS18PK5uff-BfNZ0KbkLn68oiS3LkEAGU0WGQ",
+        "P": 2,
+        "imprimee": true,
+        "valorisante": true
+      },
+      {
+        "L": "Fixture text",
+        "N": "84#qQFnJawVI6Oqa4qoCzn0Tl6XzD6x7SZGz89Rk_GTFYM",
+        "P": 3,
+        "imprimee": true,
+        "valorisante": false
+      },
+      {
+        "L": "Fixture text",
+        "N": "84#F1-C8Jxq-TYqGGefB-tAW5Qcfoy0LpAA6owc-XWTtNE",
+        "P": 4,
+        "imprimee": true,
+        "valorisante": false
+      }
+    ]
+  },
+  "listePiliers": {
+    "_T": 24,
+    "V": [
+      {
+        "L": "Fixture text",
+        "N": "100#2V-j0sFeefUK2Is6encOsr829ooKzsX7XbH6vORrw9s",
+        "G": 27,
+        "ordrePalier": 0,
+        "ordrePilier": 0
+      },
+      {
+        "L": "Fixture text",
+        "N": "107#PELnin9hGBESwjNNrDHs4B4PeUSKx7luOtTVfd73gbs",
+        "G": 23,
+        "palier": {
+          "_T": 24,
+          "V": {
+            "L": "Fixture text",
+            "N": "100#2V-j0sFeefUK2Is6encOsr829ooKzsX7XbH6vORrw9s"
+          }
+        },
+        "estPilierLVE": false,
+        "editable": false,
+        "utilise": true,
+        "ordrePalier": 0,
+        "ordrePilier": 1,
+        "niveauDAcquisition": {
+          "_T": 24,
+          "V": {
+            "L": "Fixture text",
+            "N": "93#b_8RXynkvhNmjJgMfRWtX50x-FN2uztwiLfDeMhi7q4",
+            "G": 2
+          }
+        },
+        "scoreEleve": "",
+        "hintScoreEleve": "",
+        "jaugeUnique": {
+          "_T": 24,
+          "V": {}
+        }
+      },
+      {
+        "L": "Fixture text",
+        "N": "107#NKGc22H86Ez6T877_pKGnZa-NO-K-dKvWc-3jFxRtEs",
+        "G": 23,
+        "palier": {
+          "_T": 24,
+          "V": {
+            "L": "Fixture text",
+            "N": "100#2V-j0sFeefUK2Is6encOsr829ooKzsX7XbH6vORrw9s"
+          }
+        },
+        "estPilierLVE": true,
+        "editable": false,
+        "utilise": true,
+        "ordrePalier": 0,
+        "ordrePilier": 2,
+        "niveauDAcquisition": {
+          "_T": 24,
+          "V": {
+            "L": "Fixture text",
+            "N": "93#b_8RXynkvhNmjJgMfRWtX50x-FN2uztwiLfDeMhi7q4",
+            "G": 2
+          }
+        },
+        "scoreEleve": "42",
+        "hintScoreEleve": "42 (mode de calcul : Positionnement calculé à partir des évaluations affichées)",
+        "jaugeUnique": {
+          "_T": 24,
+          "V": {
+            "hintNiveaux": "3 Presque maîtrisé\n5 Maîtrise satisfaisante\n4 Très bonne maîtrise",
+            "relationsESI": [
+              {
+                "N": "119#cVs9IdJYxDF5zlB_w_7RoEDWzmkrt_Bj6x2h2RlQ0JU"
+              },
+              {
+                "N": "119#9wN2Xm0n8B8l_cMBhrt5PZn9-Wqap6qlmhBHcckMj-I"
+              },
+              {
+                "N": "119#wEu3yrbLIiv1m367v_Vs3Vjo7OPPVWpKrbwrxgsy4jI"
+              },
+              {
+                "N": "119#x8jiIDOJVrMDx5ipcjv-DtqVhJxrUr_6OelCeoF2Ulk"
+              },
+              {
+                "N": "119#77ZC5ZEYfHAqNhYxy1hEnHSE9DKvv1W1xXsbuxyBA9Y"
+              }
+            ],
+            "listeNiveaux": {
+              "_T": 24,
+              "V": [
+                {
+                  "L": "Fixture text",
+                  "N": "93#b_8RXynkvhNmjJgMfRWtX50x-FN2uztwiLfDeMhi7q4",
+                  "G": 2,
+                  "coeff": 1
+                },
+                {
+                  "L": "Fixture text",
+                  "N": "93#xQL--S7l5d5wailgkrMglQxm83dok6A1iA9GvsCmDkw",
+                  "G": 1,
+                  "coeff": 1
+                },
+                {
+                  "L": "Fixture text",
+                  "N": "93#rxrPqCOypNa4i4czeQ8bTy_k9DwkZlQfuXXGisjviPc",
+                  "G": 3,
+                  "coeff": 1
+                }
+              ]
+            }
+          }
+        }
+      },
+      {
+        "L": "Fixture text",
+        "N": "107#ISMMm219TgYwJd1DnWJFLYwbmHLHjyM00LpGt3dix5A",
+        "G": 23,
+        "palier": {
+          "_T": 24,
+          "V": {
+            "L": "Fixture text",
+            "N": "100#2V-j0sFeefUK2Is6encOsr829ooKzsX7XbH6vORrw9s"
+          }
+        },
+        "estPilierLVE": false,
+        "editable": false,
+        "utilise": true,
+        "ordrePalier": 0,
+        "ordrePilier": 3,
+        "niveauDAcquisition": {
+          "_T": 24,
+          "V": {
+            "L": "Fixture text",
+            "N": "93#xQL--S7l5d5wailgkrMglQxm83dok6A1iA9GvsCmDkw",
+            "G": 1
+          }
+        },
+        "scoreEleve": "50",
+        "hintScoreEleve": "50 (mode de calcul : Positionnement calculé à partir des évaluations affichées)",
+        "jaugeUnique": {
+          "_T": 24,
+          "V": {
+            "hintNiveaux": "3 Très bonne maîtrise",
+            "relationsESI": [
+              {
+                "N": "119#V5e6WcZSyP2Yu3G-5R9xdQ99l1f37MAZ3iTd6rCEgQU"
+              },
+              {
+                "N": "119#RB3WGLUDwHp-lQGxyl-PYtyNAYQ18GeAYXt4XpOgkLQ"
+              },
+              {
+                "N": "119#JWvbRat8ZX_FO2vAOK1YWah80YHRVD_TWVU5D-Nt42U"
+              }
+            ],
+            "listeNiveaux": {
+              "_T": 24,
+              "V": [
+                {
+                  "L": "Fixture text",
+                  "N": "93#xQL--S7l5d5wailgkrMglQxm83dok6A1iA9GvsCmDkw",
+                  "G": 1,
+                  "coeff": 1
+                },
+                {
+                  "L": "Fixture text",
+                  "N": "93#xQL--S7l5d5wailgkrMglQxm83dok6A1iA9GvsCmDkw",
+                  "G": 1,
+                  "coeff": 1
+                },
+                {
+                  "L": "Fixture text",
+                  "N": "93#xQL--S7l5d5wailgkrMglQxm83dok6A1iA9GvsCmDkw",
+                  "G": 1,
+                  "coeff": 1
+                }
+              ]
+            }
+          }
+        }
+      },
+      {
+        "L": "Fixture text",
+        "N": "107#5Oj9Rs3a0M6wdTgAnnsOL3olG5-pZ8SbepyLgyHY4To",
+        "G": 23,
+        "palier": {
+          "_T": 24,
+          "V": {
+            "L": "Fixture text",
+            "N": "100#2V-j0sFeefUK2Is6encOsr829ooKzsX7XbH6vORrw9s"
+          }
+        },
+        "estPilierLVE": false,
+        "editable": false,
+        "utilise": true,
+        "ordrePalier": 0,
+        "ordrePilier": 4,
+        "niveauDAcquisition": {
+          "_T": 24,
+          "V": {
+            "L": "Fixture text",
+            "N": "93#b_8RXynkvhNmjJgMfRWtX50x-FN2uztwiLfDeMhi7q4",
+            "G": 2
+          }
+        },
+        "scoreEleve": "33",
+        "hintScoreEleve": "33 (mode de calcul : Positionnement calculé à partir des évaluations affichées)",
+        "jaugeUnique": {
+          "_T": 24,
+          "V": {
+            "hintNiveaux": "1 Début de maîtrise\n2 Presque maîtrisé\n2 Maîtrise satisfaisante",
+            "relationsESI": [
+              {
+                "N": "119#QFdMWk23-T6Ky5iQtzBADSmqf-q9HkDTMPdgMT5THFE"
+              },
+              {
+                "N": "119#CJzc5bOJWs_sSXxVwnBI5N2IGOI0ZzbDvv4FcJzGhhg"
+              },
+              {
+                "N": "119#ktrI50t-fT-TlMhjRuSQH9jW9mrHlrUUjE_Z20XqMUA"
+              },
+              {
+                "N": "119#CzaHnp_pCS4r2-2e2KZIBfrjKJL_244f1R6IhQ6dEAs"
+              },
+              {
+                "N": "119#7Tz2017y9r-wdDV1S3l5I9zyw844FXU426c9DyLn5Lo"
+              }
+            ],
+            "listeNiveaux": {
+              "_T": 24,
+              "V": [
+                {
+                  "L": "Fixture text",
+                  "N": "93#rxrPqCOypNa4i4czeQ8bTy_k9DwkZlQfuXXGisjviPc",
+                  "G": 3,
+                  "coeff": 1
+                },
+                {
+                  "L": "Fixture text",
+                  "N": "93#b_8RXynkvhNmjJgMfRWtX50x-FN2uztwiLfDeMhi7q4",
+                  "G": 2,
+                  "coeff": 1
+                },
+                {
+                  "L": "Fixture text",
+                  "N": "93#kGGsQvK_2bUfG4CrD5xlrHksC9ZqP6TbXlmq6hM50rs",
+                  "G": 5,
+                  "coeff": 1
+                },
+                {
+                  "L": "Fixture text",
+                  "N": "93#b_8RXynkvhNmjJgMfRWtX50x-FN2uztwiLfDeMhi7q4",
+                  "G": 2,
+                  "coeff": 1
+                },
+                {
+                  "L": "Fixture text",
+                  "N": "93#rxrPqCOypNa4i4czeQ8bTy_k9DwkZlQfuXXGisjviPc",
+                  "G": 3,
+                  "coeff": 1
+                }
+              ]
+            }
+          }
+        }
+      }
+    ]
+  },
+  "afficherScoreBilanFinDeCycle": true,
+  "nbAppreciationsRemplies": 0,
+  "graphe": "Fixture text",
+  "baremeParDefaut": {
+    "_T": 10,
+    "V": "20"
+  }
+}

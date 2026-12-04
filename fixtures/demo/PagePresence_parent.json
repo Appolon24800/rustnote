@@ -1,0 +1,68 @@
+{
+  "nbMaxJoursDeclarationAbsence": 30,
+  "autorisations": {
+    "absence": true,
+    "saisieMotifAbsence": true,
+    "retard": true,
+    "saisieMotifRetard": true,
+    "dispense": true,
+    "punition": true,
+    "exclusion": true,
+    "sanction": true,
+    "mesureConservatoire": true,
+    "infirmerie": true,
+    "absenceRepas": true,
+    "absenceInternat": true,
+    "retardInternat": true,
+    "observation": true,
+    "incident": true,
+    "totalHeuresManquees": true,
+    "commission": true
+  },
+  "listeAbsences": {
+    "_T": 24,
+    "V": [
+      {
+        "N": "35#sKbxJaIvGhCSuQfaD31paWMuZUpVN6jXjtPGrVPF_OE",
+        "G": 40,
+        "matiere": {
+          "_T": 24,
+          "V": {
+            "L": "Fixture text",
+            "N": "79#saM7kx--AVRak1FZO2uywu3oUOY4SsUPUWwT6R_sBMw"
+          }
+        },
+        "dateDebut": {
+          "_T": 7,
+          "V": "02/12/2026 08:00:00"
+        },
+        "dateFin": {
+          "_T": 7,
+          "V": "04/12/2026 08:30:00"
+        },
+        "strGenreDispense": "Dispense sur une matière",
+        "justifie": true,
+        "message": "Fixture text"
+      }
+    ]
+  },
+  "Matieres": {
+    "_T": 24,
+    "V": []
+  },
+  "listeRecapitulatifs": {
+    "_T": 24,
+    "V": [
+      {
+        "G": 13,
+        "NombreTotal": 0.0,
+        "NbrHeures": "0h00",
+        "NombreNonJustifie": 0.0
+      }
+    ]
+  },
+  "listeSanctionUtilisateur": {
+    "_T": 24,
+    "V": []
+  }
+}
