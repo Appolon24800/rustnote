@@ -1,0 +1,102 @@
+// Display projections of the records in app/model.rs.
+export struct Choice { key: string, label: string, icon: image, badge: string }
+export struct Day { label: string, number: string, today: bool }
+export struct Entry {
+    id: string, group: string, title: string, subtitle: string, meta: string,
+    value: string, tag: string, icon: image, tint: color, state: int, checked: bool, levels: [int], toggle: bool,
+}
+export struct Slot {
+    id: string, title: string, room: string, column: int, start: float,
+    duration: float, tint: color, state: int,
+}
+export struct Point { x: float, y: float, label: string }
+export struct Detail {
+    kind: string, title: string, subtitle: string, summary: string, lead: string, body: string,
+    symbol: image, tint: color, action: string, checked: bool, rows: [Entry],
+    points: [Point], attachments: [Entry],
+}
+
+export global Tr {
+    in-out property <string> lang: "fr";
+    pure callback get(string, string) -> string;
+    public pure function text(key: string) -> string { return self.get(self.lang, key); }
+}
+
+export global Backend {
+    in-out property <bool> initialized;
+    callback received();
+    callback capture(string);
+    callback navigate(string);
+    callback back();
+    callback action(string, string);
+    callback select(int);
+    callback step(int);
+    callback edit(string, string);
+    callback refresh();
+}
+
+export global Session {
+    in-out property <string> destination: "home";
+    in-out property <string> title;
+    in-out property <int> active-tab;
+    in-out property <bool> drawer;
+    in-out property <bool> changing;
+    in-out property <bool> loading: true;
+    in-out property <bool> searching;
+    in-out property <string> error;
+    in-out property <string> offline;
+    in-out property <string> snackbar;
+    in-out property <string> name;
+    in-out property <string> initials;
+    in-out property <string> establishment;
+    in-out property <string> class-name;
+    in-out property <[Choice]> tabs;
+    in-out property <[Choice]> destinations;
+    in-out property <Detail> sheet;
+    in-out property <string> detail-page;
+    in-out property <Detail> detail;
+    in-out property <string> setup;
+    in-out property <string> setup-error;
+    in-out property <string> address;
+    in-out property <string> query;
+    in-out property <string> recipient;
+    in-out property <bool> replying;
+    in-out property <string> subject;
+    in-out property <string> message;
+    in-out property <[Entry]> establishments;
+}
+export global HomeData {
+    in-out property <string> greeting;
+    in-out property <string> date;
+    in-out property <[Entry]> lessons;
+    in-out property <[Entry]> homework;
+    in-out property <[Entry]> grades;
+    in-out property <[Entry]> updates;
+}
+export global WeekData {
+    in-out property <string> title;
+    in-out property <string> selected-date;
+    in-out property <int> selected-day: 3;
+    in-out property <bool> list-mode;
+    in-out property <[Day]> days;
+    in-out property <[Entry]> lessons;
+    in-out property <[Slot]> slots;
+    in-out property <[string]> hours;
+    in-out property <float> now-at: -1;
+}
+export global PageData {
+    in-out property <string> eyebrow;
+    in-out property <string> description;
+    in-out property <string> summary;
+    in-out property <string> summary-meta;
+    in-out property <string> summary-value;
+    in-out property <string> summary-tag;
+    in-out property <[int]> levels;
+    in-out property <[Choice]> filters;
+    in-out property <int> filter;
+    in-out property <[Choice]> periods;
+    in-out property <int> period;
+    in-out property <[Entry]> rows;
+    in-out property <[Day]> days;
+    in-out property <int> day;
+}

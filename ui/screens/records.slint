@@ -1,0 +1,91 @@
+import { ListView } from "std-widgets.slint";
+import { Backend, PageData, Session, Tr } from "../viewmodels.slint";
+import { Palette, Shape, Spacing, Type } from "../m3/tokens.slint";
+import { Badge, Button, Chip, EmptyState, GroupedRow, Heading, IconButton, Intro, Label, LevelBar, RecordRow, Symbol, WeekDay } from "../m3/components.slint";
+import { Field } from "./forms.slint";
+
+export component Records inherits VerticalLayout {
+    padding: Spacing.l;
+    padding-top: 6px;
+    padding-bottom: 0px;
+    spacing: 8px;
+    HorizontalLayout {
+        spacing: 4px;
+        Intro { kicker: PageData.eyebrow; title: Session.title; description: PageData.description; horizontal-stretch: 1; }
+        if Session.destination == "messages": VerticalLayout {
+            alignment: end;
+            IconButton { glyph: @image-url("../icons/edit.svg"); tonal: true; description: Tr.text("new-message"); activated => { Backend.action("compose", ""); } }
+        }
+    }
+    if Session.destination == "messages": Field {
+        hint: Tr.text("search-discussions"); text: Session.query;
+        changed(value) => { Backend.edit("query", value); }
+    }
+    if PageData.periods.length > 0: HorizontalLayout {
+        height: 48px;
+        spacing: 6px;
+        for period[index] in PageData.periods: Chip {
+            label: period.label; selected: index == PageData.period;
+            horizontal-stretch: 1;
+            activated => { Backend.action("period", period.key); }
+        }
+    }
+    if PageData.filters.length > 0: filter-strip := Flickable {
+        height: 48px;
+        mouse-drag-pan-enabled: true;
+        content-height: self.height;
+        content-width: max(self.width, filters-layout.min-width);
+        filters-layout := HorizontalLayout {
+            x: 0; y: 0; width: filter-strip.content-width; height: filter-strip.height;
+            spacing: 4px;
+            alignment: start;
+            for filter[index] in PageData.filters: Chip {
+                label: filter.label; selected: index == PageData.filter;
+                activated => { Backend.select(index); }
+            }
+        }
+    }
+    if PageData.days.length > 0: HorizontalLayout {
+        height: 56px;
+        spacing: 4px;
+        for day[index] in PageData.days: WeekDay {
+            label: day.label; number: day.number; today: day.today;
+            selected: PageData.day == index;
+            activated => { Backend.select(index); }
+        }
+    }
+    if PageData.summary != "": Rectangle {
+        height: PageData.summary-value == "" ? 84px : 136px;
+        border-radius: Shape.extra-large;
+        background: Session.destination == "menus" ? Palette.tertiary-container : Palette.primary-container;
+        HorizontalLayout {
+            padding: 16px; spacing: 8px;
+            VerticalLayout {
+                horizontal-stretch: 1;
+                alignment: center; spacing: 5px;
+                Label { text: PageData.summary; color: Session.destination == "menus" ? Palette.on-tertiary-container : Palette.on-primary-container; font-size: Type.title-medium; font-weight: 700; }
+                if PageData.summary-value != "": Label { text: PageData.summary-value; color: Session.destination == "menus" ? Palette.on-tertiary-container : Palette.on-primary-container; font-size: Type.display-small; font-weight: 700; }
+                if PageData.levels.length > 0: LevelBar { levels: PageData.levels; }
+                Label { text: PageData.summary-meta; color: Session.destination == "menus" ? Palette.on-tertiary-container : Palette.on-primary-container; font-size: Type.body-small; wrap: word-wrap; }
+            }
+            if PageData.summary-tag != "": VerticalLayout { alignment: center; Badge { label: PageData.summary-tag; } }
+        }
+    }
+    if PageData.rows.length > 0: ListView {
+        vertical-stretch: 1;
+        vertical-scrollbar-policy: always-off;
+        for item in PageData.rows: GroupedRow {
+            item: item;
+            checkable: Session.destination == "homework";
+            opened(id) => { Backend.action("row", id); }
+            toggled(id) => { Backend.action("toggle-homework", id); }
+        }
+    }
+    if PageData.rows.length == 0: EmptyState {
+        vertical-stretch: 1;
+        title: Tr.text("empty-title");
+        description: Tr.text(Session.destination == "reports" ? "unpublished-description" : "empty-description");
+        action-label: Tr.text(Session.destination == "reports" ? "published-term" : "reset-filter");
+        activated => { Backend.action("reset-filter", ""); }
+    }
+}

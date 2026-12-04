@@ -1,0 +1,424 @@
+import { Palette, Type, Shape, Motion, Spacing } from "tokens.slint";
+import { Entry, Choice, Tr } from "../viewmodels.slint";
+
+export component Label inherits Text {
+    font-family: Type.family;
+    font-size: Type.body-medium;
+    color: Palette.on-surface;
+    vertical-alignment: center;
+    overflow: elide;
+}
+
+export component Symbol inherits Image {
+    in property <image> glyph;
+    in property <color> ink: Palette.on-surface-variant;
+    source: glyph;
+    colorize: ink;
+    width: 24px;
+    height: 24px;
+    image-fit: contain;
+}
+
+export component ActionArea inherits Rectangle {
+    in property <string> description;
+    in property <color> ink: Palette.on-surface;
+    in property <bool> interactive: true;
+    in property <bool> selected;
+    callback activated();
+    out property <bool> pressed: input.pressed;
+    accessible-role: button;
+    accessible-label: description;
+    accessible-enabled: interactive;
+    accessible-action-default => { if (interactive) { activated(); } }
+    clip: true;
+    @children
+    Rectangle {
+        border-radius: root.border-radius;
+        background: root.ink;
+        opacity: !root.interactive ? 0 : input.pressed ? Palette.pressed-opacity :
+            focus.has-focus ? Palette.focus-opacity : input.has-hover ? Palette.hover-opacity : 0;
+        animate opacity { duration: Motion.reduced ? 0ms : Motion.short-2; }
+    }
+    Rectangle {
+        property <length> diameter: Motion.reduced ? 0px : input.pressed ? max(root.width, root.height) * 2 : 0px;
+        width: diameter;
+        height: diameter;
+        x: input.pressed-x - self.width / 2;
+        y: input.pressed-y - self.height / 2;
+        border-radius: Shape.full;
+        background: root.ink;
+        opacity: root.interactive && input.pressed ? 0.10 : 0;
+        animate diameter { duration: Motion.medium-3; easing: cubic-bezier(0.05, 0.7, 0.1, 1); }
+        animate opacity { duration: Motion.reduced ? 0ms : Motion.short-4; }
+    }
+    focus := FocusScope {
+        enabled: root.interactive;
+        key-pressed(event) => {
+            if (event.text == Key.Return || event.text == " ") { root.activated(); return accept; }
+            reject
+        }
+    }
+    input := TouchArea {
+        enabled: root.interactive;
+        mouse-cursor: pointer;
+        clicked => { focus.focus(); root.activated(); }
+    }
+}
+
+export component IconButton inherits ActionArea {
+    in property <image> glyph;
+    in property <bool> tonal;
+    horizontal-stretch: 0;
+    vertical-stretch: 0;
+    width: 48px;
+    height: 48px;
+    border-radius: Shape.full;
+    background: tonal ? Palette.secondary-container : transparent;
+    ink: tonal ? Palette.on-secondary-container : Palette.on-surface-variant;
+    Symbol { glyph: root.glyph; ink: root.ink; x: (parent.width - self.width)/2; y: (parent.height - self.height)/2; }
+}
+
+export component Button inherits ActionArea {
+    in property <string> label;
+    in property <image> glyph;
+    in property <bool> has-icon;
+    in property <int> style: 0;
+    description: label;
+    height: 48px;
+    min-width: 48px;
+    preferred-width: label-contents.preferred-width + 16px;
+    horizontal-stretch: 0;
+    border-radius: Shape.full;
+    background: !self.interactive ? Palette.surface-container-highest : style == 0 ? Palette.primary :
+        style == 1 ? Palette.secondary-container : transparent;
+    border-width: style == 3 ? 1px : 0px;
+    border-color: Palette.outline;
+    ink: !self.interactive ? Palette.on-surface-variant : style == 0 ? Palette.on-primary :
+        style == 1 ? Palette.on-secondary-container : Palette.primary;
+    label-contents := HorizontalLayout {
+        alignment: center;
+        spacing: 8px;
+        padding-left: 12px;
+        padding-right: 12px;
+        if root.has-icon: Rectangle {
+            width: 20px;
+            Symbol { width: 20px; height: 20px; y: (parent.height - self.height)/2; glyph: root.glyph; ink: root.ink; }
+        }
+        Label {
+            text: root.label; color: root.ink; font-size: Type.label-large; font-weight: 600;
+            wrap: word-wrap; horizontal-alignment: center;
+        }
+    }
+}
+
+export component Chip inherits ActionArea {
+    in property <string> label;
+    description: label;
+    height: 48px;
+    min-width: max(48px, caption.preferred-width + 22px);
+    preferred-width: self.min-width;
+    border-radius: Shape.small;
+    Rectangle {
+        y: 8px;
+        height: parent.height - 16px;
+        border-radius: Shape.small;
+        background: root.selected ? Palette.secondary-container : Palette.surface;
+        border-width: root.selected ? 0px : 1px;
+        border-color: Palette.outline-variant;
+        animate background { duration: Motion.reduced ? 0ms : Motion.short-4; }
+    }
+    caption := Label {
+        width: parent.width - 14px;
+        x: 7px;
+        height: parent.height;
+        horizontal-alignment: center;
+        text: root.label;
+        font-size: Type.label-medium;
+        font-weight: 600;
+    }
+}
+
+export component Badge inherits Rectangle {
+    in property <string> label;
+    in property <bool> critical;
+    min-width: max(24px, badge-text.preferred-width + 14px);
+    min-height: 24px;
+    preferred-width: self.min-width;
+    preferred-height: 24px;
+    border-radius: Shape.full;
+    background: critical ? Palette.error-container : Palette.tertiary-container;
+    badge-text := Label {
+        width: parent.width;
+        height: parent.height;
+        text: root.label;
+        horizontal-alignment: center;
+        font-size: Type.label-small;
+        font-weight: 700;
+        color: root.critical ? Palette.on-error-container : Palette.on-tertiary-container;
+    }
+}
+
+export component CheckBox inherits ActionArea {
+    in property <bool> checked;
+    width: 48px;
+    height: 48px;
+    border-radius: Shape.full;
+    accessible-role: checkbox;
+    accessible-checked: checked;
+    Rectangle {
+        x: (parent.width - self.width)/2;
+        y: (parent.height - self.height)/2;
+        width: 20px;
+        height: 20px;
+        border-radius: Shape.extra-small;
+        border-color: root.checked ? Palette.primary : Palette.outline;
+        border-width: 2px;
+        background: root.checked ? Palette.primary : transparent;
+        animate background, border-color { duration: Motion.reduced ? 0ms : Motion.short-3; }
+        Symbol {
+            width: 16px;
+            height: 16px;
+            x: (parent.width - self.width)/2;
+            y: (parent.height - self.height)/2;
+            opacity: root.checked ? 1 : 0;
+            glyph: @image-url("../icons/check.svg");
+            ink: Palette.on-primary;
+            animate opacity { duration: Motion.reduced ? 0ms : Motion.short-3; }
+        }
+    }
+}
+
+export component WeekDay inherits ActionArea {
+    in property <string> label;
+    in property <string> number;
+    in property <bool> today;
+    description: label + " " + number;
+    height: 56px;
+    min-width: 48px;
+    horizontal-stretch: 1;
+    border-radius: Shape.large;
+    background: self.selected ? Palette.primary-container : today ? Palette.surface-container : transparent;
+    ink: self.selected ? Palette.on-primary-container : today ? Palette.primary : Palette.on-surface-variant;
+    animate background { duration: Motion.reduced ? 0ms : Motion.short-4; }
+    VerticalLayout {
+        alignment: center;
+        spacing: 2px;
+        Label { text: root.label; color: root.ink; horizontal-alignment: center; font-size: Type.label-small; }
+        Label { text: root.number; color: root.ink; horizontal-alignment: center; font-size: Type.title-medium; font-weight: 700; }
+    }
+}
+
+export component Heading inherits HorizontalLayout {
+    in property <string> title;
+    in property <string> action-label;
+    callback activated();
+    spacing: 8px;
+    min-height: action-label == "" ? 36px : 48px;
+    Label {
+        text: root.title;
+        font-size: Type.title-large;
+        font-weight: 600;
+        horizontal-stretch: 1;
+    }
+    if action-label != "": Button {
+        label: root.action-label;
+        style: 2;
+        activated => { root.activated(); }
+    }
+}
+
+export component Intro inherits VerticalLayout {
+    in property <string> kicker;
+    in property <string> title;
+    in property <string> description;
+    spacing: 6px;
+    if kicker != "": Label { text: root.kicker; color: Palette.primary; font-size: Type.label-medium; font-weight: 700; letter-spacing: 1.15px; }
+    Label {
+        text: root.title;
+        font-size: Type.headline-large;
+        font-weight: 700;
+        wrap: word-wrap;
+    }
+    if description != "": Label {
+        text: root.description;
+        wrap: word-wrap;
+        color: Palette.on-surface-variant;
+        font-size: Type.body-medium;
+    }
+}
+
+export component LevelBar inherits HorizontalLayout {
+    in property <[int]> levels;
+    height: 7px;
+    spacing: 3px;
+    for count[index] in levels: Rectangle {
+        horizontal-stretch: count;
+        border-radius: Shape.full;
+        background: index == 0 ? Palette.error : index == 1 ? Palette.tertiary :
+            index == 2 ? Palette.secondary : Palette.primary;
+    }
+}
+
+export component RecordRow inherits Rectangle {
+    in property <Entry> item;
+    in property <bool> boxed: true;
+    in property <bool> checkable;
+    in property <bool> interactive: true;
+    in property <bool> wrap-meta;
+    callback opened(string);
+    callback toggled(string);
+    height: item.meta == "" ? 64px : wrap-meta ? 100px : 88px;
+    border-radius: Shape.medium;
+    background: boxed ? (item.state == 3 ? Palette.primary-container : Palette.surface-container-low) : transparent;
+    HorizontalLayout {
+        padding-left: root.checkable ? 4px : 12px;
+        padding-right: 4px;
+        spacing: 4px;
+        if checkable: CheckBox {
+            checked: root.item.checked;
+            description: Tr.text(root.item.checked ? "mark-undone" : "mark-done") + " " + root.item.title;
+            activated => { root.toggled(root.item.id); }
+        }
+        ActionArea {
+            description: root.item.title;
+            interactive: root.interactive;
+            horizontal-stretch: 1;
+            border-radius: Shape.medium;
+            activated => { root.opened(root.item.id); }
+            HorizontalLayout {
+                padding-left: 4px;
+                padding-right: 8px;
+                spacing: 10px;
+                if !root.checkable && root.item.tint.alpha > 0: Rectangle {
+                    width: 38px;
+                    Rectangle {
+                        width: 38px;
+                        height: 38px;
+                        y: (parent.height - self.height)/2;
+                        border-radius: Shape.medium;
+                        background: root.item.tint.with-alpha(0.17);
+                        Symbol {
+                            width: 20px; height: 20px; x: 9px; y: 9px;
+                            glyph: root.item.icon; ink: root.item.state == 2 ? Palette.error : Palette.primary;
+                        }
+                    }
+                }
+                VerticalLayout {
+                    horizontal-stretch: 1;
+                    alignment: center;
+                    spacing: 3px;
+                    Label {
+                        wrap: root.wrap-meta ? word-wrap : no-wrap;
+                        text: root.item.title;
+                        font-size: Type.title-small;
+                        font-weight: 700;
+                        color: root.item.checked ? Palette.on-surface-variant : Palette.on-surface;
+                    }
+                    if root.item.subtitle != "": Label {
+                        text: root.item.subtitle;
+                        color: root.item.state == 2 ? Palette.error : Palette.on-surface-variant;
+                        font-size: Type.body-small;
+                        wrap: root.wrap-meta ? word-wrap : no-wrap;
+                    }
+                    if root.item.levels.length > 0: LevelBar { levels: root.item.levels; }
+                    if root.item.meta != "": Label {
+                        text: root.item.meta;
+                        color: Palette.on-surface-variant;
+                        font-size: Type.body-small;
+                        wrap: root.wrap-meta ? word-wrap : no-wrap;
+                    }
+                }
+                if root.item.value != "": VerticalLayout {
+                    alignment: center;
+                    spacing: 3px;
+                    Label { text: root.item.value; color: Palette.primary; horizontal-alignment: right; font-size: Type.title-medium; font-weight: 700; }
+                    if root.item.tag != "": Label { text: root.item.tag; color: Palette.on-surface-variant; horizontal-alignment: right; font-size: Type.label-small; }
+                }
+                if root.item.value == "" && root.item.tag != "": VerticalLayout {
+                    alignment: center;
+                    Badge { label: root.item.tag; critical: root.item.state == 2; }
+                }
+                if root.item.toggle: Rectangle {
+                    width: 52px;
+                    Rectangle {
+                        width: 52px; height: 32px; y: (parent.height - self.height)/2;
+                        border-width: 2px; border-radius: Shape.full;
+                        border-color: root.item.checked ? Palette.primary : Palette.outline;
+                        background: root.item.checked ? Palette.primary : Palette.surface-container-highest;
+                        animate background, border-color { duration: Motion.reduced ? 0ms : Motion.short-4; }
+                        Rectangle {
+                            width: root.item.checked ? 24px : 16px;
+                            height: self.width;
+                            x: root.item.checked ? 24px : 8px; y: (parent.height - self.height)/2;
+                            border-radius: Shape.full; background: root.item.checked ? Palette.on-primary : Palette.outline;
+                            animate x, width { duration: Motion.reduced ? 0ms : Motion.short-4; }
+                        }
+                    }
+                }
+                if root.interactive && !root.item.toggle && root.item.tag == "" && root.item.value == "": Rectangle {
+                    width: 20px;
+                    Symbol { width: 18px; height: 18px; y: (parent.height - self.height)/2; glyph: @image-url("../icons/right.svg"); }
+                }
+            }
+        }
+    }
+}
+
+export component GroupedRow inherits VerticalLayout {
+    private property <bool> settled: Motion.reduced;
+    opacity: settled ? 1 : 0;
+    animate opacity { duration: Motion.reduced ? 0ms : Motion.short-4; }
+    Timer {
+        interval: Motion.short-1;
+        running: !root.settled;
+        triggered => { root.settled = true; }
+    }
+    in property <Entry> item;
+    in property <bool> checkable;
+    callback opened(string);
+    callback toggled(string);
+    spacing: 4px;
+    padding-bottom: 6px;
+    if item.group != "": Label {
+        min-height: 34px;
+        text: root.item.group;
+        color: Palette.primary;
+        font-size: Type.label-large;
+        font-weight: 700;
+    }
+    RecordRow {
+        item: root.item;
+        interactive: root.item.id != "";
+        checkable: root.checkable;
+        opened(id) => { root.opened(id); }
+        toggled(id) => { root.toggled(id); }
+    }
+}
+
+export component EmptyState inherits VerticalLayout {
+    in property <string> title;
+    in property <string> description;
+    in property <string> action-label;
+    in property <image> glyph: @image-url("../icons/calendar.svg");
+    callback activated();
+    alignment: center;
+    padding: 24px;
+    spacing: 12px;
+    Rectangle {
+        height: 72px;
+        Rectangle {
+            x: (parent.width - self.width)/2;
+            width: 72px;
+            height: 72px;
+            border-radius: Shape.extra-large;
+            background: Palette.secondary-container;
+            Symbol { x: 20px; y: 20px; width: 32px; height: 32px; glyph: root.glyph; ink: Palette.on-secondary-container; }
+        }
+    }
+    Label { text: root.title; font-size: Type.title-large; font-weight: 700; horizontal-alignment: center; wrap: word-wrap; }
+    Label { text: root.description; color: Palette.on-surface-variant; horizontal-alignment: center; wrap: word-wrap; }
+    if action-label != "": HorizontalLayout {
+        alignment: center;
+        Button { label: root.action-label; style: 1; activated => { root.activated(); } }
+    }
+}
