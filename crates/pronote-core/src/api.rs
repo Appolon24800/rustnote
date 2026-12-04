@@ -59,14 +59,7 @@ impl SessionApi {
 impl PronoteApi for SessionApi {
     async fn call(&self, mut request: Request, member: Option<&Reference>) -> Result<Value, Error> {
         if let Some(member) = member {
-            // The skeleton accepts numeric IDs. Inferring the field type also
-            // supports an opaque string once the protocol can send one.
-            let id = member.id.parse().map_err(|_| {
-                Error::Unsupported(
-                    "this protocol build cannot send opaque parent member IDs".into(),
-                )
-            })?;
-            request.member = Some((id, member.kind.unwrap_or(4)));
+            request.member = Some((member.id.clone(), member.kind.unwrap_or(4)));
         }
         self.session.lock().await.call(request).await
     }

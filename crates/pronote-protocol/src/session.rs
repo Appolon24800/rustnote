@@ -46,7 +46,8 @@ pub struct SessionConfig {
 /// One school period (trimester, semester) of the year.
 #[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct PeriodRef {
-    pub id: i64,
+    /// Opaque server reference (`N`), for example `105#La4q…`.
+    pub id: String,
     pub name: String,
     pub start: NaiveDate,
     pub end: NaiveDate,
@@ -129,8 +130,9 @@ pub struct Request {
     pub onglet: Option<u32>,
     /// Payload placed under `data`.
     pub data: Value,
-    /// For parent accounts: `(N, G)` of the child the request is for.
-    pub member: Option<(i64, i64)>,
+    /// For parent accounts: `(N, G)` of the child the request is for. `N` is an
+    /// opaque server reference.
+    pub member: Option<(String, i64)>,
 }
 
 impl Request {
