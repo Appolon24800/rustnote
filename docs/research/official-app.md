@@ -150,7 +150,7 @@ Requests are classes extending `ObjetRequeteConsultation` or
 
 ```
 7 accueil · 16 emploi du temps
-61 travail à faire: 89, 88 cahier de textes, 275, 250
+61 travail à faire: 89 cahier de textes, 88 travail à faire, 275, 250
 5 vie scolaire: 37 équipe pédagogique, 19 absences
 3 notes: 198 notes, 12, 13 bulletins, 41, 227
 55 compétences: 201 évaluations, 100, 228
