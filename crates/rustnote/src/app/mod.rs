@@ -1342,6 +1342,15 @@ mod tests {
         boot_with_provider(ui, Arc::new(MockProvider::default())).expect("start the mock provider");
         let backend = ui.global::<Backend>();
         let session = ui.global::<Session>();
+        let dir = std::env::temp_dir().join(format!("rustnote-test-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).expect("create the test capture directory");
+        let mut frame = Shot::new("frame");
+        frame.settle_ms = 16;
+        headless
+            .capture(&dir, &frame)
+            .expect("size the software window");
+        std::fs::remove_dir_all(&dir).expect("remove the test capture directory");
+
         backend.invoke_action("setup".into(), "demo".into());
         assert!(session.get_loading());
         for _ in 0..240 {
