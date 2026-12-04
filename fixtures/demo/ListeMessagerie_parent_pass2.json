@@ -1,0 +1,409 @@
+{
+  "listeEtiquettes": {
+    "_T": 24,
+    "V": [
+      {
+        "L": "Fixture text",
+        "N": "51#bc51c76e505434b140c9c2b84262ea566871ae47",
+        "G": 4
+      },
+      {
+        "L": "Fixture text",
+        "N": "51#7478aa96679d42fdc6b5a9bd2385fad96ee5ac0b",
+        "G": 5
+      }
+    ]
+  },
+  "listeMessagerie": {
+    "_T": 24,
+    "V": [
+      {
+        "N": "0",
+        "estUneDiscussion": true,
+        "nombreMessages": 2,
+        "objet": "Fixture text",
+        "listePossessionsMessages": {
+          "_T": 24,
+          "V": [
+            {
+              "N": "108#df638a35b0d3095479399d9fd3e5110e67e7d410"
+            },
+            {
+              "N": "108#d6155ec7da6fddbc6770e0ff8b89fcdff1ea9499"
+            }
+          ]
+        },
+        "avecReponse": true,
+        "messagePourParticipants": {
+          "_T": 24,
+          "V": {
+            "N": "85#1e46e67257ada03354fe4112829e382081767248"
+          }
+        },
+        "nbPublic": 3,
+        "initiateur": "Fixture text",
+        "dernierPossessionMessage": {
+          "_T": 24,
+          "V": {
+            "N": "108#d6155ec7da6fddbc6770e0ff8b89fcdff1ea9499"
+          }
+        },
+        "messageFenetre": {
+          "_T": 24,
+          "V": {
+            "N": "85#1e46e67257ada03354fe4112829e382081767248",
+            "G": 0
+          }
+        },
+        "lu": true,
+        "libelleDate": "24/11/22",
+        "estNonPossede": false,
+        "profondeur": 0
+      },
+      {
+        "N": "0",
+        "estUneDiscussion": true,
+        "nombreMessages": 1,
+        "objet": "Fixture text",
+        "listePossessionsMessages": {
+          "_T": 24,
+          "V": [
+            {
+              "N": "108#df638a35b0d3095479399d9fd3e5110e67e7d410"
+            }
+          ]
+        },
+        "avecReponse": true,
+        "messagePourParticipants": {
+          "_T": 24,
+          "V": {
+            "N": "85#8b79c74f837075ce12056923f93a0a1ce51dec12"
+          }
+        },
+        "public": "Fixture text",
+        "initiateur": "Fixture text",
+        "lu": true,
+        "libelleDate": "24/11/22",
+        "estNonPossede": false,
+        "indicePere": 0,
+        "profondeur": 1
+      },
+      {
+        "N": "85#8b79c74f837075ce12056923f93a0a1ce51dec12",
+        "listePossessionsMessages": {
+          "_T": 24,
+          "V": [
+            {
+              "N": "108#df638a35b0d3095479399d9fd3e5110e67e7d410"
+            }
+          ]
+        },
+        "estNonPossede": false,
+        "indicePere": 1,
+        "profondeur": 2
+      },
+      {
+        "N": "85#1e46e67257ada03354fe4112829e382081767248",
+        "listePossessionsMessages": {
+          "_T": 24,
+          "V": [
+            {
+              "N": "108#d6155ec7da6fddbc6770e0ff8b89fcdff1ea9499"
+            }
+          ]
+        },
+        "estNonPossede": false,
+        "indicePere": 0,
+        "profondeur": 1
+      },
+      {
+        "N": "0",
+        "estUneDiscussion": true,
+        "nombreMessages": 2,
+        "objet": "Fixture text",
+        "listePossessionsMessages": {
+          "_T": 24,
+          "V": [
+            {
+              "N": "108#295a45e7cd9b1f3f296badc0137a7d8fc6db1fbb"
+            },
+            {
+              "N": "108#f3400d762601da91f370aed188fd328a846ad43d"
+            }
+          ]
+        },
+        "avecReponse": true,
+        "messagePourParticipants": {
+          "_T": 24,
+          "V": {
+            "N": "85#5278bd542e2a37035b2c19b6850472daf1efe97e"
+          }
+        },
+        "nbNonLus": 1,
+        "public": "Fixture text",
+        "dernierPossessionMessage": {
+          "_T": 24,
+          "V": {
+            "N": "108#f3400d762601da91f370aed188fd328a846ad43d"
+          }
+        },
+        "fermable": true,
+        "messageFenetre": {
+          "_T": 24,
+          "V": {
+            "N": "85#5278bd542e2a37035b2c19b6850472daf1efe97e",
+            "G": 0
+          }
+        },
+        "avecModifObjet": true,
+        "libelleDate": "20/10/22",
+        "estNonPossede": false,
+        "profondeur": 0
+      },
+      {
+        "N": "85#005ff77471ccdab7c413c97c0ad0021c2f96fcb8",
+        "listePossessionsMessages": {
+          "_T": 24,
+          "V": [
+            {
+              "N": "108#295a45e7cd9b1f3f296badc0137a7d8fc6db1fbb"
+            }
+          ]
+        },
+        "estNonPossede": false,
+        "indicePere": 4,
+        "profondeur": 1
+      },
+      {
+        "N": "85#5278bd542e2a37035b2c19b6850472daf1efe97e",
+        "listePossessionsMessages": {
+          "_T": 24,
+          "V": [
+            {
+              "N": "108#f3400d762601da91f370aed188fd328a846ad43d"
+            }
+          ]
+        },
+        "estNonPossede": false,
+        "indicePere": 4,
+        "profondeur": 1
+      },
+      {
+        "N": "0",
+        "estUneDiscussion": true,
+        "nombreMessages": 4,
+        "objet": "Fixture text",
+        "listePossessionsMessages": {
+          "_T": 24,
+          "V": [
+            {
+              "N": "108#b91caf52042e47cf53a028c0b18c78909a2381e4"
+            },
+            {
+              "N": "108#76e0527b91922b5930a4689324e210a07d5fb3d3"
+            },
+            {
+              "N": "108#d4fa9a69e85aba3685066f30f9f13b975a3522b7"
+            },
+            {
+              "N": "108#43c1646c06d899fcba9afd7076650b6e1071da01"
+            }
+          ]
+        },
+        "avecReponse": true,
+        "messagePourParticipants": {
+          "_T": 24,
+          "V": {
+            "N": "85#c5db46d2a0b9ecfe3907f709782dae77b733086b"
+          }
+        },
+        "nbPublic": 3,
+        "initiateur": "Fixture text",
+        "dernierPossessionMessage": {
+          "_T": 24,
+          "V": {
+            "N": "108#43c1646c06d899fcba9afd7076650b6e1071da01"
+          }
+        },
+        "messageFenetre": {
+          "_T": 24,
+          "V": {
+            "N": "85#c5db46d2a0b9ecfe3907f709782dae77b733086b",
+            "G": 0
+          }
+        },
+        "lu": true,
+        "libelleDate": "20/10/22",
+        "estNonPossede": false,
+        "profondeur": 0
+      },
+      {
+        "N": "0",
+        "estUneDiscussion": true,
+        "nombreMessages": 1,
+        "objet": "Fixture text",
+        "listePossessionsMessages": {
+          "_T": 24,
+          "V": [
+            {
+              "N": "108#b91caf52042e47cf53a028c0b18c78909a2381e4"
+            }
+          ]
+        },
+        "avecReponse": true,
+        "messagePourParticipants": {
+          "_T": 24,
+          "V": {
+            "N": "85#9c7c8db43a4be478b1c9fa7c239288e64698bd28"
+          }
+        },
+        "public": "Fixture text",
+        "initiateur": "Fixture text",
+        "lu": true,
+        "libelleDate": "20/10/22",
+        "estNonPossede": false,
+        "indicePere": 7,
+        "profondeur": 1
+      },
+      {
+        "N": "85#9c7c8db43a4be478b1c9fa7c239288e64698bd28",
+        "listePossessionsMessages": {
+          "_T": 24,
+          "V": [
+            {
+              "N": "108#b91caf52042e47cf53a028c0b18c78909a2381e4"
+            }
+          ]
+        },
+        "estNonPossede": false,
+        "indicePere": 8,
+        "profondeur": 2
+      },
+      {
+        "N": "85#8a28d05b95eb5dfab2aadf611746c800906470a3",
+        "listePossessionsMessages": {
+          "_T": 24,
+          "V": [
+            {
+              "N": "108#76e0527b91922b5930a4689324e210a07d5fb3d3"
+            }
+          ]
+        },
+        "estNonPossede": false,
+        "indicePere": 7,
+        "profondeur": 1
+      },
+      {
+        "N": "0",
+        "estUneDiscussion": true,
+        "nombreMessages": 1,
+        "objet": "Fixture text",
+        "listePossessionsMessages": {
+          "_T": 24,
+          "V": [
+            {
+              "N": "108#d4fa9a69e85aba3685066f30f9f13b975a3522b7"
+            }
+          ]
+        },
+        "avecReponse": true,
+        "messagePourParticipants": {
+          "_T": 24,
+          "V": {
+            "N": "85#f7602cf486fc7245e7409545c7ee7c27491eb2db"
+          }
+        },
+        "public": "Fixture text",
+        "initiateur": "Fixture text",
+        "lu": true,
+        "libelleDate": "20/10/22",
+        "estNonPossede": false,
+        "indicePere": 7,
+        "profondeur": 1
+      },
+      {
+        "N": "85#f7602cf486fc7245e7409545c7ee7c27491eb2db",
+        "listePossessionsMessages": {
+          "_T": 24,
+          "V": [
+            {
+              "N": "108#d4fa9a69e85aba3685066f30f9f13b975a3522b7"
+            }
+          ]
+        },
+        "estNonPossede": false,
+        "indicePere": 11,
+        "profondeur": 2
+      },
+      {
+        "N": "85#c5db46d2a0b9ecfe3907f709782dae77b733086b",
+        "listePossessionsMessages": {
+          "_T": 24,
+          "V": [
+            {
+              "N": "108#43c1646c06d899fcba9afd7076650b6e1071da01"
+            }
+          ]
+        },
+        "estNonPossede": false,
+        "indicePere": 7,
+        "profondeur": 1
+      },
+      {
+        "N": "0",
+        "estUneDiscussion": true,
+        "nombreMessages": 1,
+        "objet": "Fixture text",
+        "listePossessionsMessages": {
+          "_T": 24,
+          "V": [
+            {
+              "N": "108#dbef14fe9aa7609c29c819540d4f35617d2f43b2"
+            }
+          ]
+        },
+        "messagePourParticipants": {
+          "_T": 24,
+          "V": {
+            "N": "85#14b2d3bf651aa5672246c3894e142324fb9870ba"
+          }
+        },
+        "nbPublic": 3,
+        "initiateur": "Fixture text",
+        "dernierPossessionMessage": {
+          "_T": 24,
+          "V": {
+            "N": "108#dbef14fe9aa7609c29c819540d4f35617d2f43b2"
+          }
+        },
+        "messageFenetre": {
+          "_T": 24,
+          "V": {
+            "N": "85#14b2d3bf651aa5672246c3894e142324fb9870ba",
+            "G": 0
+          }
+        },
+        "lu": true,
+        "libelleDate": "22/08/19",
+        "ferme": true,
+        "estNonPossede": false,
+        "profondeur": 0
+      },
+      {
+        "N": "85#14b2d3bf651aa5672246c3894e142324fb9870ba",
+        "listePossessionsMessages": {
+          "_T": 24,
+          "V": [
+            {
+              "N": "108#dbef14fe9aa7609c29c819540d4f35617d2f43b2"
+            }
+          ]
+        },
+        "estNonPossede": false,
+        "indicePere": 14,
+        "profondeur": 1
+      }
+    ]
+  },
+  "messagerieDesactivee": true
+}

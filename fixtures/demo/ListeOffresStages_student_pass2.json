@@ -1,0 +1,259 @@
+{
+  "listeEntreprises": {
+    "_T": 24,
+    "V": [
+      {
+        "L": "Fixture text",
+        "N": "48#d1621e3528708bb76e23bf80aafbfe0faa41acd5",
+        "G": 62,
+        "nomCommercial": "",
+        "adresse1": "Fixture text",
+        "adresse2": "",
+        "adresse3": "",
+        "adresse4": "",
+        "codePostal": "Fixture text",
+        "ville": "Fixture text",
+        "commentairePublie": "",
+        "estSiegeSocial": true,
+        "numeroMobile": "",
+        "indMobile": "Fixture text",
+        "numeroFixe": "Fixture text",
+        "indFixe": "",
+        "numeroFax": "Fixture text",
+        "indFax": "",
+        "email": "",
+        "siteInternet": {
+          "_T": 23,
+          "V": ""
+        },
+        "estPublie": true,
+        "listeMetiers": {
+          "_T": 24,
+          "V": []
+        },
+        "activite": {
+          "_T": 24,
+          "V": {
+            "L": "Fixture text",
+            "N": "40#b5f0229ae7b3ce51c484b7f36c6b09530b9f6411",
+            "G": 63
+          }
+        },
+        "listeOffresStages": {
+          "_T": 24,
+          "V": [
+            {
+              "N": "97#1593f4ba3a6576f0221b9aa9a61ee743538a1fba",
+              "G": 64,
+              "sujet": {
+                "_T": 24,
+                "V": {
+                  "L": "Fixture text",
+                  "N": "143#2ebbb86a736c9357a5c624cd5a18b919212e5196",
+                  "G": 65
+                }
+              },
+              "sujetDetaille": "Fixture text",
+              "commentaire": "",
+              "duree": "5 jours",
+              "dureeEnJours": 5,
+              "date": {
+                "_T": 7,
+                "V": "31/08/2026"
+              },
+              "nbPropose": 5,
+              "nbPourvus": 0,
+              "periodes": {
+                "_T": 24,
+                "V": []
+              },
+              "siteWeb": ""
+            }
+          ]
+        }
+      },
+      {
+        "L": "Fixture text",
+        "N": "48#56f2e49c66ed9ba8c64bb48a089fcf270785c41e",
+        "G": 62,
+        "nomCommercial": "",
+        "adresse1": "Fixture text",
+        "adresse2": "",
+        "adresse3": "",
+        "adresse4": "",
+        "codePostal": "Fixture text",
+        "ville": "Fixture text",
+        "commentairePublie": "",
+        "estSiegeSocial": true,
+        "numeroMobile": "",
+        "indMobile": "Fixture text",
+        "numeroFixe": "Fixture text",
+        "indFixe": "",
+        "numeroFax": "Fixture text",
+        "indFax": "",
+        "email": "",
+        "siteInternet": {
+          "_T": 23,
+          "V": ""
+        },
+        "estPublie": true,
+        "listeMetiers": {
+          "_T": 24,
+          "V": []
+        },
+        "activite": {
+          "_T": 24,
+          "V": {
+            "L": "Fixture text",
+            "N": "40#2a44948adc959800067af47d477ee85fb94c53c7",
+            "G": 63
+          }
+        },
+        "listeOffresStages": {
+          "_T": 24,
+          "V": [
+            {
+              "N": "97#6c3bf4df7115a3f882195129ba950d633eccf06e",
+              "G": 64,
+              "sujet": {
+                "_T": 24,
+                "V": {
+                  "L": "Fixture text",
+                  "N": "143#2ebbb86a736c9357a5c624cd5a18b919212e5196",
+                  "G": 65
+                }
+              },
+              "sujetDetaille": "Fixture text",
+              "commentaire": "",
+              "duree": "5 jours",
+              "dureeEnJours": 5,
+              "date": {
+                "_T": 7,
+                "V": "31/08/2026"
+              },
+              "nbPropose": 2,
+              "nbPourvus": 0,
+              "periodes": {
+                "_T": 24,
+                "V": []
+              },
+              "siteWeb": ""
+            }
+          ]
+        }
+      },
+      {
+        "L": "Fixture text",
+        "N": "48#f9afd8de9cfab3321fe7ecafae557192e3692dde",
+        "G": 62,
+        "nomCommercial": "",
+        "adresse1": "Fixture text",
+        "adresse2": "",
+        "adresse3": "",
+        "adresse4": "",
+        "codePostal": "Fixture text",
+        "ville": "Fixture text",
+        "commentairePublie": "",
+        "estSiegeSocial": true,
+        "numeroMobile": "",
+        "indMobile": "Fixture text",
+        "numeroFixe": "Fixture text",
+        "indFixe": "",
+        "numeroFax": "Fixture text",
+        "indFax": "",
+        "email": "",
+        "siteInternet": {
+          "_T": 23,
+          "V": ""
+        },
+        "estPublie": true,
+        "listeMetiers": {
+          "_T": 24,
+          "V": []
+        },
+        "activite": {
+          "_T": 24,
+          "V": {
+            "L": "Fixture text",
+            "N": "40#b5f0229ae7b3ce51c484b7f36c6b09530b9f6411",
+            "G": 63
+          }
+        },
+        "listeOffresStages": {
+          "_T": 24,
+          "V": [
+            {
+              "N": "97#7a016ad516505323c58d6330b0e670e21a22e7c4",
+              "G": 64,
+              "sujet": {
+                "_T": 24,
+                "V": {
+                  "L": "Fixture text",
+                  "N": "143#2ebbb86a736c9357a5c624cd5a18b919212e5196",
+                  "G": 65
+                }
+              },
+              "sujetDetaille": "Fixture text",
+              "commentaire": "",
+              "duree": "",
+              "dureeEnJours": 0,
+              "date": {
+                "_T": 7,
+                "V": "31/08/2026"
+              },
+              "nbPropose": 1,
+              "nbPourvus": 0,
+              "periodes": {
+                "_T": 24,
+                "V": []
+              },
+              "siteWeb": ""
+            }
+          ]
+        }
+      },
+      {
+        "L": "Fixture text",
+        "N": "48#43874f1db652014153a945a6d120bacf2d5b4805",
+        "G": 62,
+        "nomCommercial": "",
+        "adresse1": "Fixture text",
+        "adresse2": "",
+        "adresse3": "",
+        "adresse4": "",
+        "codePostal": "Fixture text",
+        "ville": "Fixture text",
+        "commentairePublie": "",
+        "estSiegeSocial": true,
+        "numeroMobile": "",
+        "indMobile": "Fixture text",
+        "numeroFixe": "Fixture text",
+        "indFixe": "",
+        "numeroFax": "Fixture text",
+        "indFax": "",
+        "email": "",
+        "siteInternet": {
+          "_T": 23,
+          "V": ""
+        },
+        "estPublie": true,
+        "listeMetiers": {
+          "_T": 24,
+          "V": []
+        },
+        "activite": {
+          "_T": 24,
+          "V": {
+            "L": "Fixture text",
+            "N": "40#1a9909c8fee6cc11b887b48cc11de1eb6b471fc1",
+            "G": 63
+          }
+        },
+        "listeOffresStages": {
+          "_T": 24,
+          "V": []
+        }
+      }
+    ]
+  }
+}

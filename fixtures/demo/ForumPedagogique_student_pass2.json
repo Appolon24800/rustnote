@@ -1,0 +1,49 @@
+{
+  "listeSujets": {
+    "_T": 24,
+    "V": [
+      {
+        "N": "189#838b5e494a14ebd04e6313b1a6ca37b7dc5150a5",
+        "strAuteur": "Fixture text",
+        "titre": "Fixture text",
+        "genreModeration": "GMF_APriori",
+        "matiere": {
+          "_T": 24,
+          "V": {
+            "L": "Fixture text",
+            "N": "79#7ba3c27a841232feb591908696ac629d6d702ac2",
+            "couleur": "#FCF895"
+          }
+        },
+        "listeThemes": {
+          "_T": 24,
+          "V": [
+            {
+              "L": "Fixture text",
+              "N": "187#31c7fb4668e82406cc7cc57129f5b03c05a8ff32"
+            }
+          ]
+        },
+        "etatPub": "EP_Ferme",
+        "heureAvant": {
+          "_T": 7,
+          "V": "30/12/1899 19:00:00"
+        },
+        "heureApres": {
+          "_T": 7,
+          "V": "30/12/1899 12:00:00"
+        },
+        "roles": {
+          "_T": 26,
+          "V": "[2]"
+        },
+        "nbNonLu": 0,
+        "nbMembres": 28,
+        "dateTri": {
+          "_T": 7,
+          "V": "17/10/2022 15:57:42"
+        }
+      }
+    ]
+  }
+}

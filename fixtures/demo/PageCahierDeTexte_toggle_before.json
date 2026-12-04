@@ -1,0 +1,72 @@
+{
+  "ListeTravauxAFaire": {
+    "_T": 24,
+    "V": [
+      {
+        "N": "147#408f40222d20a42f99327b6797e331ca0ef58a0b",
+        "descriptif": {
+          "_T": 21,
+          "V": "<p>Fixture text</p>"
+        },
+        "avecMiseEnForme": false,
+        "PourLe": {
+          "_T": 7,
+          "V": "07/12/2026"
+        },
+        "avecRendu": true,
+        "genreRendu": 2,
+        "peuRendre": true,
+        "TAFFait": false,
+        "niveauDifficulte": 0,
+        "duree": 0.0,
+        "listeProfesseurs": {
+          "_T": 24,
+          "V": [
+            {
+              "L": "Fixture text",
+              "N": "109#4f85fb148ddfc90b543c0180e5a6d0c13964caa3"
+            }
+          ]
+        },
+        "cahierDeTextes": {
+          "_T": 24,
+          "V": {
+            "N": "18#c58579eca525d3c5eaa9040a70c2adc8ecff91ec"
+          }
+        },
+        "cours": {
+          "_T": 24,
+          "V": {
+            "N": "29#46628ce0936b82de79be200b858f1a08349ebe19"
+          }
+        },
+        "DonneLe": {
+          "_T": 7,
+          "V": "03/12/2026"
+        },
+        "dateCDT": {
+          "_T": 7,
+          "V": "03/12/2026"
+        },
+        "Matiere": {
+          "_T": 24,
+          "V": {
+            "L": "Fixture text",
+            "N": "79#f3016c0690146b3b884b7c445d6afbf3d477beb0"
+          }
+        },
+        "CouleurFond": "#FF8040",
+        "nomPublic": "Fixture text",
+        "ListeThemes": {
+          "_T": 24,
+          "V": []
+        },
+        "libelleCBTheme": "Fixture text",
+        "ListePieceJointe": {
+          "_T": 24,
+          "V": []
+        }
+      }
+    ]
+  }
+}

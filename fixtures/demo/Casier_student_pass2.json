@@ -1,0 +1,125 @@
+{
+  "genreRequeteCasier": 0,
+  "categories": {
+    "_T": 24,
+    "V": [
+      {
+        "L": "Fixture text",
+        "N": "0",
+        "couleur": "#FFA500"
+      },
+      {
+        "L": "Fixture text",
+        "N": "157#d470696cdad4fddc973445a9f0c0891fd26d3838",
+        "couleur": "#FFA500"
+      },
+      {
+        "L": "Fixture text",
+        "N": "157#494baa3d7ead4aa3aa6fcfe5249e3ed94abffafe",
+        "couleur": "#FFA500"
+      },
+      {
+        "L": "Fixture text",
+        "N": "157#8e26e26289ff9d1493fcf16a0b74ec771830f5be",
+        "couleur": "#FFA500"
+      }
+    ]
+  },
+  "listeDocuments": {
+    "_T": 24,
+    "V": []
+  },
+  "listeDocumentsMembre": {
+    "_T": 24,
+    "V": []
+  },
+  "listeDocumentsSignatureElecASigner": {
+    "_T": 24,
+    "V": []
+  },
+  "listeDocumentsCasier": {
+    "_T": 24,
+    "V": []
+  },
+  "listeNaturesDocumentsAFournir": {
+    "_T": 24,
+    "V": [
+      {
+        "L": "Fixture text",
+        "N": "171#5eceb8fa95370114b7c4596583d4681900ae77c7",
+        "genreDestinataireCollecte": 0,
+        "docDeposableALaDate": true,
+        "listePJ": {
+          "_T": 24,
+          "V": []
+        },
+        "estDocADeposer": true,
+        "docConsultable": true,
+        "docEditable": true
+      }
+    ]
+  },
+  "listeBulletins": {
+    "_T": 24,
+    "V": [
+      {
+        "L": "Fixture text",
+        "periode": {
+          "_T": 24,
+          "V": {
+            "L": "Fixture text",
+            "N": "105#90893f621e6b396fd0ef3946e564936a8563a845",
+            "G": 2
+          }
+        },
+        "estNonLu": true,
+        "genreDocumentConsultable": 2,
+        "classe": {
+          "_T": 24,
+          "V": {
+            "L": "Fixture text",
+            "N": "23#2803f8fe9fb2d70395d301a18fe3962fa25b1e19"
+          }
+        }
+      }
+    ]
+  },
+  "listeBilansPeriodiques": {
+    "_T": 24,
+    "V": [
+      {
+        "L": "Fixture text",
+        "periode": {
+          "_T": 24,
+          "V": {
+            "L": "Fixture text",
+            "N": "105#90893f621e6b396fd0ef3946e564936a8563a845",
+            "G": 2
+          }
+        },
+        "estNonLu": true,
+        "genreDocumentConsultable": 3,
+        "classe": {
+          "_T": 24,
+          "V": {
+            "L": "Fixture text",
+            "N": "23#2803f8fe9fb2d70395d301a18fe3962fa25b1e19"
+          }
+        }
+      }
+    ]
+  },
+  "diplome": {
+    "_T": 24,
+    "V": {
+      "L": "Fixture text",
+      "estNonLu": true,
+      "genreDocumentConsultable": 1,
+      "estUnCFG": false
+    }
+  },
+  "listeDocumentsCasierEleve": {
+    "_T": 24,
+    "V": []
+  }
+}

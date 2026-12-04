@@ -1,0 +1,36 @@
+{
+  "kiosque": {
+    "listeRessources": {
+      "_T": 24,
+      "V": [
+        {
+          "N": "126#4ac16583747084256013ac28da8a7beacb225b0a",
+          "titre": "Fixture text",
+          "editeur": "Fixture text",
+          "description": {
+            "_T": 21,
+            "V": "<p>Fixture text</p>"
+          },
+          "logo": {
+            "_T": 25,
+            "V": 0
+          },
+          "avecLien": false,
+          "responsive": true,
+          "apiSupport": {
+            "_T": 26,
+            "V": "[0]"
+          },
+          "listeRessourcesAtomiques": {
+            "_T": 24,
+            "V": []
+          },
+          "listeMatieres": {
+            "_T": 24,
+            "V": []
+          }
+        }
+      ]
+    }
+  }
+}

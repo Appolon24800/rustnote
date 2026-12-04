@@ -1,0 +1,16 @@
+{
+  "listeSessionsStages": {
+    "_T": 24,
+    "V": [
+      {
+        "L": "Fixture text",
+        "N": "132#af424077ed1964a6cbc252e43827c74b68bd7657",
+        "listeNaturesDemarche": {
+          "_T": 24,
+          "V": []
+        },
+        "avecSaisie": false
+      }
+    ]
+  }
+}

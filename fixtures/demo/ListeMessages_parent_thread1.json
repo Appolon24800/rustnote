@@ -1,0 +1,84 @@
+{
+  "listeMessages": {
+    "_T": 24,
+    "V": [
+      {
+        "N": "85#8b79c74f837075ce12056923f93a0a1ce51dec12",
+        "messageSource": {
+          "_T": 24,
+          "V": {
+            "N": "85#1e46e67257ada03354fe4112829e382081767248"
+          }
+        },
+        "possessionMessage": {
+          "_T": 24,
+          "V": {
+            "N": "108#df638a35b0d3095479399d9fd3e5110e67e7d410"
+          }
+        },
+        "estNonPossede": false,
+        "contenu": "Fixture text",
+        "estHTML": false,
+        "libelleDate": "jeu. 24/11/22 12h36",
+        "date": {
+          "_T": 7,
+          "V": "24/11/2022 12:36:17"
+        },
+        "estUnAparte": true,
+        "emetteur": true,
+        "public_gauche": "Fixture text",
+        "public_droite": "Fixture text",
+        "hint_droite": "Fixture text"
+      },
+      {
+        "N": "85#1e46e67257ada03354fe4112829e382081767248",
+        "messageSource": {
+          "_T": 24,
+          "V": {
+            "N": "0"
+          }
+        },
+        "possessionMessage": {
+          "_T": 24,
+          "V": {
+            "N": "108#d6155ec7da6fddbc6770e0ff8b89fcdff1ea9499"
+          }
+        },
+        "estNonPossede": false,
+        "contenu": {
+          "_T": 21,
+          "V": "<p>Fixture text</p>"
+        },
+        "estHTML": true,
+        "libelleDate": "jeu. 24/11/22 12h34",
+        "date": {
+          "_T": 7,
+          "V": "24/11/2022 12:34:42"
+        },
+        "estUnAparte": false,
+        "emetteur": false,
+        "public_gauche": "Fixture text",
+        "hint_gauche": "Fixture text",
+        "nbPublic": 2
+      }
+    ]
+  },
+  "messagePourReponse": {
+    "_T": 24,
+    "V": {
+      "N": "85#1e46e67257ada03354fe4112829e382081767248",
+      "G": 0,
+      "nbDestinataires": 2
+    }
+  },
+  "listeBoutons": {
+    "_T": 24,
+    "V": [
+      {
+        "G": 3,
+        "L": "Fixture text"
+      }
+    ]
+  },
+  "nbPossessionsMessage": 2
+}

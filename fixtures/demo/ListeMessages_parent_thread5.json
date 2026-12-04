@@ -1,0 +1,53 @@
+{
+  "listeMessages": {
+    "_T": 24,
+    "V": [
+      {
+        "N": "85#9c7c8db43a4be478b1c9fa7c239288e64698bd28",
+        "messageSource": {
+          "_T": 24,
+          "V": {
+            "N": "85#8a28d05b95eb5dfab2aadf611746c800906470a3"
+          }
+        },
+        "possessionMessage": {
+          "_T": 24,
+          "V": {
+            "N": "108#b91caf52042e47cf53a028c0b18c78909a2381e4"
+          }
+        },
+        "estNonPossede": false,
+        "contenu": "Fixture text",
+        "estHTML": false,
+        "libelleDate": "jeu. 20/10/22 16h03",
+        "date": {
+          "_T": 7,
+          "V": "20/10/2022 16:03:31"
+        },
+        "estUnAparte": false,
+        "emetteur": true,
+        "public_gauche": "Fixture text",
+        "public_droite": "Fixture text",
+        "hint_droite": "Fixture text"
+      }
+    ]
+  },
+  "messagePourReponse": {
+    "_T": 24,
+    "V": {
+      "N": "85#9c7c8db43a4be478b1c9fa7c239288e64698bd28",
+      "G": 0,
+      "nbDestinataires": 1
+    }
+  },
+  "listeBoutons": {
+    "_T": 24,
+    "V": [
+      {
+        "G": 2,
+        "L": "Fixture text"
+      }
+    ]
+  },
+  "nbPossessionsMessage": 1
+}
