@@ -91,9 +91,16 @@ impl Error {
         }
     }
 
-    /// True when a fresh login is the only way forward.
+    /// True when the server reported the session as expired.
     pub fn is_session_expired(&self) -> bool {
         matches!(self, Error::SessionExpired)
+    }
+
+    /// True when only a fresh login can go forward: the server reported the
+    /// session as expired, or its answers stopped matching the session's
+    /// numbering or keys.
+    pub fn is_session_lost(&self) -> bool {
+        matches!(self, Error::SessionExpired | Error::Crypto(_))
     }
 }
 
@@ -121,5 +128,9 @@ mod tests {
         ));
         assert!(!Error::Transport("x".into()).is_session_expired());
         assert!(!Error::AuthFailed("x".into()).is_session_expired());
+        assert!(Error::SessionExpired.is_session_lost());
+        assert!(Error::Crypto("x".into()).is_session_lost());
+        assert!(!Error::Refused("x".into()).is_session_lost());
+        assert!(!Error::RateLimited("x".into()).is_session_lost());
     }
 }
