@@ -381,12 +381,21 @@ async fn reports_changes_from_two_syncs_with_edited_fixtures() {
         homework[0]["TAFFait"] = json!(false);
         homework[1]["TAFFait"] = json!(true);
     });
+    let report_path = samples.0.join("demo/PageBulletins_student.json");
+    let published_report = fs::read(&report_path).unwrap();
+    fs::write(&report_path, "{}").unwrap();
+    samples.edit("ListeMessagerie_student", |data| {
+        data["listeMessagerie"]["V"] = json!([{
+            "N": "0", "estUneDiscussion": true, "nombreMessages": 2,
+            "objet": "School trip", "initiateur": "Teacher", "profondeur": 0
+        }]);
+    });
     let api = Arc::new(FixtureApi::open(&samples.0, Space::Student).unwrap());
     let repository = Repository::new(account.clone(), cache.clone(), api.clone()).unwrap();
     let baseline = repository.sync(day).await.unwrap();
     assert_eq!(baseline.failures, vec![]);
     assert_eq!(baseline.changes, vec![]);
-    assert!(api.request_count() < 40);
+    assert_eq!(api.request_count(), 18);
 
     samples.edit("DernieresNotes_student", |data| {
         let grades = data["listeDevoirs"]["V"].as_array_mut().unwrap();
@@ -406,38 +415,94 @@ async fn reports_changes_from_two_syncs_with_edited_fixtures() {
     });
     samples.edit("PageEmploiDuTemps_week_student", |data| {
         let lessons = data["ListeCours"].as_array_mut().unwrap();
-        for lesson in lessons
+        let mut scheduled = lessons
             .iter_mut()
-            .filter(|lesson| lesson["estAnnule"] != true)
-            .take(1)
-        {
-            lesson["estAnnule"] = json!(true);
-            lesson["Statut"] = json!("Cours annulé");
-        }
+            .filter(|lesson| lesson["estAnnule"] != true);
+        let cancelled = scheduled.next().unwrap();
+        cancelled["estAnnule"] = json!(true);
+        cancelled["Statut"] = json!("Cours annulé");
+        let modified = scheduled.next().unwrap();
+        modified["estModifie"] = json!(true);
     });
+    samples.edit("DernieresEvaluations_student", |data| {
+        let evaluations = data["listeEvaluations"]["V"].as_array_mut().unwrap();
+        let mut new = evaluations[0].clone();
+        new["date"]["V"] = json!("22/09/2026");
+        evaluations.push(new);
+    });
+    samples.edit("PagePresence_annee_student", |data| {
+        let events = data["listeAbsences"]["V"].as_array_mut().unwrap();
+        events.extend([
+            json!({"N": "absence#2", "G": 13, "dateDebut": "22/09/2026"}),
+            json!({"N": "delay#2", "G": 14, "date": "23/09/2026 08:00:00"}),
+            json!({"N": "punishment#1", "G": 41, "dateDebut": "24/09/2026"}),
+        ]);
+    });
+    samples.edit("PageActualites_student", |data| {
+        data["listeModesAff"][0]["listeActualites"]["V"] = json!([{
+            "N": "news#1", "L": "School news", "datePublication": "21/09/2026"
+        }]);
+    });
+    samples.edit("ListeMessagerie_student", |data| {
+        let rows = data["listeMessagerie"]["V"].as_array_mut().unwrap();
+        rows[0]["nombreMessages"] = json!(3);
+        rows.push(json!({
+            "N": "0", "estUneDiscussion": true, "nombreMessages": 1,
+            "objet": "Meeting", "initiateur": "Teacher", "profondeur": 0
+        }));
+    });
+    fs::write(report_path, published_report).unwrap();
     let api = Arc::new(FixtureApi::open(&samples.0, Space::Student).unwrap());
     let repository = Repository::new(account, cache, api.clone()).unwrap();
     let updated = repository.sync(day).await.unwrap();
     assert_eq!(updated.failures, vec![]);
-    assert_eq!(updated.changes.len(), 5, "{:?}", updated.changes);
-    assert!(updated.changes.iter().any(
-        |change| matches!(change, Change::NewGrade(grade) if grade.reference.id == "new-grade")
-    ));
-    assert!(updated
-        .changes
-        .iter()
-        .any(|change| matches!(change, Change::HomeworkDone(_))));
-    assert!(updated
-        .changes
-        .iter()
-        .any(|change| matches!(change, Change::HomeworkUndone(_))));
-    assert!(updated
-        .changes
-        .iter()
-        .any(|change| matches!(change, Change::NewHomework(_))));
-    assert!(updated
-        .changes
-        .iter()
-        .any(|change| matches!(change, Change::LessonCancelled(_))));
-    assert!(api.request_count() < 40);
+    assert_eq!(updated.changes.len(), 16, "{:?}", updated.changes);
+    let count = |predicate: fn(&Change) -> bool| {
+        updated
+            .changes
+            .iter()
+            .filter(|change| predicate(change))
+            .count()
+    };
+    assert_eq!(
+        count(
+            |change| matches!(change, Change::NewGrade(grade) if grade.reference.id == "new-grade")
+        ),
+        1
+    );
+    assert_eq!(count(|change| matches!(change, Change::HomeworkDone(_))), 1);
+    assert_eq!(
+        count(|change| matches!(change, Change::HomeworkUndone(_))),
+        1
+    );
+    assert_eq!(count(|change| matches!(change, Change::NewHomework(_))), 1);
+    assert_eq!(
+        count(|change| matches!(change, Change::LessonCancelled(_))),
+        1
+    );
+    assert_eq!(
+        count(|change| matches!(change, Change::LessonModified(_))),
+        1
+    );
+    assert_eq!(
+        count(|change| matches!(change, Change::EvaluationAdded(_))),
+        1
+    );
+    assert_eq!(count(|change| matches!(change, Change::NewAbsence(_))), 1);
+    assert_eq!(count(|change| matches!(change, Change::NewDelay(_))), 1);
+    assert_eq!(
+        count(|change| matches!(change, Change::NewPunishment(_))),
+        1
+    );
+    assert_eq!(count(|change| matches!(change, Change::NewNews(_))), 1);
+    assert_eq!(count(|change| matches!(change, Change::NewMessage(_))), 1);
+    assert_eq!(
+        count(|change| matches!(change, Change::NewDiscussion(_))),
+        1
+    );
+    assert_eq!(
+        count(|change| matches!(change, Change::ReportPublished(_))),
+        3
+    );
+    assert_eq!(api.request_count(), 18);
 }
