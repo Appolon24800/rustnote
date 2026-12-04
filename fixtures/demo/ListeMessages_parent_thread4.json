@@ -1,0 +1,143 @@
+{
+  "listeMessages": {
+    "_T": 24,
+    "V": [
+      {
+        "N": "85#9c7c8db43a4be478b1c9fa7c239288e64698bd28",
+        "messageSource": {
+          "_T": 24,
+          "V": {
+            "N": "85#8a28d05b95eb5dfab2aadf611746c800906470a3"
+          }
+        },
+        "possessionMessage": {
+          "_T": 24,
+          "V": {
+            "N": "108#b91caf52042e47cf53a028c0b18c78909a2381e4"
+          }
+        },
+        "estNonPossede": false,
+        "contenu": "Fixture text",
+        "estHTML": false,
+        "libelleDate": "jeu. 20/10/22 16h03",
+        "date": {
+          "_T": 7,
+          "V": "20/10/2022 16:03:31"
+        },
+        "estUnAparte": true,
+        "emetteur": true,
+        "public_gauche": "Fixture text",
+        "public_droite": "Fixture text",
+        "hint_droite": "Fixture text"
+      },
+      {
+        "N": "85#8a28d05b95eb5dfab2aadf611746c800906470a3",
+        "messageSource": {
+          "_T": 24,
+          "V": {
+            "N": "85#c5db46d2a0b9ecfe3907f709782dae77b733086b"
+          }
+        },
+        "possessionMessage": {
+          "_T": 24,
+          "V": {
+            "N": "108#76e0527b91922b5930a4689324e210a07d5fb3d3"
+          }
+        },
+        "estNonPossede": false,
+        "contenu": {
+          "_T": 21,
+          "V": "<p>Fixture text</p>"
+        },
+        "estHTML": true,
+        "libelleDate": "jeu. 20/10/22 16h02",
+        "date": {
+          "_T": 7,
+          "V": "20/10/2022 16:02:47"
+        },
+        "estUnAparte": false,
+        "emetteur": false,
+        "public_gauche": "Fixture text",
+        "hint_gauche": "Fixture text",
+        "nbPublic": 2
+      },
+      {
+        "N": "85#f7602cf486fc7245e7409545c7ee7c27491eb2db",
+        "messageSource": {
+          "_T": 24,
+          "V": {
+            "N": "85#c5db46d2a0b9ecfe3907f709782dae77b733086b"
+          }
+        },
+        "possessionMessage": {
+          "_T": 24,
+          "V": {
+            "N": "108#d4fa9a69e85aba3685066f30f9f13b975a3522b7"
+          }
+        },
+        "estNonPossede": false,
+        "contenu": "Fixture text",
+        "estHTML": false,
+        "libelleDate": "jeu. 20/10/22 15h39",
+        "date": {
+          "_T": 7,
+          "V": "20/10/2022 15:39:05"
+        },
+        "estUnAparte": true,
+        "emetteur": true,
+        "public_gauche": "Fixture text",
+        "public_droite": "Fixture text",
+        "hint_droite": "Fixture text"
+      },
+      {
+        "N": "85#c5db46d2a0b9ecfe3907f709782dae77b733086b",
+        "messageSource": {
+          "_T": 24,
+          "V": {
+            "N": "0"
+          }
+        },
+        "possessionMessage": {
+          "_T": 24,
+          "V": {
+            "N": "108#43c1646c06d899fcba9afd7076650b6e1071da01"
+          }
+        },
+        "estNonPossede": false,
+        "contenu": {
+          "_T": 21,
+          "V": "<p>Fixture text</p>"
+        },
+        "estHTML": true,
+        "libelleDate": "jeu. 20/10/22 15h38",
+        "date": {
+          "_T": 7,
+          "V": "20/10/2022 15:38:13"
+        },
+        "estUnAparte": false,
+        "emetteur": false,
+        "public_gauche": "Fixture text",
+        "hint_gauche": "Fixture text",
+        "nbPublic": 2
+      }
+    ]
+  },
+  "messagePourReponse": {
+    "_T": 24,
+    "V": {
+      "N": "85#8a28d05b95eb5dfab2aadf611746c800906470a3",
+      "G": 0,
+      "nbDestinataires": 2
+    }
+  },
+  "listeBoutons": {
+    "_T": 24,
+    "V": [
+      {
+        "G": 3,
+        "L": "Fixture text"
+      }
+    ]
+  },
+  "nbPossessionsMessage": 4
+}

@@ -4,6 +4,7 @@
 import argparse
 import base64
 import hashlib
+import html
 import http.cookiejar
 import json
 import os
@@ -24,9 +25,11 @@ PASSWORD = "pronotevs"
 SPACES = {"student": ("mobile.eleve.html", 6), "parent": ("mobile.parent.html", 7)}
 # A request class named Consultation can still write data. Allow known reads only.
 READS = frozenset("""
-BulletinCompetences CentraleNotifications DernieresEvaluations DernieresNotes
-DetailEvaluationsCompetences donneesContenusCDT FicheEleve ListeConvocationsEleve
-ListeMatieres ListeMessages ListeMessagerie ListePeriodes ListePaliers
+BulletinCompetences Casier CentraleNotifications DernieresEvaluations DernieresNotes
+DetailEvaluationsCompetences donneesContenusCDT FicheEleve ForumPedagogique
+ListeConvocationsEleve listeManuelsRessourcesGranulaires
+ListeMatieres ListeMessages ListeMessagerie ListeOffresStages ListePeriodes ListePaliers
+ListeRechercheDeStage listeRessourceKiosque ManuelsNumeriques MediaCentre
 ListeServices ListeTousLesThemes ListeTousPiliersDeCompetence ListeAppreciations
 MethodeCalculMoyenne Navigation PageAccueil PageActualites PageAgenda PageBulletins
 PageCahierDeTexte PageEmploiDuTemps PageEmploiDuTemps_DomainePresence
@@ -120,8 +123,9 @@ class DemoSession:
         key_bytes = decrypt(login_key, self.iv, authentication["cle"]).decode()
         self.key = hashlib.md5(bytes(int(part) for part in key_bytes.split(","))).digest()
 
-    def call(self, function, data=MISSING, onglet=None, member=None, *, response_iv=None):
-        """Send one sequential call and return its dataSec.data value."""
+    def call(self, function, data=MISSING, onglet=None, member=None, *, response_iv=None,
+             with_envelope=False):
+        """Return dataSec.data, or dataSec itself to inspect a write report."""
         body = {}
         if onglet is not None:
             body["Signature"] = {"onglet": onglet}
@@ -154,7 +158,57 @@ class DemoSession:
         self.order += 2
         if not isinstance(payload, dict):
             raise ProbeError(f"{function}: expected a plain JSON dataSec object")
+        if with_envelope:
+            return payload
         return payload.get("data", MISSING)
+
+    def discussion(self, message, member, *, nb_messages=20):
+        """Return the read-only request data and reply for a live parent thread."""
+        def element_ref(item):
+            reference = {"N": 0 if item["N"] == "0" else item["N"]}
+            reference.update({key: item[key] for key in ("G", "L") if key in item})
+            return reference
+
+        data = {
+            "message": element_ref(message),
+            "marquerCommeLu": False,
+            "nbMessagesVus": nb_messages,
+            "estNonPossede": message["estNonPossede"],
+            "listePossessionsMessages": [
+                element_ref(item) for item in message["listePossessionsMessages"]["V"]
+            ],
+        }
+        if message.get("estUneDiscussion") and message.get("profondeur", 0) > 0:
+            data["estSousDiscussion"] = True
+        return data, self.call("ListeMessages", data, 131, member)
+
+    def attachment_path(self, attachment, *, resource_kind=None):
+        """Build the same-session path for a published document or URL attachment."""
+        if attachment["G"] not in (0, 1):
+            raise ProbeError("Expected a web link or file attachment")
+        file_ref = {"N": attachment["N"]}
+        if resource_kind is not None:
+            file_ref["G"] = resource_kind
+        file_ref["Actif"] = True
+        token = encrypt(self.key, self.iv, json.dumps(
+            file_ref, ensure_ascii=False, separators=(",", ":")
+        ).encode())
+        name = "link" if attachment["G"] == 0 else html.unescape(attachment["L"])
+        name = urllib.parse.quote(name, safe="")
+        return f"FichiersExternes/{token}/{name}?Session={self.number}"
+
+    def download(self, path, *, with_cookies=True):
+        """Fetch file bytes and HTTP metadata from the demo instance."""
+        if isinstance(path, dict) and path.get("_T") in (17, 23):
+            path = path.get("V")
+        if not isinstance(path, str) or not path:
+            raise ProbeError("Download requires a nonempty URL")
+        url = urllib.parse.urljoin(BASE, path)
+        if not url.startswith(BASE):
+            raise ProbeError("Download URL is outside the demo instance")
+        opener = self.http if with_cookies else urllib.request.build_opener()
+        with opener.open(url, timeout=40) as response:
+            return response.read(), response.headers
 
     def logout(self):
         """End the authenticated session without modifying demo data."""
@@ -188,6 +242,10 @@ def read_calls(path, space):
                 raise ValueError("CentraleNotifications only supports reading the list")
             if function == "ListeMessages" and data.get("marquerCommeLu") is not False:
                 raise ValueError("ListeMessages requires marquerCommeLu=false")
+            if function == "ForumPedagogique" and data != {"type": "fpcr_Sujets"}:
+                raise ValueError("ForumPedagogique only supports reading the topic list")
+            if function == "Casier" and data != {"genreRequeteCasier": 0}:
+                raise ValueError("Casier only supports reading the inbox")
             member = call.get("member")
             if member is not None:
                 if space != "parent" or call["onglet"] is None:
