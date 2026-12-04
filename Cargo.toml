@@ -5,6 +5,7 @@ members = [
     "crates/pronote-core",
     "crates/pronote-store",
     "crates/pronote-i18n",
+    "crates/pronote-cli",
     "crates/rustnote",
 ]
 

@@ -1,0 +1,22 @@
+[package]
+name = "pronote-cli"
+description = "Command-line client for PRONOTE: development tool and live verification of the data layer"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[[bin]]
+name = "pronote-cli"
+path = "src/main.rs"
+doc = false
+
+[dependencies]
+pronote-protocol = { path = "../pronote-protocol" }
+pronote-core = { path = "../pronote-core" }
+pronote-store = { path = "../pronote-store" }
+anyhow = { workspace = true }
+serde_json = { workspace = true }
+tokio = { workspace = true }
+clap = { workspace = true }
+log = { workspace = true }
+env_logger = { workspace = true }
