@@ -59,7 +59,7 @@ impl SessionApi {
 impl PronoteApi for SessionApi {
     async fn call(&self, mut request: Request, member: Option<&Reference>) -> Result<Value, Error> {
         if let Some(member) = member {
-            request.member = Some((member.id.clone(), member.kind.unwrap_or(4)));
+            request.member = Some((Value::String(member.id.clone()), member.kind.unwrap_or(4)));
         }
         self.session.lock().await.call(request).await
     }

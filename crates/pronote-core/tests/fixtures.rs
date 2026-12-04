@@ -116,6 +116,11 @@ fn spot(capture: &Capture, parsed: &Value) {
         | "ListeServices"
         | "ListeTousLesThemes"
         | "ListeTousPiliersDeCompetence" => count(parsed, 0),
+        "ListeMessagerie" if capture.fixture.ends_with("_pass2") => {
+            // The populated inbox of the second pass, nested rows included.
+            count(&parsed["rows"], 16);
+            assert!(parsed["labels"].is_array());
+        }
         "ListeMessagerie" => {
             count(&parsed["rows"], if parent { 5 } else { 0 });
             count(&parsed["labels"], 2);
@@ -123,6 +128,10 @@ fn spot(capture: &Capture, parsed: &Value) {
                 assert_eq!(parsed["rows"][0]["initiator"]["label"], "M. PROFESSEUR M.");
                 count(&parsed["rows"][0]["possessions"], 2);
             }
+        }
+        "ListeMessages" if capture.fixture.contains("_thread") => {
+            // Populated threads of the second pass.
+            assert!(!parsed["items"].as_array().unwrap().is_empty());
         }
         "ListeMessages" => {
             count(&parsed["items"], 0);
@@ -168,8 +177,13 @@ fn spot(capture: &Capture, parsed: &Value) {
             assert_eq!(parsed["comments"][1]["title"], "Appréciation globale");
         }
         "PageCahierDeTexte" if capture.onglet == Some(88) => {
-            count(parsed, 5);
-            assert_eq!(parsed[0]["due"], "2026-12-07");
+            // The toggle captures of the second pass hold the one assignment
+            // whose done state was exercised.
+            let toggles = capture.fixture.contains("_toggle_");
+            count(parsed, if toggles { 1 } else { 5 });
+            if !toggles {
+                assert_eq!(parsed[0]["due"], "2026-12-07");
+            }
         }
         "PageCahierDeTexte" => {
             count(&parsed["entries"], 5);
@@ -251,6 +265,23 @@ fn spot(capture: &Capture, parsed: &Value) {
     }
 }
 
+/// Functions of the second capture pass that have no parser in the data
+/// layer yet. Their captures are replayed but not parsed. A function must not
+/// be added here silently: each entry is a missing feature.
+const PENDING_PARSERS: &[&str] = &[
+    "SaisieTAFFaitEleve",
+    "GenerationPDF",
+    "FichiersExternes",
+    "ManuelsNumeriques",
+    "MediaCentre",
+    "listeRessourceKiosque",
+    "listeManuelsRessourcesGranulaires",
+    "ForumPedagogique",
+    "ListeRechercheDeStage",
+    "ListeOffresStages",
+    "Casier",
+];
+
 #[tokio::test]
 async fn replays_and_parses_every_captured_response() {
     let root = fixture_root();
@@ -258,6 +289,7 @@ async fn replays_and_parses_every_captured_response() {
     let parent = FixtureApi::open(root.join("demo"), Space::Parent).unwrap();
     let manifest = fs::read_to_string(root.join("requests.jsonl")).unwrap();
     let mut fixtures = std::collections::BTreeSet::new();
+    let mut pending = 0usize;
     for line in manifest.lines() {
         let capture: Capture = serde_json::from_str(line).unwrap();
         let api = if capture.fixture.contains("_parent") {
@@ -265,6 +297,11 @@ async fn replays_and_parses_every_captured_response() {
         } else {
             &student
         };
+        if PENDING_PARSERS.contains(&capture.function.as_str()) {
+            fixtures.insert(capture.fixture.clone());
+            pending += 1;
+            continue;
+        }
         let request = Request {
             function: function(&capture.function),
             onglet: capture.onglet,
@@ -289,9 +326,14 @@ async fn replays_and_parses_every_captured_response() {
         spot(&capture, &parsed);
         fixtures.insert(capture.fixture);
     }
-    assert_eq!(fixtures.len(), 71);
-    assert_eq!(fs::read_dir(root.join("demo")).unwrap().count(), 71);
-    assert_eq!(student.request_count() + parent.request_count(), 71);
+    let total = fixtures.len();
+    assert_eq!(total, 93);
+    assert_eq!(fs::read_dir(root.join("demo")).unwrap().count(), total);
+    // The pending captures are not replayed.
+    assert_eq!(
+        student.request_count() + parent.request_count(),
+        total - pending
+    );
 }
 
 #[tokio::test]

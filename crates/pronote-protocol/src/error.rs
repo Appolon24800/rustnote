@@ -1,10 +1,10 @@
 //! Error type for the protocol layer.
 
 /// Convenience alias used across the crate.
-pub type Result<T, E = Error> = std::result::Result<T, E>;
+pub type Result<T> = std::result::Result<T, Error>;
 
 /// Everything that can go wrong while talking to a PRONOTE instance.
-#[derive(Debug, thiserror::Error)]
+#[derive(Debug, PartialEq, Eq, thiserror::Error)]
 pub enum Error {
     /// A network-level failure: DNS, TLS, timeout, connection reset.
     #[error("network error: {0}")]
@@ -47,4 +47,94 @@ pub enum Error {
     /// A feature this client does not implement.
     #[error("unsupported: {0}")]
     Unsupported(String),
+
+    /// The server refused too many requests in a short time (`Erreur.G` 25).
+    /// Wait before trying again.
+    #[error("too many requests: {0}")]
+    RateLimited(String),
+
+    /// The server refused a request because the account lacks the right for
+    /// it. The message is the server's, in the instance's language.
+    #[error("request refused: {0}")]
+    Refused(String),
+
+    /// The account asks for its PIN during the login and none was given.
+    #[error("the account requires its PIN to log in")]
+    PinRequired,
+
+    /// The PIN given for the account's double authentication is wrong.
+    #[error("invalid account PIN")]
+    InvalidPin,
+}
+
+impl Error {
+    /// Builds the error for a server `Erreur` object: `G` holds a numeric code,
+    /// `Titre` and `Message` are display text.
+    pub fn from_server_error(
+        code: i64,
+        title: impl Into<String>,
+        message: impl Into<String>,
+    ) -> Self {
+        let title = title.into();
+        let message = message.into();
+        match code {
+            // Codes the server answers once the session or its request
+            // numbering is no longer valid. 8, 12, 13 and 20 were observed on
+            // the demonstration instance (stale session, unreadable payload,
+            // wrong request number, unknown object); 10 and 22 are documented
+            // by pronotepy. Each of them ends the session.
+            8 | 10 | 12 | 13 | 20 | 22 => Error::SessionExpired,
+            25 => Error::RateLimited(if message.is_empty() { title } else { message }),
+            _ => Error::Server {
+                code,
+                title,
+                message,
+            },
+        }
+    }
+
+    /// True when the server reported the session as expired.
+    pub fn is_session_expired(&self) -> bool {
+        matches!(self, Error::SessionExpired)
+    }
+
+    /// True when only a fresh login can go forward: the server reported the
+    /// session as expired, or its answers stopped matching the session's
+    /// numbering or keys.
+    pub fn is_session_lost(&self) -> bool {
+        matches!(self, Error::SessionExpired | Error::Crypto(_))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn server_error_codes_map_to_typed_errors() {
+        assert!(Error::from_server_error(22, "a", "").is_session_expired());
+        assert!(Error::from_server_error(10, "a", "").is_session_expired());
+        assert!(Error::from_server_error(8, "La page a expiré ! (1)", "").is_session_expired());
+        assert!(Error::from_server_error(13, "La page a expiré ! (6)", "").is_session_expired());
+        assert!(Error::from_server_error(12, "La page a expiré ! (5)", "").is_session_expired());
+        assert!(Error::from_server_error(20, "La page a expiré ! (11)", "").is_session_expired());
+        assert_eq!(
+            Error::from_server_error(25, "trop de requêtes", ""),
+            Error::RateLimited("trop de requêtes".into())
+        );
+        assert_eq!(
+            Error::from_server_error(25, "title", "msg"),
+            Error::RateLimited("msg".into())
+        );
+        assert!(matches!(
+            Error::from_server_error(99, "Titre", "Message"),
+            Error::Server { code: 99, title, message } if title == "Titre" && message == "Message"
+        ));
+        assert!(!Error::Transport("x".into()).is_session_expired());
+        assert!(!Error::AuthFailed("x".into()).is_session_expired());
+        assert!(Error::SessionExpired.is_session_lost());
+        assert!(Error::Crypto("x".into()).is_session_lost());
+        assert!(!Error::Refused("x".into()).is_session_lost());
+        assert!(!Error::RateLimited("x".into()).is_session_lost());
+    }
 }
