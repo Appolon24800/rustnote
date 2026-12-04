@@ -79,9 +79,11 @@ impl Error {
         let message = message.into();
         match code {
             // Codes the server answers once the session or its request
-            // numbering is no longer valid: 8 and 13 were observed on the
-            // demonstration instance, 10 and 22 are documented by pronotepy.
-            8 | 10 | 13 | 22 => Error::SessionExpired,
+            // numbering is no longer valid. 8, 12, 13 and 20 were observed on
+            // the demonstration instance (stale session, unreadable payload,
+            // wrong request number, unknown object); 10 and 22 are documented
+            // by pronotepy. Each of them ends the session.
+            8 | 10 | 12 | 13 | 20 | 22 => Error::SessionExpired,
             25 => Error::RateLimited(if message.is_empty() { title } else { message }),
             _ => Error::Server {
                 code,
@@ -114,6 +116,8 @@ mod tests {
         assert!(Error::from_server_error(10, "a", "").is_session_expired());
         assert!(Error::from_server_error(8, "La page a expiré ! (1)", "").is_session_expired());
         assert!(Error::from_server_error(13, "La page a expiré ! (6)", "").is_session_expired());
+        assert!(Error::from_server_error(12, "La page a expiré ! (5)", "").is_session_expired());
+        assert!(Error::from_server_error(20, "La page a expiré ! (11)", "").is_session_expired());
         assert_eq!(
             Error::from_server_error(25, "trop de requêtes", ""),
             Error::RateLimited("trop de requêtes".into())

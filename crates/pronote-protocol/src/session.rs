@@ -769,7 +769,7 @@ impl Session {
                 flag("modeCompMdp"),
             )
         };
-        let solved = self.encrypt_hex(challenge.as_bytes());
+        let solved = hex_upper(&aes_encrypt(&challenge_key, &self.iv, challenge.as_bytes()));
         let authentication = json!({
             "connexion": 0,
             "challenge": solved,
@@ -1243,5 +1243,1381 @@ impl Session {
             });
         }
         Ok(response.body)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::crypto::base64_decode;
+    use crate::transport::{Method, MockReply, MockTransport};
+    use std::sync::Mutex;
+
+    const ROOT: &str = "https://inst.test/pronote";
+    const CHALLENGE: &str = "3363DD1D56CC32C85ABBF9A40D353BC6";
+    const PIN: &str = "1234";
+
+    /// What the fake instance remembers between requests.
+    #[derive(Default)]
+    struct FakeState {
+        session_id: i64,
+        espace: i64,
+        /// Extra attributes of the `Start` call, as JavaScript text.
+        flags: String,
+        /// RSA-protected IV asked by the page.
+        rsa: bool,
+        key: [u8; 16],
+        iv: [u8; 16],
+        order: i64,
+        encrypt: bool,
+        compress: bool,
+        logged_in: bool,
+        cle: Vec<u8>,
+        password: String,
+        mode_comp_log: bool,
+        double_auth: Vec<i64>,
+        /// Code of the `Erreur` the next data call answers.
+        expire_next: Option<i64>,
+        /// Every data call answers an expiry.
+        always_expire: bool,
+        /// Identification is refused (unknown identifiant).
+        refuse_ident: bool,
+        /// Authentification is refused with this `Acces` code.
+        refuse_access: Option<i64>,
+        refuse_next: bool,
+        user_params: Value,
+        handshakes: usize,
+        logins: usize,
+        /// `(function, data, signature)` of every call.
+        calls: Vec<(String, Value, Value)>,
+        /// Whether the last `dataSec` came as a string (encoded).
+        encoded: Vec<bool>,
+        uuid_sizes: Vec<usize>,
+        page_status: u16,
+        page_html: Option<String>,
+        dead: bool,
+    }
+
+    /// A fake instance: it applies the numbering and cipher rules itself and
+    /// records what it received.
+    struct Fake {
+        state: Mutex<FakeState>,
+    }
+
+    impl Fake {
+        fn new(flags: &str, encrypt: bool, compress: bool) -> Arc<Self> {
+            Arc::new(Fake {
+                state: Mutex::new(FakeState {
+                    session_id: 1000,
+                    espace: 6,
+                    flags: flags.to_owned(),
+                    encrypt,
+                    compress,
+                    password: "pronotevs".into(),
+                    mode_comp_log: true,
+                    page_status: 200,
+                    cle: vec![12, 255, 0, 7, 128, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11],
+                    user_params: json!({
+                        "ressource": {"N": "46#s", "G": 4, "L": "ÉLÈVE Test"},
+                        "listeOnglets": [{"G": 7}, {"G": 16}],
+                        "parametresUtilisateur": {"EDT": {}}
+                    }),
+                    ..FakeState::default()
+                }),
+            })
+        }
+
+        fn cipher_hex(state: &FakeState, text: &[u8]) -> String {
+            hex_lower(&aes_encrypt(&state.key, &state.iv, text))
+        }
+
+        fn encode(state: &FakeState, body: &Value) -> Value {
+            if !state.encrypt && !state.compress {
+                return body.clone();
+            }
+            let mut bytes = serde_json::to_vec(body).unwrap();
+            if state.compress {
+                bytes = deflate_raw(hex_lower(&bytes).as_bytes());
+            }
+            if state.encrypt {
+                return Value::String(hex_upper(&aes_encrypt(&state.key, &state.iv, &bytes)));
+            }
+            Value::String(hex_upper(&bytes))
+        }
+
+        fn decode(state: &FakeState, data_sec: &Value) -> Option<Value> {
+            let Value::String(text) = data_sec else {
+                return data_sec.as_object().cloned().map(Value::Object);
+            };
+            let mut bytes = from_hex(text)?;
+            if state.encrypt {
+                bytes = aes_decrypt(&state.key, &state.iv, &bytes)?;
+            }
+            if state.compress {
+                bytes = inflate_raw(&bytes).ok()?;
+                bytes = from_hex(&String::from_utf8(bytes).ok()?)?;
+            }
+            serde_json::from_slice(&bytes).ok()
+        }
+
+        fn answer(state: &mut FakeState, function: &str, data_sec: Value) -> Value {
+            let no = Self::cipher_hex(state, (state.order + 1).to_string().as_bytes());
+            state.order += 2;
+            json!({ "id": function, "session": state.session_id, "no": no, "dataSec": data_sec })
+        }
+
+        /// Encodes `body` as `dataSec` and wraps it into an answer.
+        fn data_answer(state: &mut FakeState, function: &str, body: Value) -> Value {
+            let encoded = Self::encode(state, &body);
+            Self::answer(state, function, encoded)
+        }
+
+        fn erreur(state: &mut FakeState, code: i64) -> Value {
+            state.order += 2;
+            state.dead = true;
+            json!({ "Erreur": { "G": code, "Titre": "La page a expiré !", "Message": "" } })
+        }
+
+        fn handle_appelfonction(self: &Arc<Self>, request: &HttpRequest) -> MockReply {
+            let body: Value = serde_json::from_slice(&request.body).unwrap();
+            let function = body["id"].as_str().unwrap_or("").to_owned();
+            let mut state = self.state.lock().unwrap();
+            let sent_session = body["session"].as_i64().unwrap_or(0);
+            let sent_no = body["no"]
+                .as_str()
+                .and_then(from_hex)
+                .and_then(|no| aes_decrypt(&state.key, &state.iv, &no))
+                .and_then(|no| String::from_utf8(no).ok())
+                .and_then(|no| no.parse::<i64>().ok());
+            let path_ok = request.url.path().starts_with(&format!(
+                "/pronote/appelfonction/{}/{}/",
+                state.espace, state.session_id
+            ));
+            if state.dead
+                || sent_session != state.session_id
+                || sent_no != Some(state.order)
+                || !path_ok
+            {
+                return MockReply::json(&Self::erreur(&mut state, 13));
+            }
+            let data_sec = body["dataSec"].clone();
+            state.encoded.push(data_sec.is_string());
+            let Some(decoded) = Self::decode(&state, &data_sec) else {
+                return MockReply::json(&Self::erreur(&mut state, 13));
+            };
+            let data = decoded.get("data").cloned().unwrap_or(Value::Null);
+            let signature = decoded.get("Signature").cloned().unwrap_or(Value::Null);
+            state
+                .calls
+                .push((function.clone(), data.clone(), signature.clone()));
+            let key = state.key;
+            let iv = state.iv;
+            let reply = match function.as_str() {
+                "FonctionParametres" => {
+                    let uuid = data["Uuid"]
+                        .as_str()
+                        .and_then(|u| base64_decode(u).ok())
+                        .unwrap_or_default();
+                    state.uuid_sizes.push(uuid.len());
+                    let iv_material: [u8; 16] = uuid.as_slice().try_into().unwrap_or([0u8; 16]);
+                    if state.rsa && uuid.len() != 128 {
+                        return MockReply::json(&Self::erreur(&mut state, 13));
+                    }
+                    if uuid.len() == 128 {
+                        // The fake holds no private key: it cannot recover the IV.
+                        state.order += 2;
+                        state.dead = true;
+                        return MockReply::json(
+                            &json!({"Erreur": {"G": 12, "Titre": "IV", "Message": ""}}),
+                        );
+                    }
+                    state.iv = md5(&iv_material);
+                    let params = json!({
+                        "identifiantNav": "IDNAV-42",
+                        "DateServeurHttp": {"_T": 7, "V": "04/12/2026 22:27:20"},
+                        "DateDemo": {"_T": 7, "V": "21/09/2026 18:00:00"},
+                        "General": {
+                            "PremierLundi": {"_T": 7, "V": "31/08/2026"},
+                            "DerniereDate": {"_T": 7, "V": "29/08/2027"},
+                            "versionPN": "2026.2.9",
+                            "ListePeriodes": [
+                                {"L": "Trimestre 1", "N": "105#t1", "G": 1, "dateDebut": {"_T": 7, "V": "31/08/2026"}, "dateFin": {"_T": 7, "V": "22/11/2026"}}
+                            ]
+                        }
+                    });
+                    state.handshakes += 1;
+                    // The answer already uses the new IV.
+                    let new_iv = state.iv;
+                    state.order += 2;
+                    let no = hex_lower(&aes_encrypt(
+                        &key,
+                        &new_iv,
+                        (state.order - 1).to_string().as_bytes(),
+                    ));
+                    json!({ "id": function, "session": state.session_id, "no": no, "dataSec": Self::encode(&state, &json!({"data": params})) })
+                }
+                "Identification" => {
+                    // Like real instances, no alea for an ENT hand-over.
+                    let pour_ent = data["pourENT"].as_bool().unwrap_or(false);
+                    let alea = if pour_ent {
+                        ""
+                    } else {
+                        "{6AD5E32E-D36B-C1E1-EFF0-930984332A6E}"
+                    };
+                    let mode = state.mode_comp_log;
+                    let mut data_sec = json!({"data": {"alea": alea, "modeCompMdp": 0, "modeCompLog": i32::from(mode), "challenge": CHALLENGE}});
+                    if state.refuse_ident {
+                        data_sec["Signature"] = json!({"Erreur": true, "MessageErreur": "Identifiant ou mot de passe incorrect"});
+                    }
+                    let encoded = Self::encode(&state, &data_sec);
+                    Self::answer(&mut state, &function, encoded)
+                }
+                "Authentification" => {
+                    state.logins += 1;
+                    let identification = state
+                        .calls
+                        .iter()
+                        .rev()
+                        .find(|(f, _, _)| f == "Identification")
+                        .map(|(_, d, _)| d.clone())
+                        .unwrap_or_default();
+                    let identifiant = identification["identifiant"]
+                        .as_str()
+                        .unwrap_or("")
+                        .to_owned();
+                    let key = if identification["pourENT"].as_bool().unwrap_or(false) {
+                        auth::ent_challenge_key("", &state.password)
+                    } else {
+                        auth::password_challenge_key(
+                            &identifiant,
+                            &state.password,
+                            "{6AD5E32E-D36B-C1E1-EFF0-930984332A6E}",
+                            state.mode_comp_log,
+                            false,
+                        )
+                    };
+                    let expected = hex_upper(&aes_encrypt(&key, &iv, CHALLENGE.as_bytes()));
+                    let mut answer_data = json!({"libelleUtil": "ÉLÈVE Test", "derniereConnexion": {"_T": 7, "V": "06/07/2023 09:23:59"}});
+                    if let Some(code) = state.refuse_access {
+                        answer_data = json!({"Acces": code, "AccesMessage": {"titre": "Refusé", "message": "Identifiant ou mot de passe incorrect"}});
+                    } else if data["challenge"].as_str() == Some(expected.as_str()) {
+                        let list = state
+                            .cle
+                            .iter()
+                            .map(u8::to_string)
+                            .collect::<Vec<_>>()
+                            .join(",");
+                        answer_data["cle"] =
+                            Value::String(hex_upper(&aes_encrypt(&key, &iv, list.as_bytes())));
+                        if !state.double_auth.is_empty() {
+                            answer_data["actionsDoubleAuth"] = typed::ensemble(&state.double_auth);
+                        }
+                    }
+                    let accepted = answer_data.get("cle").is_some();
+                    let reply =
+                        Self::data_answer(&mut state, &function, json!({"data": answer_data}));
+                    if accepted {
+                        state.key = md5(&state.cle);
+                        state.logged_in = true;
+                    }
+                    reply
+                }
+                "SecurisationCompteDoubleAuth" => {
+                    let mut answer_data = json!({});
+                    if data["action"].as_i64() == Some(0) {
+                        let pin = data["codePin"]
+                            .as_str()
+                            .and_then(from_hex)
+                            .and_then(|c| aes_decrypt(&key, &iv, &c))
+                            .and_then(|p| String::from_utf8(p).ok());
+                        answer_data["result"] = Value::Bool(pin.as_deref() == Some(PIN));
+                    } else {
+                        answer_data["jetonConnexionAppliMobile"] = Value::String("TOKEN-2".into());
+                    }
+                    Self::data_answer(&mut state, &function, json!({"data": answer_data}))
+                }
+                "ParametresUtilisateur" => {
+                    let params = state.user_params.clone();
+                    Self::data_answer(
+                        &mut state,
+                        &function,
+                        json!({"data": params, "Signature": {"onglet": 0}}),
+                    )
+                }
+                _ if !state.logged_in => Self::erreur(&mut state, 22),
+                _ => {
+                    if let Some(code) = state.expire_next.take().or(if state.always_expire {
+                        Some(22)
+                    } else {
+                        None
+                    }) {
+                        Self::erreur(&mut state, code)
+                    } else if std::mem::take(&mut state.refuse_next) {
+                        Self::data_answer(
+                            &mut state,
+                            &function,
+                            json!({"data": {}, "nom": function, "Signature": {"Erreur": true, "MessageErreur": "Vos droits sont insuffisants pour effectuer cette opération."}}),
+                        )
+                    } else {
+                        let onglet = signature["onglet"].clone();
+                        let mut sig = json!({ "onglet": onglet, "notifications": {"compteurCentraleNotif": 2} });
+                        if let Some(member) = signature.get("membre") {
+                            sig["membre"] = member.clone();
+                        }
+                        let mut reply = Self::data_answer(
+                            &mut state,
+                            &function,
+                            json!({"data": {"func": function, "request": data}, "nom": function, "Signature": sig}),
+                        );
+                        reply["dataNonSec"] = json!({"fichiers": ["QUJD"]});
+                        reply
+                    }
+                }
+            };
+            MockReply::json(&reply)
+        }
+
+        fn install(self: &Arc<Self>, transport: &MockTransport, page: &'static str) {
+            let me = self.clone();
+            transport.route(
+                move |request| request.method == Method::Get && request.url.path().ends_with(page),
+                move |request| {
+                    let mut state = me.state.lock().unwrap();
+                    if state.page_status != 200 {
+                        return MockReply::status(state.page_status).with_body("maintenance");
+                    }
+                    if let Some(html) = &state.page_html {
+                        return MockReply::text(html.clone());
+                    }
+                    state.session_id += 1;
+                    state.order = 1;
+                    state.key = md5(b"");
+                    state.iv = [0u8; 16];
+                    state.logged_in = false;
+                    state.dead = false;
+                    let _ = request;
+                    MockReply::text(format!(
+                        "<body onload=\"try {{ Start ({{h:'{}',a:{}{}}}) }} catch (e) {{}} \">",
+                        state.session_id, state.espace, state.flags
+                    ))
+                },
+            );
+            let me = self.clone();
+            transport.route(
+                move |request| request.url.path().contains("/appelfonction/"),
+                move |request| me.handle_appelfonction(request),
+            );
+        }
+
+        fn calls(&self) -> Vec<(String, Value, Value)> {
+            self.state.lock().unwrap().calls.clone()
+        }
+
+        fn functions(&self) -> Vec<String> {
+            self.calls().into_iter().map(|(f, _, _)| f).collect()
+        }
+
+        fn state<R>(&self, read: impl FnOnce(&FakeState) -> R) -> R {
+            read(&self.state.lock().unwrap())
+        }
+
+        fn edit(&self, change: impl FnOnce(&mut FakeState)) {
+            change(&mut self.state.lock().unwrap());
+        }
+    }
+
+    fn new_transport() -> Arc<MockTransport> {
+        Arc::new(MockTransport::new())
+    }
+
+    fn config(transport: Arc<MockTransport>, space: Space) -> SessionConfig {
+        SessionConfig {
+            url: Url::parse(&format!("{ROOT}/mobile.eleve.html?old=1#frag")).unwrap(),
+            space,
+            mobile: true,
+            user_agent: "Rustnote test".into(),
+            accept_language: "en-US,en;q=0.9".into(),
+            transport,
+        }
+    }
+
+    async fn opened(fake: &Arc<Fake>, transport: &Arc<MockTransport>) -> Session {
+        fake.install(transport, "mobile.eleve.html");
+        Session::open(config(transport.clone(), Space::Student))
+            .await
+            .unwrap()
+    }
+
+    async fn logged(fake: &Arc<Fake>, transport: &Arc<MockTransport>) -> Session {
+        let mut session = opened(fake, transport).await;
+        session
+            .login(&Credentials::Password {
+                identifiant: "Demonstration".into(),
+                password: "pronotevs".into(),
+                pour_ent: false,
+            })
+            .await
+            .unwrap();
+        session
+    }
+
+    #[tokio::test]
+    async fn open_loads_the_page_and_sends_fonction_parametres() {
+        let fake = Fake::new("", false, false);
+        let transport = new_transport();
+        let session = opened(&fake, &transport).await;
+        let requests = transport.requests();
+        assert_eq!(requests.len(), 2);
+        // The page keeps the instance root and drops what the caller appended.
+        assert_eq!(
+            requests[0].url.as_str(),
+            "https://inst.test/pronote/mobile.eleve.html?fd=1&bydlg=A6ABB224-12DD-4E31-AD3E-8A39A1C2C335"
+        );
+        assert_eq!(requests[0].header("Cookie"), Some("ielang=1033"));
+        assert_eq!(session.root().as_str(), "https://inst.test/pronote/");
+        assert_eq!(requests[1].method, Method::Post);
+        assert_eq!(requests[1].header("Content-Type"), Some("application/json"));
+        // The first number is the published constant.
+        assert!(requests[1]
+            .url
+            .as_str()
+            .ends_with("/appelfonction/6/1001/3fa959b13967e0ef176069e01e23c8d7"));
+        let body: Value = serde_json::from_slice(&requests[1].body).unwrap();
+        assert_eq!(body["session"], 1001);
+        assert_eq!(body["id"], "FonctionParametres");
+        assert_eq!(body["dataSec"]["data"]["identifiantNav"], Value::Null);
+        let uuid = body["dataSec"]["data"]["Uuid"].as_str().unwrap();
+        assert_eq!(base64_decode(uuid).unwrap().len(), 16);
+        // Instance settings are read.
+        assert_eq!(session.attributes().session_id, 1001);
+        assert_eq!(session.attributes().space, 6);
+        assert_eq!(session.params().version.as_deref(), Some("2026.2.9"));
+        assert_eq!(
+            session.params().identifiant_nav.as_deref(),
+            Some("IDNAV-42")
+        );
+        assert_eq!(session.params().periods.len(), 1);
+        assert_eq!(
+            session
+                .params()
+                .week_of(NaiveDate::from_ymd_opt(2026, 9, 7).unwrap()),
+            Some(2)
+        );
+        assert_eq!(session.client_identifier(), Some("IDNAV-42"));
+        assert!(!session.is_logged_in());
+        assert_eq!(fake.state(|s| s.uuid_sizes.clone()), [16]);
+        assert!(session.user_params().is_null());
+        // The demo date is the instance's "now".
+        assert_eq!(
+            session.server_now().map(|d| d.date()),
+            NaiveDate::from_ymd_opt(2026, 9, 21)
+        );
+    }
+
+    #[tokio::test]
+    async fn open_with_options_sends_the_client_identifier_and_bypass() {
+        let fake = Fake::new("", false, false);
+        let transport = new_transport();
+        fake.install(&transport, "mobile.parent.html");
+        let session = Session::open_with(
+            config(transport.clone(), Space::Parent),
+            &SessionOptions {
+                client_identifier: Some("IDNAV-7".into()),
+                bypass_cas: true,
+            },
+        )
+        .await
+        .unwrap();
+        let requests = transport.requests();
+        assert!(requests[0].url.as_str().ends_with(
+            "mobile.parent.html?fd=1&bydlg=A6ABB224-12DD-4E31-AD3E-8A39A1C2C335&login=true"
+        ));
+        let body: Value = serde_json::from_slice(&requests[1].body).unwrap();
+        assert_eq!(body["dataSec"]["data"]["identifiantNav"], "IDNAV-7");
+        assert_eq!(session.space(), Space::Parent);
+    }
+
+    #[tokio::test]
+    async fn a_page_without_start_is_an_error() {
+        let fake = Fake::new("", false, false);
+        fake.edit(|s| {
+            s.page_html = Some("<html><body>Votre adresse IP a été suspendue</body></html>".into())
+        });
+        let transport = new_transport();
+        fake.install(&transport, "mobile.eleve.html");
+        let error = Session::open(config(transport.clone(), Space::Student))
+            .await
+            .unwrap_err();
+        assert_eq!(error, Error::IpSuspended);
+        let transport = new_transport();
+        fake.install(&transport, "mobile.eleve.html");
+        fake.edit(|s| {
+            s.page_html = None;
+            s.page_status = 503;
+        });
+        let error = Session::open(config(transport, Space::Student))
+            .await
+            .unwrap_err();
+        assert!(matches!(error, Error::Http { status: 503, .. }));
+    }
+
+    #[tokio::test]
+    async fn rsa_iv_sends_a_128_byte_uuid() {
+        let fake = Fake::new(r#", "http":true"#, false, false);
+        fake.edit(|s| s.rsa = true);
+        let transport = new_transport();
+        fake.install(&transport, "mobile.eleve.html");
+        // The fake has no private key, so it cannot read the IV and refuses.
+        let error = Session::open(config(transport.clone(), Space::Student))
+            .await
+            .unwrap_err();
+        assert!(error.is_session_expired(), "{error}");
+        let body: Value = serde_json::from_slice(&transport.requests()[1].body).unwrap();
+        let uuid = base64_decode(body["dataSec"]["data"]["Uuid"].as_str().unwrap()).unwrap();
+        assert_eq!(uuid.len(), 128);
+        assert_eq!(fake.state(|s| s.uuid_sizes.clone()), [128]);
+    }
+
+    #[tokio::test]
+    async fn login_runs_the_handshake_calls_in_order() {
+        let fake = Fake::new("", false, false);
+        let transport = new_transport();
+        let mut session = opened(&fake, &transport).await;
+        let info = session
+            .login(&Credentials::Password {
+                identifiant: "Demonstration".into(),
+                password: "pronotevs".into(),
+                pour_ent: false,
+            })
+            .await
+            .unwrap();
+        assert_eq!(
+            fake.functions(),
+            [
+                "FonctionParametres",
+                "Identification",
+                "Authentification",
+                "ParametresUtilisateur"
+            ]
+        );
+        assert_eq!(fake.state(|s| s.logins), 1);
+        let calls = fake.calls();
+        assert_eq!(
+            calls[1].1,
+            json!({
+                "genreConnexion": 0, "genreEspace": 6, "identifiant": "Demonstration", "pourENT": false,
+                "enConnexionAuto": false, "demandeConnexionAuto": false, "enConnexionAppliMobile": false,
+                "demandeConnexionAppliMobile": false, "demandeConnexionAppliMobileJeton": false,
+                "uuidAppliMobile": "", "loginTokenSAV": "", "informationsAppareil": null
+            })
+        );
+        // Login-phase calls carry no signature.
+        assert_eq!(calls[1].2, Value::Null);
+        assert_eq!(calls[2].1["espace"], 6);
+        assert_eq!(calls[2].1["connexion"], 0);
+        assert_eq!(calls[3].1, json!({}));
+        assert!(session.is_logged_in());
+        assert_eq!(info.label, "ÉLÈVE Test");
+        assert_eq!(info.last_connection.as_deref(), Some("06/07/2023 09:23:59"));
+        assert!(info.mobile_token.is_none());
+        assert_eq!(session.user_params()["ressource"]["N"], "46#s");
+        // The tab genre of the period is known once the user is loaded.
+        assert_eq!(session.params().periods[0].tab_genre, None);
+        // Numbers went 1, 3, 5, 7: the next call is 9.
+        let data = session
+            .call(Request::new("PageEquipePedagogique", 37, json!({})))
+            .await
+            .unwrap();
+        assert_eq!(data["func"], "PageEquipePedagogique");
+        assert_eq!(fake.state(|s| s.order), 11);
+        let last = fake.calls().pop().unwrap();
+        assert_eq!(last.2, json!({"onglet": 37}));
+        assert_eq!(last.1, json!({}));
+        // A request without a tab names the root tab.
+        session
+            .call(Request::general("Navigation", json!({"onglet": 7})))
+            .await
+            .unwrap();
+        assert_eq!(fake.calls().pop().unwrap().2["onglet"], 0);
+        // Null data is left out.
+        assert_eq!(fake.calls().pop().unwrap().1, json!({"onglet": 7}));
+    }
+
+    #[tokio::test]
+    async fn refused_logins_are_typed() {
+        let fake = Fake::new("", false, false);
+        let transport = new_transport();
+        let mut session = opened(&fake, &transport).await;
+        let wrong = session
+            .login(&Credentials::Password {
+                identifiant: "Demonstration".into(),
+                password: "nope".into(),
+                pour_ent: false,
+            })
+            .await
+            .unwrap_err();
+        assert_eq!(
+            wrong,
+            Error::AuthFailed("the server did not open a session".into())
+        );
+        assert!(!session.is_logged_in());
+        // A refused call before login.
+        let refused = session
+            .call(Request::general("X", Value::Null))
+            .await
+            .unwrap_err();
+        assert!(matches!(refused, Error::AuthFailed(_)));
+        // The instance refuses the identifiant at Identification.
+        fake.edit(|s| s.refuse_ident = true);
+        let mut session = opened(&fake, &transport).await;
+        let unknown = session
+            .login(&Credentials::Password {
+                identifiant: "Demonstration".into(),
+                password: "pronotevs".into(),
+                pour_ent: false,
+            })
+            .await
+            .unwrap_err();
+        assert_eq!(
+            unknown,
+            Error::Refused("Identifiant ou mot de passe incorrect".into())
+        );
+        // Or at Authentification, with an access code.
+        fake.edit(|s| {
+            s.refuse_ident = false;
+            s.refuse_access = Some(5);
+        });
+        let mut session = opened(&fake, &transport).await;
+        let denied = session
+            .login(&Credentials::Password {
+                identifiant: "Demonstration".into(),
+                password: "pronotevs".into(),
+                pour_ent: false,
+            })
+            .await
+            .unwrap_err();
+        assert_eq!(
+            denied,
+            Error::AuthFailed("Identifiant ou mot de passe incorrect".into())
+        );
+        assert!(!session.is_logged_in());
+    }
+
+    #[tokio::test]
+    async fn qr_code_and_token_logins_set_the_mobile_flags() {
+        let fake = Fake::new("", false, false);
+        let transport = new_transport();
+        let mut session = opened(&fake, &transport).await;
+        let info = session
+            .login(&Credentials::QrCode {
+                login: "demonstration".into(),
+                jeton: "pronotevs".into(),
+                app_uuid: "UUID-1".into(),
+                account_pin: None,
+                device_name: Some("Pixel".into()),
+            })
+            .await
+            .unwrap();
+        let calls = fake.calls();
+        assert_eq!(calls[1].1["demandeConnexionAppliMobile"], true);
+        assert_eq!(calls[1].1["demandeConnexionAppliMobileJeton"], true);
+        assert_eq!(calls[1].1["enConnexionAppliMobile"], false);
+        assert_eq!(calls[1].1["uuidAppliMobile"], "UUID-1");
+        assert!(info.mobile_token.is_none());
+        // The next login is a token login with the same device identity; the
+        // token replaces the password.
+        fake.edit(|s| s.password = "TOKEN-1".into());
+        let mut session = opened(&fake, &transport).await;
+        let info = session
+            .login_with(
+                &Credentials::MobileToken {
+                    login: "demonstration".into(),
+                    token: "TOKEN-1".into(),
+                    app_uuid: "UUID-1".into(),
+                    account_pin: None,
+                    device_name: Some("Pixel".into()),
+                },
+                &LoginOptions {
+                    device_model: Some("Pixel 8".into()),
+                    device_platform: Some("Android".into()),
+                    ..LoginOptions::default()
+                },
+            )
+            .await
+            .unwrap();
+        let _ = info;
+        let calls = fake.calls();
+        let identification = &calls[calls.len() - 3].1;
+        assert_eq!(identification["enConnexionAppliMobile"], true);
+        assert_eq!(identification["demandeConnexionAppliMobile"], false);
+        assert_eq!(identification["uuidAppliMobile"], "UUID-1");
+        assert_eq!(
+            identification["informationsAppareil"],
+            json!({"modele": "Pixel 8", "platforme": "Android"})
+        );
+    }
+
+    #[tokio::test]
+    async fn ent_login_uses_the_handed_over_credentials() {
+        let fake = Fake::new(r#", "e":"JETON-E", "f":"CLEF-F""#, false, false);
+        fake.edit(|s| {
+            s.password = "CLEF-F".into();
+        });
+        let transport = new_transport();
+        let mut session = opened(&fake, &transport).await;
+        session
+            .login(&Credentials::Password {
+                identifiant: "ent.user".into(),
+                password: "ent.pass".into(),
+                pour_ent: true,
+            })
+            .await
+            .unwrap();
+        let calls = fake.calls();
+        assert_eq!(calls[1].1["identifiant"], "JETON-E");
+        assert_eq!(calls[1].1["pourENT"], true);
+        assert!(session.is_logged_in());
+        // Without the hand-over the ENT login cannot start.
+        let fake = Fake::new("", false, false);
+        let transport = new_transport();
+        let mut session = opened(&fake, &transport).await;
+        let error = session
+            .login(&Credentials::Password {
+                identifiant: "ent.user".into(),
+                password: "ent.pass".into(),
+                pour_ent: true,
+            })
+            .await
+            .unwrap_err();
+        assert!(matches!(error, Error::AuthFailed(_)));
+    }
+
+    #[tokio::test]
+    async fn double_authentication_verifies_the_pin_and_registers_the_device() {
+        for (actions, with_pin) in [("[3]", true), ("[5]", false)] {
+            let fake = Fake::new("", false, false);
+            fake.edit(|s| {
+                s.double_auth = actions
+                    .trim_matches(|c| c == '[' || c == ']')
+                    .split(',')
+                    .map(|a| a.parse().unwrap())
+                    .collect()
+            });
+            let transport = new_transport();
+            let mut session = opened(&fake, &transport).await;
+            let credentials = Credentials::Password {
+                identifiant: "Demonstration".into(),
+                password: "pronotevs".into(),
+                pour_ent: false,
+            };
+            if with_pin {
+                let error = session.login(&credentials).await.unwrap_err();
+                assert_eq!(error, Error::PinRequired);
+                let error = session
+                    .login_with(
+                        &credentials,
+                        &LoginOptions {
+                            account_pin: Some("0000".into()),
+                            ..LoginOptions::default()
+                        },
+                    )
+                    .await
+                    .unwrap_err();
+                assert_eq!(error, Error::InvalidPin);
+            }
+            let mut session = opened(&fake, &transport).await;
+            let info = session
+                .login_with(
+                    &credentials,
+                    &LoginOptions {
+                        account_pin: Some(PIN.into()),
+                        device_name: Some("Mon téléphone".into()),
+                        ..LoginOptions::default()
+                    },
+                )
+                .await
+                .unwrap();
+            assert_eq!(info.mobile_token.as_deref(), Some("TOKEN-2"));
+            assert!(info.needs_pin == with_pin);
+            let calls = fake.calls();
+            let last_auth = calls
+                .iter()
+                .rposition(|(f, _, _)| f == "Authentification")
+                .unwrap();
+            let securisations: Vec<Value> = calls[last_auth + 1..]
+                .iter()
+                .filter(|(f, _, _)| f == "SecurisationCompteDoubleAuth")
+                .map(|(_, d, _)| d.clone())
+                .collect();
+            let registration = securisations.last().unwrap();
+            assert_eq!(registration["action"], 3);
+            assert_eq!(registration["avecIdentification"], true);
+            assert_eq!(registration["strIdentification"], "Mon téléphone");
+            if with_pin {
+                assert_eq!(securisations.len(), 2);
+                assert_eq!(securisations[0]["action"], 0);
+                // The PIN travels encrypted with the session key.
+                let code = securisations[0]["codePin"].as_str().unwrap();
+                let state = fake.state(|s| (s.key, s.iv));
+                let pin = aes_decrypt(&state.0, &state.1, &from_hex(code).unwrap()).unwrap();
+                assert_eq!(pin, PIN.as_bytes());
+                assert_eq!(registration["mode"], 3);
+                assert_eq!(registration["codePin"], securisations[0]["codePin"]);
+            } else {
+                assert_eq!(securisations.len(), 1);
+                assert_eq!(registration["mode"], 2);
+                assert!(registration.get("codePin").is_none());
+            }
+        }
+        // Steps only the official client performs are reported, not guessed.
+        let fake = Fake::new("", false, false);
+        fake.edit(|s| s.double_auth = vec![1]);
+        let transport = new_transport();
+        let mut session = opened(&fake, &transport).await;
+        let error = session
+            .login(&Credentials::Password {
+                identifiant: "Demonstration".into(),
+                password: "pronotevs".into(),
+                pour_ent: false,
+            })
+            .await
+            .unwrap_err();
+        assert!(matches!(error, Error::Unsupported(_)));
+    }
+
+    #[tokio::test]
+    async fn encryption_and_compression_follow_the_page_flags() {
+        for (flags, encrypt, compress) in [
+            ("", false, false),
+            (r#", "CrA":true"#, true, false),
+            (r#", "CoA":true"#, false, true),
+            (r#", "CrA":true,"CoA":true"#, true, true),
+            (r#", "sCrA":false, "sCoA":false"#, true, true),
+        ] {
+            let fake = Fake::new(flags, encrypt, compress);
+            let transport = new_transport();
+            let mut session = logged(&fake, &transport).await;
+            let data = session
+                .call(Request::new("PageMenus", 10, json!({"date": "21/09/2026"})))
+                .await
+                .unwrap();
+            assert_eq!(data["request"], json!({"date": "21/09/2026"}), "{flags}");
+            assert_eq!(
+                session.last_signature()["notifications"]["compteurCentraleNotif"],
+                2
+            );
+            // Every request after the page was encoded, or not, as asked.
+            let encoded = fake.state(|s| s.encoded.clone());
+            assert_eq!(encoded.len(), 5);
+            assert!(
+                encoded.iter().all(|e| *e == (encrypt || compress)),
+                "{flags}: {encoded:?}"
+            );
+            let body: Value =
+                serde_json::from_slice(&transport.requests().last().unwrap().body).unwrap();
+            assert_eq!(body["dataSec"].is_string(), encrypt || compress);
+            assert_eq!(session.attributes().skip_encrypt, !encrypt);
+            assert_eq!(session.attributes().skip_compress, !compress);
+        }
+    }
+
+    /// Session with chosen key and IV for the independent vectors.
+    fn session_with(attributes: SessionAttributes, key: [u8; 16], iv: [u8; 16]) -> Session {
+        Session {
+            attributes,
+            params: InstanceParams::default(),
+            user_params: Value::Null,
+            transport: new_transport(),
+            config: config(new_transport(), Space::Student),
+            options: SessionOptions::default(),
+            root: Url::parse(ROOT).unwrap(),
+            key,
+            iv,
+            order: 1,
+            credentials: None,
+            login_options: LoginOptions::default(),
+            member: None,
+            logged_in: false,
+            server_clock: None,
+            last_signature: Value::Null,
+        }
+    }
+
+    #[test]
+    fn encoding_matches_independent_vectors() {
+        // Vectors made with Python (cryptography, zlib) for this key and IV.
+        let key: [u8; 16] = [
+            0x1C, 0xEC, 0x03, 0x5C, 0xD3, 0x5A, 0x52, 0x48, 0xDA, 0x72, 0x06, 0xD7, 0xF0, 0x6C,
+            0x7D, 0x36,
+        ];
+        let iv: [u8; 16] = [
+            0x54, 0x50, 0xEF, 0x53, 0xEE, 0x72, 0x60, 0xB7, 0xFB, 0xC2, 0x48, 0x71, 0x55, 0xE9,
+            0xCD, 0x82,
+        ];
+        let body = json!({"Signature": {"onglet": 16}, "data": {"listeTAF": [{"N": 12, "E": 2, "TAFFait": true}]}});
+        let encoded = "0421BE75AE1E4B62375EFE010B9067E16397A37FF19A7B4236F2EFC505FAF2ECC218E041459207C0546FB8E7CC0D6637887E103DAC46F9C4835ED391A0AC4014D6ADB8F48EBFD63D8D9F822C5F305DAD";
+        let compressed = "3D8DD90D033108446B02E6D09693B537FD971070A2882FDE5CBE3359BA643D0AC3748A99F5722B7A37B596680CAB2879E76A05E356FC9D4B97AB090904349CF728386D9593C2F36B39DFD709293A7BFA7B3FCD5EDBDCEEFB00";
+        let both = "C0F45A9A6A7D3C15C721C10858CDF355AC39F8060047FA9C1192FF2B274479786A9FEA1194605C3F8F9BD38D5AFECDA984162B1DE9801F695074CB3994CDDBCE8146AF4391165D860185EC68874ACAF3D5544B2B224D05B7B481BF379B87748E";
+
+        let plain = session_with(
+            SessionAttributes {
+                skip_encrypt: true,
+                skip_compress: true,
+                ..Default::default()
+            },
+            key,
+            iv,
+        );
+        assert_eq!(plain.encode_data_sec(&body).unwrap(), body);
+
+        let only_encrypt = session_with(
+            SessionAttributes {
+                skip_encrypt: false,
+                skip_compress: true,
+                ..Default::default()
+            },
+            key,
+            iv,
+        );
+        assert_eq!(
+            only_encrypt.encode_data_sec(&body).unwrap(),
+            Value::String(encoded.into())
+        );
+        assert_eq!(
+            only_encrypt
+                .decode_data_sec(&Value::String(encoded.into()), None)
+                .unwrap(),
+            body
+        );
+        assert!(only_encrypt
+            .decode_data_sec(&Value::String("00".into()), None)
+            .is_err());
+        assert!(only_encrypt
+            .decode_data_sec(&Value::String("zz".into()), None)
+            .is_err());
+
+        let only_compress = session_with(
+            SessionAttributes {
+                skip_encrypt: true,
+                skip_compress: false,
+                ..Default::default()
+            },
+            key,
+            iv,
+        );
+        let mine = only_compress.encode_data_sec(&body).unwrap();
+        // DEFLATE output differs between libraries; the input must inflate back.
+        assert!(mine.is_string());
+        assert_eq!(only_compress.decode_data_sec(&mine, None).unwrap(), body);
+        assert_eq!(
+            only_compress
+                .decode_data_sec(&Value::String(compressed.into()), None)
+                .unwrap(),
+            body
+        );
+
+        let both_session = session_with(
+            SessionAttributes {
+                skip_encrypt: false,
+                skip_compress: false,
+                ..Default::default()
+            },
+            key,
+            iv,
+        );
+        let mine = both_session.encode_data_sec(&body).unwrap();
+        assert_eq!(both_session.decode_data_sec(&mine, None).unwrap(), body);
+        assert_eq!(
+            both_session
+                .decode_data_sec(&Value::String(both.into()), None)
+                .unwrap(),
+            body
+        );
+
+        // Non-ASCII text travels as UTF-8.
+        let unicode = json!({"data": {"objet": "Élève à l'école", "contenu": "héllo wörld"}});
+        assert_eq!(
+            only_encrypt.encode_data_sec(&unicode).unwrap(),
+            Value::String("A0841630927719D0131C4B093C7834643BB2EAE73F25405E9CBE1C4C9EF2ECDDDDEFEB05D854EEFA244449EFAF3DAFA2AE94ECCD2B2B12B37CC6819D1521317D7C4C19D7F35CAC90B6BFDB42CA846C49".into())
+        );
+        assert!(matches!(
+            only_encrypt.decode_data_sec(&json!(5), None),
+            Err(Error::Protocol(_))
+        ));
+    }
+
+    #[tokio::test]
+    async fn an_expired_session_logs_in_again_once() {
+        for code in [22, 10, 8, 13, 20] {
+            let fake = Fake::new("", false, false);
+            let transport = new_transport();
+            let mut session = logged(&fake, &transport).await;
+            fake.edit(|s| s.expire_next = Some(code));
+            let data = session
+                .call(Request::new("PageMenus", 10, json!({"date": "x"})))
+                .await
+                .unwrap();
+            assert_eq!(data["request"], json!({"date": "x"}));
+            assert_eq!(fake.state(|s| s.logins), 2, "code {code}");
+            assert_eq!(fake.state(|s| s.handshakes), 2);
+            assert_eq!(
+                fake.functions()[..6],
+                [
+                    "FonctionParametres",
+                    "Identification",
+                    "Authentification",
+                    "ParametresUtilisateur",
+                    "PageMenus",
+                    "FonctionParametres"
+                ]
+            );
+            // The retried call carries the same payload.
+            assert_eq!(fake.calls().last().unwrap().1, json!({"date": "x"}));
+            assert!(session.is_logged_in());
+        }
+    }
+
+    #[tokio::test]
+    async fn a_session_that_expires_again_gives_up_after_one_relogin() {
+        let fake = Fake::new("", false, false);
+        let transport = new_transport();
+        let mut session = logged(&fake, &transport).await;
+        fake.edit(|s| s.always_expire = true);
+        let error = session
+            .call(Request::general("X", Value::Null))
+            .await
+            .unwrap_err();
+        assert!(error.is_session_expired());
+        assert_eq!(fake.state(|s| s.logins), 2, "one fresh login, no more");
+        assert!(matches!(
+            session.keepalive().await,
+            Err(Error::SessionExpired)
+        ));
+        assert_eq!(
+            fake.state(|s| s.logins),
+            3,
+            "a keepalive is one more attempt"
+        );
+    }
+
+    #[tokio::test]
+    async fn other_errors_are_mapped_without_relogin() {
+        let fake = Fake::new("", false, false);
+        let transport = new_transport();
+        let mut session = logged(&fake, &transport).await;
+        fake.edit(|s| s.expire_next = Some(25));
+        let error = session
+            .call(Request::general("X", Value::Null))
+            .await
+            .unwrap_err();
+        assert_eq!(error, Error::RateLimited("La page a expiré !".into()));
+        // A rate limit is not an expiry: no re-login.
+        assert_eq!(fake.state(|s| s.logins), 1);
+        // The fake ends the session after any Erreur, so the next call meets
+        // an expired session and does log in again.
+        let data = session
+            .call(Request::general("Y", Value::Null))
+            .await
+            .unwrap();
+        assert_eq!(data["func"], "Y");
+        assert_eq!(fake.state(|s| s.logins), 2);
+    }
+
+    #[tokio::test]
+    async fn a_refused_call_is_reported_with_the_server_message() {
+        let fake = Fake::new("", false, false);
+        let transport = new_transport();
+        let mut session = logged(&fake, &transport).await;
+        fake.edit(|s| s.refuse_next = true);
+        let error = session
+            .call(Request::new("ListePeriodes", 198, json!({})))
+            .await
+            .unwrap_err();
+        assert_eq!(
+            error,
+            Error::Refused("Vos droits sont insuffisants pour effectuer cette opération.".into())
+        );
+        // The session stays usable and no re-login happened.
+        assert!(session
+            .call(Request::new("ListePeriodes", 198, json!({})))
+            .await
+            .is_ok());
+        assert_eq!(fake.state(|s| s.logins), 1);
+    }
+
+    #[tokio::test]
+    async fn a_lost_session_without_credentials_is_not_retried() {
+        // The session was logged in, then the server forgets it before the
+        // call: with credentials stored a re-login happens, so remove them.
+        let fake = Fake::new("", false, false);
+        let transport = new_transport();
+        let mut session = logged(&fake, &transport).await;
+        session.credentials = None;
+        fake.edit(|s| s.expire_next = Some(22));
+        let error = session
+            .call(Request::general("X", Value::Null))
+            .await
+            .unwrap_err();
+        assert!(error.is_session_expired());
+        assert_eq!(fake.state(|s| s.logins), 1);
+    }
+
+    #[tokio::test]
+    async fn http_and_payload_failures_are_typed() {
+        let transport = new_transport();
+        transport.push(MockReply::text("<body onload=\"Start ({h:'5',a:6})\">"));
+        transport.push_json(&json!({"id": "FonctionParametres", "session": 5, "no": "3fa959b13967e0ef176069e01e23c8d7", "dataSec": {"data": {"General": {}}}}));
+        let error = Session::open(config(transport.clone(), Space::Student))
+            .await
+            .unwrap_err();
+        assert!(
+            matches!(error, Error::Crypto(_)),
+            "the answer's number must be 2, not 1"
+        );
+        let transport = new_transport();
+        transport.push(MockReply::text("<body onload=\"Start ({h:'5',a:6})\">"));
+        transport.push(MockReply::status(500).with_body("boom <b>server</b>"));
+        let error = Session::open(config(transport.clone(), Space::Student))
+            .await
+            .unwrap_err();
+        assert_eq!(
+            error,
+            Error::Http {
+                status: 500,
+                body: "boom <b>server</b>".into()
+            }
+        );
+        let transport = new_transport();
+        transport.push(MockReply::text("<body onload=\"Start ({h:'5',a:6})\">"));
+        transport.push(MockReply::text("<html>not json</html>"));
+        let error = Session::open(config(transport.clone(), Space::Student))
+            .await
+            .unwrap_err();
+        assert!(matches!(error, Error::Protocol(_)));
+        // A server error on the handshake is mapped, not retried.
+        let transport = new_transport();
+        transport.push(MockReply::text("<body onload=\"Start ({h:'5',a:6})\">"));
+        transport
+            .push_json(&json!({"Erreur": {"G": 25, "Titre": "Trop de requêtes", "Message": ""}}));
+        let error = Session::open(config(transport, Space::Student))
+            .await
+            .unwrap_err();
+        assert_eq!(error, Error::RateLimited("Trop de requêtes".into()));
+    }
+
+    #[tokio::test]
+    async fn parent_spaces_sign_with_the_selected_member() {
+        let fake = Fake::new("", false, false);
+        fake.edit(|s| {
+            s.espace = 7;
+            s.user_params = json!({
+                "ressource": {"N": "p", "G": 4, "L": "Parent", "listeRessources": {"_T": 24, "V": [
+                    {"N": "46#a", "G": 4, "L": "Enfant A"}, {"N": "46#b", "G": 4, "L": "Enfant B"}
+                ]}},
+                "listeOnglets": [{"G": 7}]
+            });
+        });
+        let transport = new_transport();
+        fake.install(&transport, "mobile.parent.html");
+        let mut session = Session::open(config(transport.clone(), Space::Parent))
+            .await
+            .unwrap();
+        session
+            .login(&Credentials::Password {
+                identifiant: "demonstration".into(),
+                password: "pronotevs".into(),
+                pour_ent: false,
+            })
+            .await
+            .unwrap();
+        assert_eq!(session.children().len(), 2);
+        assert_eq!(session.member().unwrap()["L"], "Enfant A");
+        session
+            .call(Request::new("DernieresNotes", 198, json!({})))
+            .await
+            .unwrap();
+        assert_eq!(
+            fake.calls().pop().unwrap().2["membre"],
+            json!({"N": "46#a", "G": 4, "L": "Enfant A"})
+        );
+        session.select_member(session.children().remove(1));
+        session
+            .call(Request::new("DernieresNotes", 198, json!({})))
+            .await
+            .unwrap();
+        assert_eq!(fake.calls().pop().unwrap().2["membre"]["L"], "Enfant B");
+        // A numeric member on the request wins.
+        session
+            .call(Request::new("DernieresNotes", 198, json!({})).with_member(7, 4))
+            .await
+            .unwrap();
+        assert_eq!(
+            fake.calls().pop().unwrap().2["membre"],
+            json!({"N": 7, "G": 4})
+        );
+        // The member survives a re-login.
+        fake.edit(|s| s.expire_next = Some(22));
+        session
+            .call(Request::new("DernieresNotes", 198, json!({})))
+            .await
+            .unwrap();
+        assert_eq!(fake.calls().pop().unwrap().2["membre"]["L"], "Enfant B");
+    }
+
+    #[tokio::test]
+    async fn replies_carry_the_signature_and_files() {
+        let fake = Fake::new("", false, false);
+        let transport = new_transport();
+        let mut session = logged(&fake, &transport).await;
+        let reply = session
+            .call_detailed(Request::new("PageMenus", 10, Value::Null))
+            .await
+            .unwrap();
+        assert_eq!(reply.data["func"], "PageMenus");
+        assert_eq!(
+            reply.signature["notifications"],
+            json!({"compteurCentraleNotif": 2})
+        );
+        assert_eq!(reply.files, ["QUJD"]);
+        assert_eq!(session.last_signature()["onglet"], 10);
+        assert_eq!(fake.calls().pop().unwrap().1, Value::Null);
+    }
+
+    #[tokio::test]
+    async fn keepalive_and_logout_use_the_navigation_calls() {
+        let fake = Fake::new("", false, false);
+        let transport = new_transport();
+        let mut session = logged(&fake, &transport).await;
+        session.keepalive().await.unwrap();
+        let call = fake.calls().pop().unwrap();
+        assert_eq!(
+            (call.0.as_str(), call.1.clone(), call.2["onglet"].clone()),
+            (
+                "Navigation",
+                json!({"onglet": 7, "ongletPrec": 7}),
+                json!(7)
+            )
+        );
+        // A keepalive on a lost session logs in again.
+        fake.edit(|s| s.expire_next = Some(10));
+        session.keepalive().await.unwrap();
+        assert_eq!(fake.state(|s| s.logins), 2);
+        session.logout().await.unwrap();
+        let call = fake.calls().pop().unwrap();
+        assert_eq!(
+            (call.0.as_str(), call.2["onglet"].clone()),
+            ("SaisieDeconnexion", json!(7))
+        );
+        // A logout the server answers with an expiry is still a logout.
+        let session = logged(&fake, &transport).await;
+        fake.edit(|s| s.expire_next = Some(22));
+        session.logout().await.unwrap();
+    }
+
+    #[tokio::test]
+    async fn not_logged_in_calls_are_refused() {
+        let fake = Fake::new("", false, false);
+        let transport = new_transport();
+        let mut session = opened(&fake, &transport).await;
+        assert!(matches!(
+            session.call(Request::general("X", Value::Null)).await,
+            Err(Error::AuthFailed(_))
+        ));
+        assert!(matches!(
+            session.keepalive().await,
+            Err(Error::AuthFailed(_))
+        ));
+        session.logout().await.unwrap();
+    }
+
+    #[tokio::test]
+    async fn download_resolves_urls_against_the_instance_root() {
+        let fake = Fake::new("", false, false);
+        let transport = new_transport();
+        let session = logged(&fake, &transport).await;
+        transport.route_url(
+            "/UrlUnique/doc.pdf",
+            MockReply::status(200).with_body("%PDF-1.4"),
+        );
+        transport.route_url(
+            "https://cdn.test/x.pdf",
+            MockReply::status(404).with_body("gone"),
+        );
+        let pdf = session.download("UrlUnique/doc.pdf?S=1").await.unwrap();
+        assert_eq!(pdf, b"%PDF-1.4");
+        // The language cookie goes along; session requests carry no other.
+        assert_eq!(
+            transport.requests().last().unwrap().header("Cookie"),
+            Some("ielang=1033")
+        );
+        let error = session
+            .download("https://cdn.test/x.pdf")
+            .await
+            .unwrap_err();
+        assert!(matches!(error, Error::Http { status: 404, .. }));
+        assert!(session.download("http://[::1").await.is_err());
+    }
+
+    #[test]
+    fn instance_root_keeps_the_directory_of_the_page() {
+        let root = |text: &str| {
+            instance_root(&Url::parse(text).unwrap())
+                .unwrap()
+                .as_str()
+                .to_owned()
+        };
+        assert_eq!(
+            root("https://host/pronote/mobile.eleve.html?x=1#y"),
+            "https://host/pronote/"
+        );
+        assert_eq!(root("https://host/pronote/"), "https://host/pronote/");
+        assert_eq!(root("https://host/pronote"), "https://host/pronote/");
+        assert_eq!(root("https://host/"), "https://host/");
+        assert_eq!(
+            root("http://10.0.0.5/PRONOTE/Parent.html"),
+            "http://10.0.0.5/PRONOTE/"
+        );
+        assert_eq!(
+            root("https://user:pw@host/a/b/eleve.html"),
+            "https://host/a/b/"
+        );
+    }
+
+    #[test]
+    fn language_cookie_follows_the_first_language_tag() {
+        assert_eq!(language_cookie("fr-FR,fr;q=0.9"), Some("1036".into()));
+        assert_eq!(language_cookie("en-US,en;q=0.9"), Some("1033".into()));
+        assert_eq!(language_cookie("it"), Some("1040".into()));
+        assert_eq!(language_cookie("es-ES"), Some("3082".into()));
+        assert_eq!(language_cookie("de-DE,de;q=0.9"), None);
+        assert_eq!(language_cookie(""), None);
+    }
+
+    #[test]
+    fn credentials_refresh_their_token() {
+        let qr = Credentials::QrCode {
+            login: "l".into(),
+            jeton: "j".into(),
+            app_uuid: "u".into(),
+            account_pin: Some("1".into()),
+            device_name: Some("d".into()),
+        };
+        let token = qr.with_mobile_token(Some("T"));
+        assert!(matches!(token, Credentials::MobileToken { ref token, .. } if token == "T"));
+        assert!(matches!(
+            qr.with_mobile_token(None),
+            Credentials::QrCode { .. }
+        ));
+        assert_eq!(token.app_uuid(), Some("u"));
+        assert_eq!(token.account_pin(), Some("1"));
+        assert_eq!(token.device_name(), Some("d"));
+        let password = Credentials::Password {
+            identifiant: "i".into(),
+            password: "p".into(),
+            pour_ent: false,
+        };
+        assert_eq!(password.app_uuid(), None);
+        assert_eq!(password.login(), "i");
+        assert_eq!(qr.secret(), "j");
     }
 }
