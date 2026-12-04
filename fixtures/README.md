@@ -1,6 +1,6 @@
 # Demo fixtures
 
-The 71 JSON files in [demo](demo) come from read-only calls against
+The first 71 JSON files in [demo](demo) come from read-only calls against
 `https://demo.index-education.net/pronote/`, version 2026.2.9, on
 2026-12-04. They contain `dataSec.data` only. The batches used the
 published demonstration account in the mobile student and parent
@@ -21,6 +21,11 @@ after redaction. Time-sensitive data and available demo features
 can change. An empty object records the response to that call in
 that role and tab. The docs describe where consumers expect a
 nonempty result or a different context.
+
+The [22 second-pass captures](../docs/api/README.md#second-pass-fixtures)
+include read, homework-toggle and PDF-generation replies, plus an
+attachment download metadata record. PDF download metadata is in
+[requests.jsonl](requests.jsonl).
 
 ## Capture a read-only batch
 
