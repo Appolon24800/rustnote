@@ -14,8 +14,8 @@ pub fn desktop_main() -> ExitCode {
         .and_then(|p| args.get(p + 1).cloned())
     {
         let dir = PathBuf::from(dir);
-        let shots = rustnote::app::preview_pages();
-        return match rustnote::preview::screenshot_all(&dir, &shots, rustnote::app::prepare_preview) {
+        let shots = crate::app::preview_pages();
+        return match crate::preview::screenshot_all(&dir, &shots, crate::app::prepare_preview) {
             Ok(()) => ExitCode::SUCCESS,
             Err(e) => {
                 eprintln!("screenshot failed: {e:#}");
@@ -24,7 +24,7 @@ pub fn desktop_main() -> ExitCode {
         };
     }
 
-    match rustnote::launch() {
+    match crate::launch() {
         Ok(()) => ExitCode::SUCCESS,
         Err(e) => {
             eprintln!("rustnote: {e:#}");

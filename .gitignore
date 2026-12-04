@@ -23,6 +23,9 @@ android/app/src/main/jniLibs/
 *.png.tmp
 /captures/
 
+# Build outputs
+/dist/
+
 # Editor and OS
 .idea/
 .vscode/

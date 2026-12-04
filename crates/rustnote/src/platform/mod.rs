@@ -39,9 +39,9 @@ pub trait Services: Send + Sync {
     fn app_version(&self) -> String;
 }
 
-pub mod desktop;
 #[cfg(target_os = "android")]
 pub mod android;
+pub mod desktop;
 
 /// Process-wide services, valid after [`init`].
 pub fn services() -> Arc<dyn Services> {

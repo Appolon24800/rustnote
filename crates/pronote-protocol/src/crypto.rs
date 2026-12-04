@@ -32,8 +32,7 @@ pub fn sha256(data: &[u8]) -> [u8; 32] {
 pub fn aes_encrypt(key: &[u8; 16], iv: &[u8; 16], plaintext: &[u8]) -> Vec<u8> {
     use aes::cipher::{block_padding::Pkcs7, BlockEncryptMut, KeyIvInit};
     type Enc = cbc::Encryptor<aes::Aes128>;
-    Enc::new(key.as_slice().into(), iv.as_slice().into())
-        .encrypt_padded_vec_mut::<Pkcs7>(plaintext)
+    Enc::new(key.as_slice().into(), iv.as_slice().into()).encrypt_padded_vec_mut::<Pkcs7>(plaintext)
 }
 
 /// AES-CBC decryption with PKCS#7 padding removed. Returns `None` when the
@@ -117,7 +116,10 @@ mod tests {
         let key = md5(b"k");
         let iv = [7u8; 16];
         let ct = aes_encrypt(&key, &iv, b"hello pronote");
-        assert_eq!(aes_decrypt(&key, &iv, &ct).as_deref(), Some(&b"hello pronote"[..]));
+        assert_eq!(
+            aes_decrypt(&key, &iv, &ct).as_deref(),
+            Some(&b"hello pronote"[..])
+        );
         let other = [8u8; 16];
         assert!(aes_decrypt(&key, &other, &ct).is_none());
     }

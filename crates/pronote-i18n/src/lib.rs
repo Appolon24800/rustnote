@@ -25,17 +25,32 @@ pub struct Locale {
 
 /// The four interface languages of the official client, in its own order.
 pub const LOCALES: [Locale; 4] = [
-    Locale { id: "fr", lcid: 1036, name: "Français" },
-    Locale { id: "it", lcid: 1040, name: "Italiano" },
-    Locale { id: "en", lcid: 1033, name: "English" },
-    Locale { id: "es", lcid: 3082, name: "Español" },
+    Locale {
+        id: "fr",
+        lcid: 1036,
+        name: "Français",
+    },
+    Locale {
+        id: "it",
+        lcid: 1040,
+        name: "Italiano",
+    },
+    Locale {
+        id: "en",
+        lcid: 1033,
+        name: "English",
+    },
+    Locale {
+        id: "es",
+        lcid: 3082,
+        name: "Español",
+    },
 ];
 
 /// Language used when a catalogue has no translation and as the default.
 pub const DEFAULT_LOCALE: &str = "fr";
 
-static CURRENT: Lazy<RwLock<&'static Locale>> =
-    Lazy::new(|| RwLock::new(&LOCALES[0]));
+static CURRENT: Lazy<RwLock<&'static Locale>> = Lazy::new(|| RwLock::new(&LOCALES[0]));
 
 /// Active locale.
 pub fn locale() -> &'static Locale {

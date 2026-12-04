@@ -1,18 +1,22 @@
 //! Rendering without a window, for screenshots and regression tests.
 //!
-//! A custom Slint platform drives one window over the software renderer with
-//! a clock the caller controls. Animations advance by virtual time, so
-//! captures do not depend on the machine's speed.
+//! A custom Slint platform drives one `MinimalSoftwareWindow` over the
+//! software renderer with a clock the caller controls. Animations advance by
+//! virtual time, so captures do not depend on the machine's speed. Events
+//! posted from other threads with `invoke_from_event_loop` queue up here and
+//! run on the next step.
 
-use std::cell::{Cell, RefCell};
+use std::cell::Cell;
 use std::fs::File;
 use std::io::BufWriter;
 use std::path::Path;
 use std::rc::Rc;
+use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-use slint::platform::software_renderer::{Rgb565Pixel, SoftwareRenderer};
-use slint::platform::{Platform, PlatformError, WindowAdapter};
+use anyhow::Context as _;
+use slint::platform::software_renderer::{MinimalSoftwareWindow, RepaintBufferType, Rgb565Pixel};
+use slint::platform::{EventLoopProxy, Platform, WindowAdapter, WindowEvent};
 use slint::{ComponentHandle, PhysicalSize};
 
 use crate::ui::App;
@@ -40,48 +44,71 @@ impl Shot {
     }
 }
 
+type Event = Box<dyn FnOnce() + Send>;
+type EventQueue = Arc<Mutex<Vec<Event>>>;
+
 struct HeadlessPlatform {
-    window: Rc<slint::Window>,
+    window: Rc<MinimalSoftwareWindow>,
     now: Rc<Cell<Duration>>,
+    events: EventQueue,
 }
 
 impl Platform for HeadlessPlatform {
-    fn create_window_adapter(&self) -> Result<Rc<dyn WindowAdapter>, PlatformError> {
+    fn create_window_adapter(&self) -> Result<Rc<dyn WindowAdapter>, slint::PlatformError> {
         Ok(self.window.clone())
     }
 
     fn duration_since_start(&self) -> Duration {
         self.now.get()
     }
+
+    fn new_event_loop_proxy(&self) -> Option<Box<dyn EventLoopProxy>> {
+        Some(Box::new(QueueProxy(self.events.clone())))
+    }
+}
+
+struct QueueProxy(EventQueue);
+
+impl EventLoopProxy for QueueProxy {
+    fn quit_event_loop(&self) -> Result<(), slint::EventLoopError> {
+        Ok(())
+    }
+
+    fn invoke_from_event_loop(&self, event: Event) -> Result<(), slint::EventLoopError> {
+        self.0.lock().unwrap().push(event);
+        Ok(())
+    }
 }
 
 /// A UI instance rendered in memory.
 pub struct Headless {
     ui: App,
-    window: Rc<slint::Window>,
-    renderer: Rc<RefCell<SoftwareRenderer>>,
+    window: Rc<MinimalSoftwareWindow>,
     now: Rc<Cell<Duration>>,
+    events: EventQueue,
     scale_factor: f32,
 }
 
 impl Headless {
     /// `scale_factor` 2 gives 824 x 1830 pixels for a 412 x 915 window.
-    pub fn new(scale_factor: f32) -> Result<Self, PlatformError> {
-        let window = Rc::new(slint::Window::new());
-        let renderer = Rc::new(RefCell::new(SoftwareRenderer::new()));
+    pub fn new(scale_factor: f32) -> anyhow::Result<Self> {
+        let window = MinimalSoftwareWindow::new(RepaintBufferType::NewBuffer);
         let now = Rc::new(Cell::new(Duration::ZERO));
+        let events: EventQueue = Arc::default();
         slint::platform::set_platform(Box::new(HeadlessPlatform {
             window: window.clone(),
             now: now.clone(),
-        }))?;
+            events: events.clone(),
+        }))
+        .context("a Slint platform is already active")?;
+        window.dispatch_event(WindowEvent::ScaleFactorChanged { scale_factor });
         let ui = App::new()?;
-        window.set_scale_factor(scale_factor);
         ui.show()?;
         Ok(Self {
             ui,
             window,
-            renderer,
             now,
+            events,
             scale_factor,
         })
     }
@@ -90,43 +117,64 @@ impl Headless {
         &self.ui
     }
 
-    /// Runs virtual time forward by `ms`, drawing every 16 ms so that
-    /// animations progress and timers fire.
-    pub fn advance(&self, ms: u64) -> Result<Vec<u8>, PlatformError> {
+    /// Runs queued events, including those the callbacks post.
+    pub fn flush_events(&self) {
+        loop {
+            let next = self.events.lock().unwrap().pop();
+            match next {
+                Some(event) => event(),
+                None => break,
+            }
+        }
+    }
+
+    /// Runs virtual time forward by `ms` in 16 ms steps, so that timers fire
+    /// and animations progress. Draws after every step.
+    pub fn advance(&self, ms: u64) {
         let steps = (ms / 16).max(1);
-        let mut frame = Vec::new();
         for _ in 0..steps {
             self.now.set(self.now.get() + Duration::from_millis(16));
             slint::platform::update_timers_and_animations();
-            slint::platform::run_event_loop_until_stalled()?;
-            frame = self.draw()?;
+            self.flush_events();
+            self.render();
+            // Let background threads post their results before the next step.
             std::thread::sleep(Duration::from_millis(2));
         }
-        Ok(frame)
     }
 
-    fn draw(&self) -> Result<Vec<u8>, PlatformError> {
-        self.window.request_redraw();
+    fn render(&self) -> (PhysicalSize, Vec<u8>) {
         let size = self.window.size();
-        let mut buffer = vec![Rgb565Pixel::default(); (size.width * size.height) as usize];
-        self.window.draw_if_needed(|_| {
-            self.renderer
-                .borrow_mut()
-                .render(&mut buffer, size.width as usize);
-        })?;
-        Ok(SoftwareRenderer::as_rgb8_pixels(&mut buffer).to_vec())
+        let count = (size.width as usize) * (size.height as usize);
+        let mut buffer = vec![Rgb565Pixel::from_rgb(0, 0, 0); count];
+        self.window.draw_if_needed(|renderer| {
+            renderer.render(&mut buffer, size.width as usize);
+        });
+        let mut rgb = Vec::with_capacity(count * 3);
+        for pixel in &buffer {
+            rgb.extend_from_slice(&[pixel.red(), pixel.green(), pixel.blue()]);
+        }
+        (size, rgb)
+    }
+
+    /// Renders even when the window is not marked dirty.
+    fn render_now(&self) -> (PhysicalSize, Vec<u8>) {
+        self.window.request_redraw();
+        self.render()
     }
 
     /// Resizes to the shot's logical size, settles, and writes `<dir>/<name>.png`.
-    pub fn capture(&self, dir: &Path, shot: &Shot) -> Result<(), Box<dyn std::error::Error>> {
+    pub fn capture(&self, dir: &Path, shot: &Shot) -> anyhow::Result<()> {
         let physical = |v: u32| (v as f32 * self.scale_factor).round() as u32;
-        self.window
-            .set_size(PhysicalSize::new(physical(shot.width), physical(shot.height)));
-        self.advance(shot.settle_ms)?;
+        self.window.set_size(PhysicalSize::new(
+            physical(shot.width),
+            physical(shot.height),
+        ));
+        self.advance(shot.settle_ms);
         std::thread::sleep(Duration::from_millis(4));
-        let frame = self.draw()?;
+        self.flush_events();
+        let (size, rgb) = self.render_now();
         let path = dir.join(format!("{}.png", shot.name));
-        write_png(&path, &frame, physical(shot.width), physical(shot.height))?;
+        write_png(&path, &rgb, size.width, size.height)?;
         Ok(())
     }
 }
@@ -136,7 +184,7 @@ pub fn screenshot_all(
     dir: &Path,
     shots: &[Shot],
     prepare: impl Fn(&App, &str),
-) -> Result<(), Box<dyn std::error::Error>> {
+) -> anyhow::Result<()> {
     std::fs::create_dir_all(dir)?;
     let scale: f32 = std::env::var("RUSTNOTE_PREVIEW_SCALE")
         .ok()
@@ -145,7 +193,10 @@ pub fn screenshot_all(
     let only = std::env::var("RUSTNOTE_PREVIEW_ONLY").ok();
     let headless = Headless::new(scale)?;
     for shot in shots {
-        if only.as_deref().is_some_and(|names| !names.split(',').any(|n| n == shot.name)) {
+        if only
+            .as_deref()
+            .is_some_and(|names| !names.split(',').any(|n| n == shot.name))
+        {
             continue;
         }
         prepare(headless.ui(), &shot.name);
@@ -155,7 +206,7 @@ pub fn screenshot_all(
     Ok(())
 }
 
-fn write_png(path: &Path, rgb: &[u8], width: u32, height: u32) -> Result<(), Box<dyn std::error::Error>> {
+fn write_png(path: &Path, rgb: &[u8], width: u32, height: u32) -> anyhow::Result<()> {
     let file = File::create(path)?;
     let mut encoder = png::Encoder::new(BufWriter::new(file), width, height);
     encoder.set_color(png::ColorType::Rgb);

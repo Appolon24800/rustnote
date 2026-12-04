@@ -80,7 +80,9 @@ impl Space {
 
     /// Guesses the space from a page name such as `mobile.parent.html`.
     pub fn from_page(page: &str) -> Option<Space> {
-        Space::ALL.into_iter().find(|s| s.page(true) == page || s.page(false) == page)
+        Space::ALL
+            .into_iter()
+            .find(|s| s.page(true) == page || s.page(false) == page)
     }
 }
 

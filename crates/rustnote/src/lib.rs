@@ -17,6 +17,8 @@ pub mod ui;
 #[cfg(target_os = "android")]
 mod android;
 
+use slint::ComponentHandle;
+
 /// Builds the UI, wires the application state and runs the event loop on the
 /// calling thread.
 pub fn launch() -> Result<(), Box<dyn std::error::Error>> {

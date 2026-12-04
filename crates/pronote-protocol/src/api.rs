@@ -26,10 +26,7 @@ pub mod onglet {
 
 /// The `ressource` object every élève request carries.
 pub fn ressource(user_params: &Value) -> Value {
-    user_params
-        .get("ressource")
-        .cloned()
-        .unwrap_or(Value::Null)
+    user_params.get("ressource").cloned().unwrap_or(Value::Null)
 }
 
 /// `PageEmploiDuTemps` for one week.
@@ -127,5 +124,9 @@ pub fn menus(monday: &str) -> Request {
 
 /// `PageEquipePedagogique`: teachers and staff.
 pub fn teaching_staff() -> Request {
-    Request::new("PageEquipePedagogique", onglet::EQUIPE_PEDAGOGIQUE, json!({}))
+    Request::new(
+        "PageEquipePedagogique",
+        onglet::EQUIPE_PEDAGOGIQUE,
+        json!({}),
+    )
 }

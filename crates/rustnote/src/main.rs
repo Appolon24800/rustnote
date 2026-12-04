@@ -6,7 +6,7 @@
 
 #[cfg(not(target_os = "android"))]
 fn main() -> std::process::ExitCode {
-    rustnote::desktop_main()
+    rustnote::desktop::desktop_main()
 }
 
 // Android loads the library target through `android_main`. The binary target

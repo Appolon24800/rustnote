@@ -9,7 +9,6 @@ use pronote_store::MemorySecretStore;
 
 use super::{Notification, ServiceResult, Services};
 
-#[derive(Debug, Default)]
 pub struct DesktopServices {
     secrets: Arc<MemorySecretStore>,
     dark: bool,
@@ -30,7 +29,12 @@ impl Services for DesktopServices {
     }
 
     fn notify(&self, notification: Notification) -> ServiceResult {
-        log::info!("notification [{}] {}: {}", notification.channel, notification.title, notification.body);
+        log::info!(
+            "notification [{}] {}: {}",
+            notification.channel,
+            notification.title,
+            notification.body
+        );
         Ok(())
     }
 
