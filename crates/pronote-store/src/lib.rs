@@ -1,43 +1,78 @@
-//! Persistence traits.
-//!
-//! The Android app implements [`SecretStore`] with the Android Keystore and
-//! [`Cache`] over SQLite. Both traits are object-safe so the data layer can be
-//! tested in memory.
+//! Storage interfaces and implementations for cached data and credentials.
+
+#[cfg(all(unix, not(target_os = "android")))]
+mod file;
+mod sqlite;
+
+#[cfg(all(unix, not(target_os = "android")))]
+pub use file::FileSecretStore;
+pub use sqlite::SqliteCache;
 
 use std::collections::HashMap;
 use std::sync::Mutex;
 
-/// Key-value storage for credentials and tokens. Implementations must encrypt
-/// at rest on mobile.
+/// Stores credentials and tokens. The platform supplies encrypted storage on mobile.
 pub trait SecretStore: Send + Sync {
+    /// Reads the value for a key.
     fn get(&self, key: &str) -> Option<String>;
-    /// Stores `value` under `key`, replacing any previous value.
+    /// Stores a value under a key.
     fn set(&self, key: &str, value: &str) -> Result<(), StoreError>;
+    /// Removes the value for a key.
     fn delete(&self, key: &str);
+    /// Removes every value.
     fn clear(&self);
+    /// Reads a value and reports storage errors when the implementation can distinguish them.
+    fn try_get(&self, key: &str) -> Result<Option<String>, StoreError> {
+        Ok(self.get(key))
+    }
+    /// Removes a value and reports storage errors when available.
+    fn try_delete(&self, key: &str) -> Result<(), StoreError> {
+        self.delete(key);
+        Ok(())
+    }
 }
 
 /// Errors from persistent storage.
 #[derive(Debug, thiserror::Error)]
 pub enum StoreError {
+    /// The backing store could not complete the operation.
     #[error("storage unavailable: {0}")]
     Unavailable(String),
+    /// The stored data or its schema could not be read.
     #[error("storage corrupted: {0}")]
     Corrupted(String),
+    /// An SQLite operation failed.
+    #[error("SQLite: {0}")]
+    Sqlite(#[from] rusqlite::Error),
+    /// A filesystem operation failed.
+    #[error("file storage: {0}")]
+    Io(#[from] std::io::Error),
 }
 
-/// Key-value cache with a timestamp per entry, used for server responses.
+/// Key-value cache whose timestamps are Unix seconds.
 pub trait Cache: Send + Sync {
-    /// Returns the stored value and the time it was written (unix seconds).
+    /// Returns the stored value and its write time.
     fn get(&self, key: &str) -> Option<(String, i64)>;
+    /// Replaces a single entry.
     fn put(&self, key: &str, value: &str, written_at: i64) -> Result<(), StoreError>;
+    /// Removes a single entry.
     fn remove(&self, key: &str);
-    /// Removes entries whose key starts with `prefix`.
+    /// Removes entries whose keys start with the literal prefix.
     fn remove_prefix(&self, prefix: &str);
+    /// Removes every entry.
     fn clear(&self) -> Result<(), StoreError>;
+    /// Reads an entry and reports storage errors when the implementation can distinguish them.
+    fn try_get(&self, key: &str) -> Result<Option<(String, i64)>, StoreError> {
+        Ok(self.get(key))
+    }
+    /// Removes entries with this prefix and reports storage errors when available.
+    fn try_remove_prefix(&self, prefix: &str) -> Result<(), StoreError> {
+        self.remove_prefix(prefix);
+        Ok(())
+    }
 }
 
-/// In-memory [`SecretStore`] for tests and previews.
+/// In-memory secret store for tests and previews.
 #[derive(Default)]
 pub struct MemorySecretStore {
     entries: Mutex<HashMap<String, String>>,
@@ -45,22 +80,34 @@ pub struct MemorySecretStore {
 
 impl SecretStore for MemorySecretStore {
     fn get(&self, key: &str) -> Option<String> {
-        self.entries.lock().unwrap().get(key).cloned()
+        self.entries.lock().ok()?.get(key).cloned()
     }
 
     fn set(&self, key: &str, value: &str) -> Result<(), StoreError> {
         self.entries
             .lock()
-            .unwrap()
-            .insert(key.to_owned(), value.to_owned());
+            .map_err(lock_error)?
+            .insert(key.into(), value.into());
         Ok(())
     }
 
     fn delete(&self, key: &str) {
-        self.entries.lock().unwrap().remove(key);
+        if let Ok(mut entries) = self.entries.lock() {
+            entries.remove(key);
+        }
     }
 
     fn clear(&self) {
-        self.entries.lock().unwrap().clear();
+        if let Ok(mut entries) = self.entries.lock() {
+            entries.clear();
+        }
     }
+}
+
+fn lock_error<T>(_: std::sync::PoisonError<T>) -> StoreError {
+    StoreError::Unavailable("storage lock poisoned".into())
+}
+
+fn log_error(error: StoreError) {
+    log::warn!("{error}");
 }
