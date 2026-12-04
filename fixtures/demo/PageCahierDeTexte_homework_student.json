@@ -1,0 +1,320 @@
+{
+  "ListeTravauxAFaire": {
+    "_T": 24,
+    "V": [
+      {
+        "N": "147#umtibLTYewdk86npKfbeZHIYFJRtZZXjxqKqn3KFATw",
+        "descriptif": {
+          "_T": 21,
+          "V": "<p>Fixture text</p>"
+        },
+        "avecMiseEnForme": false,
+        "PourLe": {
+          "_T": 7,
+          "V": "07/12/2026"
+        },
+        "avecRendu": true,
+        "genreRendu": 2,
+        "peuRendre": true,
+        "TAFFait": false,
+        "niveauDifficulte": 0,
+        "duree": 0.0,
+        "listeProfesseurs": {
+          "_T": 24,
+          "V": [
+            {
+              "L": "Fixture text",
+              "N": "109#Kl_o5A4yGFP_-qXdwotf9ilBjKGyNil9EbaULLtX1Rc"
+            }
+          ]
+        },
+        "cahierDeTextes": {
+          "_T": 24,
+          "V": {
+            "N": "18#NA7J9mGQ6H8HtR9hw0zXbYrHcMsP3vdNcjOXEEqYC3k"
+          }
+        },
+        "cours": {
+          "_T": 24,
+          "V": {
+            "N": "29#bx8iyau2SFXkR-WlqTn3APib1wr8OieHYoq1_NC-CHY"
+          }
+        },
+        "DonneLe": {
+          "_T": 7,
+          "V": "03/12/2026"
+        },
+        "dateCDT": {
+          "_T": 7,
+          "V": "03/12/2026"
+        },
+        "Matiere": {
+          "_T": 24,
+          "V": {
+            "L": "Fixture text",
+            "N": "79#vNSS17nP5JJAcSMamhgOJSgCDMYomUUYf1tce_9200g"
+          }
+        },
+        "CouleurFond": "#FF8040",
+        "nomPublic": "Fixture text",
+        "ListeThemes": {
+          "_T": 24,
+          "V": []
+        },
+        "libelleCBTheme": "Des matières du travail à faire",
+        "ListePieceJointe": {
+          "_T": 24,
+          "V": []
+        }
+      },
+      {
+        "N": "147#F19f_Dlk6xPBW1rMIl_-a328l2ZGsVRzlhnGDzjiLcE",
+        "descriptif": {
+          "_T": 21,
+          "V": "<p>Fixture text</p>"
+        },
+        "avecMiseEnForme": false,
+        "PourLe": {
+          "_T": 7,
+          "V": "01/02/2027"
+        },
+        "avecRendu": true,
+        "genreRendu": 2,
+        "peuRendre": true,
+        "TAFFait": false,
+        "niveauDifficulte": 0,
+        "duree": 0.0,
+        "listeProfesseurs": {
+          "_T": 24,
+          "V": [
+            {
+              "L": "Fixture text",
+              "N": "109#Kl_o5A4yGFP_-qXdwotf9ilBjKGyNil9EbaULLtX1Rc"
+            }
+          ]
+        },
+        "DonneLe": {
+          "_T": 7,
+          "V": "28/01/2027"
+        },
+        "dateCDT": {
+          "_T": 7,
+          "V": "28/01/2027"
+        },
+        "Matiere": {
+          "_T": 24,
+          "V": {
+            "L": "Fixture text",
+            "N": "79#vNSS17nP5JJAcSMamhgOJSgCDMYomUUYf1tce_9200g"
+          }
+        },
+        "CouleurFond": "#FF8040",
+        "nomPublic": "Fixture text",
+        "ListeThemes": {
+          "_T": 24,
+          "V": []
+        },
+        "libelleCBTheme": "Des matières du travail à faire",
+        "ListePieceJointe": {
+          "_T": 24,
+          "V": []
+        }
+      },
+      {
+        "N": "147#3cLCNqF-RWc3qA3UJRFsVyFD0QXZ6ZEYe0JHgUBQVbk",
+        "descriptif": {
+          "_T": 21,
+          "V": "<p>Fixture text</p>"
+        },
+        "avecMiseEnForme": false,
+        "PourLe": {
+          "_T": 7,
+          "V": "08/12/2026"
+        },
+        "avecRendu": true,
+        "genreRendu": 2,
+        "peuRendre": true,
+        "TAFFait": false,
+        "niveauDifficulte": 0,
+        "duree": 0.0,
+        "listeProfesseurs": {
+          "_T": 24,
+          "V": [
+            {
+              "L": "Fixture text",
+              "N": "109#Kl_o5A4yGFP_-qXdwotf9ilBjKGyNil9EbaULLtX1Rc"
+            }
+          ]
+        },
+        "cahierDeTextes": {
+          "_T": 24,
+          "V": {
+            "N": "18#Eofp6O-ZpqatksYG874LlCQxQg4IJ_hcK6z2hJBWuw8"
+          }
+        },
+        "cours": {
+          "_T": 24,
+          "V": {
+            "N": "29#QRJSpO8wR71RS82L0JFpENwld_mHq8fiPw1MtIz9qx4"
+          }
+        },
+        "DonneLe": {
+          "_T": 7,
+          "V": "07/12/2026"
+        },
+        "dateCDT": {
+          "_T": 7,
+          "V": "07/12/2026"
+        },
+        "Matiere": {
+          "_T": 24,
+          "V": {
+            "L": "Fixture text",
+            "N": "79#vNSS17nP5JJAcSMamhgOJSgCDMYomUUYf1tce_9200g"
+          }
+        },
+        "CouleurFond": "#FF8040",
+        "nomPublic": "Fixture text",
+        "ListeThemes": {
+          "_T": 24,
+          "V": []
+        },
+        "libelleCBTheme": "Des matières du travail à faire",
+        "ListePieceJointe": {
+          "_T": 24,
+          "V": []
+        }
+      },
+      {
+        "N": "147#vwCM69sI2B3wRhIyBMKRKzGA8ACoI95hHwADdcUYGLo",
+        "descriptif": {
+          "_T": 21,
+          "V": "<p>Fixture text</p>"
+        },
+        "avecMiseEnForme": false,
+        "PourLe": {
+          "_T": 7,
+          "V": "10/12/2026"
+        },
+        "avecRendu": true,
+        "genreRendu": 2,
+        "peuRendre": true,
+        "TAFFait": false,
+        "niveauDifficulte": 0,
+        "duree": 0.0,
+        "listeProfesseurs": {
+          "_T": 24,
+          "V": [
+            {
+              "L": "Fixture text",
+              "N": "109#Kl_o5A4yGFP_-qXdwotf9ilBjKGyNil9EbaULLtX1Rc"
+            }
+          ]
+        },
+        "cahierDeTextes": {
+          "_T": 24,
+          "V": {
+            "N": "18#V3ty8EmCcstZSGbJYrDc2FtwiEfgYPRgaUiEcYorxds"
+          }
+        },
+        "cours": {
+          "_T": 24,
+          "V": {
+            "N": "29#CkYI9kX9QlijgKmZ5hzt3MabymQnbL1uJ5_dgULQYk8"
+          }
+        },
+        "DonneLe": {
+          "_T": 7,
+          "V": "08/12/2026"
+        },
+        "dateCDT": {
+          "_T": 7,
+          "V": "08/12/2026"
+        },
+        "Matiere": {
+          "_T": 24,
+          "V": {
+            "L": "Fixture text",
+            "N": "79#vNSS17nP5JJAcSMamhgOJSgCDMYomUUYf1tce_9200g"
+          }
+        },
+        "CouleurFond": "#FF8040",
+        "nomPublic": "Fixture text",
+        "ListeThemes": {
+          "_T": 24,
+          "V": []
+        },
+        "libelleCBTheme": "Des matières du travail à faire",
+        "ListePieceJointe": {
+          "_T": 24,
+          "V": []
+        }
+      },
+      {
+        "N": "147#m2JH6m7I1zfzuGRd_QkAzpWuvq5IN441tVgfKwuRSlY",
+        "descriptif": {
+          "_T": 21,
+          "V": "<p>Fixture text</p>"
+        },
+        "avecMiseEnForme": false,
+        "PourLe": {
+          "_T": 7,
+          "V": "14/12/2026"
+        },
+        "avecRendu": true,
+        "genreRendu": 2,
+        "peuRendre": true,
+        "TAFFait": false,
+        "niveauDifficulte": 0,
+        "duree": 0.0,
+        "listeProfesseurs": {
+          "_T": 24,
+          "V": [
+            {
+              "L": "Fixture text",
+              "N": "109#Kl_o5A4yGFP_-qXdwotf9ilBjKGyNil9EbaULLtX1Rc"
+            }
+          ]
+        },
+        "cahierDeTextes": {
+          "_T": 24,
+          "V": {
+            "N": "18#CrSAbm9TQ7j6IZte7wO7fNjFU03Mh9DrMmad0f_Mjew"
+          }
+        },
+        "cours": {
+          "_T": 24,
+          "V": {
+            "N": "29#bx8iyau2SFXkR-WlqTn3APib1wr8OieHYoq1_NC-CHY"
+          }
+        },
+        "DonneLe": {
+          "_T": 7,
+          "V": "10/12/2026"
+        },
+        "dateCDT": {
+          "_T": 7,
+          "V": "10/12/2026"
+        },
+        "Matiere": {
+          "_T": 24,
+          "V": {
+            "L": "Fixture text",
+            "N": "79#vNSS17nP5JJAcSMamhgOJSgCDMYomUUYf1tce_9200g"
+          }
+        },
+        "CouleurFond": "#FF8040",
+        "nomPublic": "Fixture text",
+        "ListeThemes": {
+          "_T": 24,
+          "V": []
+        },
+        "libelleCBTheme": "Des matières du travail à faire",
+        "ListePieceJointe": {
+          "_T": 24,
+          "V": []
+        }
+      }
+    ]
+  }
+}

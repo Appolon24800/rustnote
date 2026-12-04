@@ -1,0 +1,41 @@
+{
+  "listeRDV": {
+    "_T": 24,
+    "V": []
+  },
+  "lieux": {
+    "_T": 24,
+    "V": [
+      {
+        "L": "Fixture text",
+        "N": "129#l4gs9dmfZ0dHGRGD9PStT4zHtCWh2v8YdHyk2quakL4",
+        "G": 17,
+        "P": 2
+      },
+      {
+        "L": "Fixture text",
+        "N": "75#uBy6LaDYy0jM1RE1tc6sCnED5wOmh7yuMdkQsIFD7sM",
+        "G": 82,
+        "P": 4
+      },
+      {
+        "L": "Fixture text",
+        "N": "129#Acs_k7q7MHESIPsZbagvXv9v4yvesFtN9wLMgbCVEok",
+        "G": 17,
+        "P": 3
+      },
+      {
+        "L": "Fixture text",
+        "N": "129#jOsOTuSgDsgbsh1Q4RcUpZp3gzUjFezs3LhpzS6NGfI",
+        "G": 17,
+        "P": 4
+      },
+      {
+        "L": "Fixture text",
+        "N": "129#G1G72T7QejNnNtJYo0vEXOZ6PB3dY7cbswY0AwUbEDE",
+        "G": 17,
+        "P": 5
+      }
+    ]
+  }
+}

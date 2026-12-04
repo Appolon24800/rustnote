@@ -1,0 +1,22 @@
+{
+  "listeEtiquettes": {
+    "_T": 24,
+    "V": [
+      {
+        "L": "Fixture text",
+        "N": "51#nz0kCXElbly9jGssB9GXveqk0aLkmiaoBn0crUTYgxI",
+        "G": 4
+      },
+      {
+        "L": "Fixture text",
+        "N": "51#jkS7xFRcNIMNF6G5rumZhtc8tN9bqO_NGGsORYiparU",
+        "G": 5
+      }
+    ]
+  },
+  "listeMessagerie": {
+    "_T": 24,
+    "V": []
+  },
+  "messagerieDesactivee": true
+}

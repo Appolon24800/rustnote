@@ -1,0 +1,1093 @@
+{
+  "jourCycleSelectionne": 0,
+  "avecCoursAnnule": true,
+  "prefsGrille": {
+    "genreRessource": 4
+  },
+  "ListeCours": [
+    {
+      "N": "29#bmk5C6HKNKPkfpdjlKWEovFyj_btjEHCuvAcNSM92ic",
+      "G": 0,
+      "P": 381,
+      "place": 33,
+      "duree": 2,
+      "DateDuCours": {
+        "_T": 7,
+        "V": "22/09/2026 14:30:00"
+      },
+      "CouleurFond": "#E0E5A4",
+      "ListeContenus": {
+        "_T": 24,
+        "V": [
+          {
+            "L": "Fixture text",
+            "N": "79#ddkHAXcMaJkbkWvIX6wbj-44xXP3Kx1wvIJfuN-T7sg",
+            "G": 16
+          },
+          {
+            "G": 3,
+            "L": "Fixture text"
+          },
+          {
+            "L": "Fixture text",
+            "N": "129#wvztYx1_YAwcVdiGb_dyV-o65DwaMMydCbE4FSJCaPc",
+            "G": 17
+          }
+        ]
+      },
+      "AvecTafPublie": false,
+      "cahierDeTextes": {
+        "_T": 24,
+        "V": {
+          "N": "18#z8IIqsspwsXUOuAT1WNsl9gNWKisf0iX6HcPH9f0Lbk",
+          "originesCategorie": {
+            "_T": 24,
+            "V": []
+          }
+        }
+      },
+      "AvecCdT": true
+    },
+    {
+      "N": "29#AjZjMkxl_EU79kwZtk1X03YbNSGqZMbvPeneZQisYN4",
+      "G": 0,
+      "P": 415,
+      "place": 11,
+      "duree": 2,
+      "DateDuCours": {
+        "_T": 7,
+        "V": "21/09/2026 13:30:00"
+      },
+      "CouleurFond": "#050347",
+      "ListeContenus": {
+        "_T": 24,
+        "V": [
+          {
+            "L": "Fixture text",
+            "N": "79#Mp5xZNcwyawSg7SkD6iRP25WX7xWH6eeoUeBgUJeo7s",
+            "G": 16
+          },
+          {
+            "G": 3,
+            "L": "Fixture text"
+          },
+          {
+            "L": "Fixture text",
+            "N": "129#c9gaVoB5Y8gguM8nVvxcHiMoGw4RWdd5h8U3yxRLP0w",
+            "G": 17
+          }
+        ]
+      },
+      "AvecTafPublie": false,
+      "cahierDeTextes": {
+        "_T": 24,
+        "V": {
+          "N": "18#iuT5Yt1Gj6b64ryU_pDeec53qMLzkKQ8pQYBfp4uziw",
+          "originesCategorie": {
+            "_T": 24,
+            "V": []
+          }
+        }
+      },
+      "AvecCdT": true
+    },
+    {
+      "N": "29#dDFauUY5IfrSLtbpFoVzEcK47_5dqZiyzX1eS2mD6x8",
+      "G": 0,
+      "P": 388,
+      "Statut": "Cours annulé",
+      "estAnnule": true,
+      "place": 64,
+      "duree": 2,
+      "DateDuCours": {
+        "_T": 7,
+        "V": "24/09/2026 10:00:00"
+      },
+      "CouleurFond": "#2338BB",
+      "ListeContenus": {
+        "_T": 24,
+        "V": [
+          {
+            "L": "Fixture text",
+            "N": "79#unMUwFy-lIbKnxCdDhTN2rluiwp179M61cs_RY-K-vw",
+            "G": 16
+          },
+          {
+            "G": 3,
+            "L": "Fixture text"
+          }
+        ]
+      },
+      "AvecTafPublie": false,
+      "cahierDeTextes": {
+        "_T": 24,
+        "V": {
+          "N": "18#KEKRO_GchQTm80dhSkSAUCwfqDO9Wn9eq5WCwUSKE1E",
+          "originesCategorie": {
+            "_T": 24,
+            "V": []
+          }
+        }
+      },
+      "AvecCdT": true
+    },
+    {
+      "N": "29#egL6v4esMo73MPzV4jsINHSaatfHUfIeMYLfStZUMkU",
+      "G": 0,
+      "P": 384,
+      "place": 42,
+      "duree": 2,
+      "DateDuCours": {
+        "_T": 7,
+        "V": "23/09/2026 09:00:00"
+      },
+      "CouleurFond": "#173ED9",
+      "ListeContenus": {
+        "_T": 24,
+        "V": [
+          {
+            "L": "Fixture text",
+            "N": "79#HLINEWIp1KSWF68jrLokggE-HyNFqwQdJyKY_-JCEuY",
+            "G": 16
+          },
+          {
+            "G": 3,
+            "L": "Fixture text"
+          },
+          {
+            "L": "Fixture text",
+            "N": "129#xnJ4IjYChTq51MKAHEB-fBySoQ75ctt3YLd3ICP-sH0",
+            "G": 17
+          }
+        ]
+      },
+      "AvecTafPublie": false,
+      "cahierDeTextes": {
+        "_T": 24,
+        "V": {
+          "N": "18#fF-L7q8KCOI4hc5vzXR2MsfmyrWQxZHVQvX_qEg6KHc",
+          "originesCategorie": {
+            "_T": 24,
+            "V": []
+          }
+        }
+      },
+      "AvecCdT": true
+    },
+    {
+      "N": "29#HQ0_SvyqzLxyyLcX6DcaYWBDoRoABiFgMV5wkeqrLjI",
+      "G": 0,
+      "P": 389,
+      "place": 35,
+      "duree": 4,
+      "DateDuCours": {
+        "_T": 7,
+        "V": "22/09/2026 15:30:00"
+      },
+      "CouleurFond": "#2BD5F3",
+      "ListeContenus": {
+        "_T": 24,
+        "V": [
+          {
+            "L": "Fixture text",
+            "N": "79#GXBguMvEVdda-ivKPO129Hs4jKgNw4zoz92iv8noewQ",
+            "G": 16
+          },
+          {
+            "G": 3,
+            "L": "Fixture text"
+          },
+          {
+            "L": "Fixture text",
+            "N": "129#X0BT-oZ5SQzfXRvwluhMjgFYgpcwpfVdPY8OlyxWfAg",
+            "G": 17
+          }
+        ]
+      },
+      "AvecTafPublie": false,
+      "cahierDeTextes": {
+        "_T": 24,
+        "V": {
+          "N": "18#GsvK6J_uV8n7h5b9bWeQHJ1kGoHIFN70kiIMWsIwlIg",
+          "originesCategorie": {
+            "_T": 24,
+            "V": []
+          }
+        }
+      },
+      "AvecCdT": true
+    },
+    {
+      "N": "29#B959skIUKg8j5qNl4ZZIoNGsc4y_EDsw0ybUxZhYlCc",
+      "G": 0,
+      "P": 396,
+      "place": 71,
+      "duree": 2,
+      "DateDuCours": {
+        "_T": 7,
+        "V": "24/09/2026 13:30:00"
+      },
+      "CouleurFond": "#E19C84",
+      "ListeContenus": {
+        "_T": 24,
+        "V": [
+          {
+            "L": "Fixture text",
+            "N": "79#_qBceV7f7FwqSFHokAPc25BUuDS5wlteA3v1jijMO4E",
+            "G": 16
+          },
+          {
+            "G": 3,
+            "L": "Fixture text"
+          },
+          {
+            "L": "Fixture text",
+            "N": "129#OKCUIUOeotOvvUw1gINN_dr7uqM2-oUyESjz7PZEwzc",
+            "G": 17
+          }
+        ]
+      },
+      "AvecTafPublie": false,
+      "cahierDeTextes": {
+        "_T": 24,
+        "V": {
+          "N": "18#QKaGhxEmdJRnPYTgkqV6PMDkYLoyxLoC0WJbfuFzpXM",
+          "originesCategorie": {
+            "_T": 24,
+            "V": []
+          }
+        }
+      },
+      "AvecCdT": true
+    },
+    {
+      "N": "29#ZG1t0lXdmDIw7s4Uou2gP-H_EkCHTcVaBRAf_lWxm7w",
+      "G": 0,
+      "P": 385,
+      "place": 66,
+      "duree": 2,
+      "DateDuCours": {
+        "_T": 7,
+        "V": "24/09/2026 11:00:00"
+      },
+      "CouleurFond": "#E55748",
+      "ListeContenus": {
+        "_T": 24,
+        "V": [
+          {
+            "L": "Fixture text",
+            "N": "79#RJ5JOQxoNnBKGepkZWTMdCubs1EqTYbx3CocnTFP5v4",
+            "G": 16
+          },
+          {
+            "G": 3,
+            "L": "Fixture text"
+          },
+          {
+            "L": "Fixture text",
+            "N": "129#IvIqMWHsghDnG1N3gNrvOP6mgqxzwc6f06opsRAQ8Ys",
+            "G": 17
+          }
+        ]
+      },
+      "AvecTafPublie": false,
+      "cahierDeTextes": {
+        "_T": 24,
+        "V": {
+          "N": "18#eY-JmlWIKQiE32eImrT8UoJaRIfDLh275Mv6wfE3MlM",
+          "originesCategorie": {
+            "_T": 24,
+            "V": []
+          }
+        }
+      },
+      "AvecCdT": true
+    },
+    {
+      "N": "29#Bo3FwHE_8Vy6KX4Al_Rch6xNBG9Vgm4JafEb8F5dCpc",
+      "G": 0,
+      "P": 392,
+      "place": 6,
+      "duree": 2,
+      "DateDuCours": {
+        "_T": 7,
+        "V": "21/09/2026 11:00:00"
+      },
+      "CouleurFond": "#FF8040",
+      "ListeContenus": {
+        "_T": 24,
+        "V": [
+          {
+            "L": "Fixture text",
+            "N": "79#KJGzzKQElOYBPfuJUJKwcPhAR1kvVzVR4TuCwChML-4",
+            "G": 16
+          },
+          {
+            "G": 3,
+            "L": "Fixture text"
+          },
+          {
+            "L": "Fixture text",
+            "N": "129#4hSe7-6Ec6lMvpFDSpCSrgDwdE4jcbUIjPWedxuzw78",
+            "G": 17
+          }
+        ]
+      },
+      "AvecTafPublie": false,
+      "cahierDeTextes": {
+        "_T": 24,
+        "V": {
+          "N": "18#VmBTDMcL5gqvMAmxk9wnK8Eb8OCPvNCAE0nG4keBRYw",
+          "originesCategorie": {
+            "_T": 24,
+            "V": []
+          }
+        }
+      },
+      "AvecCdT": true
+    },
+    {
+      "N": "29#y1LUSSojToqXL9GVY35M3Vv9wg4-BFFGm_C8NqoUAkM",
+      "G": 0,
+      "P": 397,
+      "place": 15,
+      "duree": 2,
+      "DateDuCours": {
+        "_T": 7,
+        "V": "21/09/2026 15:30:00"
+      },
+      "CouleurFond": "#80FF00",
+      "ListeContenus": {
+        "_T": 24,
+        "V": [
+          {
+            "L": "Fixture text",
+            "N": "79#aPZR5vj8dUMoCUFOW1kUXxU-2GVnfGDKDdpr6iY9W3k",
+            "G": 16
+          },
+          {
+            "G": 3,
+            "L": "Fixture text"
+          },
+          {
+            "L": "Fixture text",
+            "N": "129#93_5tGAOuf2JZveVLrN4ryQOKSeU16Q9LAR_ZOTx1zs",
+            "G": 17
+          }
+        ]
+      },
+      "AvecTafPublie": false,
+      "cahierDeTextes": {
+        "_T": 24,
+        "V": {
+          "N": "18#soFTOTB1jG1jg6HlXwjN9E_qhpo0fw7HwU8Y7uoyOJ0",
+          "originesCategorie": {
+            "_T": 24,
+            "V": []
+          }
+        }
+      },
+      "AvecCdT": true
+    },
+    {
+      "N": "29#_rzzLrQZNSzqjvzSQ9e6-zdrF_9E-1V42Jh9dqLZgJg",
+      "G": 0,
+      "P": 404,
+      "place": 91,
+      "duree": 4,
+      "DateDuCours": {
+        "_T": 7,
+        "V": "25/09/2026 13:30:00"
+      },
+      "CouleurFond": "#BC7B90",
+      "ListeContenus": {
+        "_T": 24,
+        "V": [
+          {
+            "L": "Fixture text",
+            "N": "79#n2XNXnry2dUGypSxDERG3oJ2jXzCwOzyxY7OVw9UQ1A",
+            "G": 16
+          },
+          {
+            "G": 3,
+            "L": "Fixture text"
+          },
+          {
+            "L": "Fixture text",
+            "N": "129#c9gaVoB5Y8gguM8nVvxcHiMoGw4RWdd5h8U3yxRLP0w",
+            "G": 17
+          }
+        ]
+      },
+      "AvecTafPublie": false,
+      "cahierDeTextes": {
+        "_T": 24,
+        "V": {
+          "N": "18#Qn7LlvCQa-REGU10oLY4P9d5ryNgvro60DgOhoQ8qpQ",
+          "originesCategorie": {
+            "_T": 24,
+            "V": []
+          }
+        }
+      },
+      "AvecCdT": true
+    },
+    {
+      "N": "29#1e8o-2u1Bs4GUzichIymP6D-LT9-E2KHAA8-6U1g7Yk",
+      "G": 0,
+      "P": 393,
+      "Statut": "Prof. absent",
+      "estAnnule": true,
+      "place": 60,
+      "duree": 4,
+      "DateDuCours": {
+        "_T": 7,
+        "V": "24/09/2026 08:00:00"
+      },
+      "CouleurFond": "#FF8040",
+      "ListeContenus": {
+        "_T": 24,
+        "V": [
+          {
+            "L": "Fixture text",
+            "N": "79#KJGzzKQElOYBPfuJUJKwcPhAR1kvVzVR4TuCwChML-4",
+            "G": 16
+          },
+          {
+            "G": 3,
+            "L": "Fixture text"
+          },
+          {
+            "L": "Fixture text",
+            "N": "129#4hSe7-6Ec6lMvpFDSpCSrgDwdE4jcbUIjPWedxuzw78",
+            "G": 17
+          }
+        ]
+      },
+      "AvecTafPublie": false,
+      "cahierDeTextes": {
+        "_T": 24,
+        "V": {
+          "N": "18#UgupWn4OUiL4DtLqoHC3-RFi02aN0MlcuApvaz47-70",
+          "originesCategorie": {
+            "_T": 24,
+            "V": []
+          }
+        }
+      },
+      "AvecCdT": true
+    },
+    {
+      "N": "29#bA9F_L7d6OhkdyGg_G_INybVvLjxRfpIFuh6TJNybkQ",
+      "G": 2,
+      "P": 535,
+      "place": 86,
+      "duree": 2,
+      "DateDuCours": {
+        "_T": 7,
+        "V": "25/09/2026 11:00:00"
+      },
+      "CouleurFond": "#80FF00",
+      "ListeContenus": {
+        "_T": 24,
+        "V": [
+          {
+            "L": "Fixture text",
+            "N": "79#aPZR5vj8dUMoCUFOW1kUXxU-2GVnfGDKDdpr6iY9W3k",
+            "G": 16
+          },
+          {
+            "G": 3,
+            "L": "Fixture text"
+          },
+          {
+            "L": "Fixture text",
+            "N": "129#93_5tGAOuf2JZveVLrN4ryQOKSeU16Q9LAR_ZOTx1zs",
+            "G": 17
+          }
+        ]
+      },
+      "AvecTafPublie": false
+    },
+    {
+      "N": "29#3GbfcZ60Sjw_IxlSFtHvhxSvI7040KlgaCRBYd_TusU",
+      "G": 0,
+      "P": 382,
+      "place": 82,
+      "duree": 2,
+      "DateDuCours": {
+        "_T": 7,
+        "V": "25/09/2026 09:00:00"
+      },
+      "CouleurFond": "#E0E5A4",
+      "ListeContenus": {
+        "_T": 24,
+        "V": [
+          {
+            "L": "Fixture text",
+            "N": "79#ddkHAXcMaJkbkWvIX6wbj-44xXP3Kx1wvIJfuN-T7sg",
+            "G": 16
+          },
+          {
+            "G": 3,
+            "L": "Fixture text"
+          },
+          {
+            "L": "Fixture text",
+            "N": "129#M484z85wDA833N-owbOXthZruF10pmGEamWAu4t-HHI",
+            "G": 17
+          }
+        ]
+      },
+      "AvecTafPublie": false,
+      "cahierDeTextes": {
+        "_T": 24,
+        "V": {
+          "N": "18#Hswo3wydTV2CD6ufRNktmQK25Dp3wtgVedSYGMYs9pc",
+          "originesCategorie": {
+            "_T": 24,
+            "V": []
+          }
+        }
+      },
+      "AvecCdT": true
+    },
+    {
+      "N": "29#k84UThGHqMPTMzssfoI2lFiYfKzi_tOfLCizDLDiKKY",
+      "G": 0,
+      "P": 383,
+      "place": 13,
+      "duree": 2,
+      "DateDuCours": {
+        "_T": 7,
+        "V": "21/09/2026 14:30:00"
+      },
+      "CouleurFond": "#E0E5A4",
+      "ListeContenus": {
+        "_T": 24,
+        "V": [
+          {
+            "L": "Fixture text",
+            "N": "79#ddkHAXcMaJkbkWvIX6wbj-44xXP3Kx1wvIJfuN-T7sg",
+            "G": 16
+          },
+          {
+            "G": 3,
+            "L": "Fixture text"
+          },
+          {
+            "L": "Fixture text",
+            "N": "129#wvztYx1_YAwcVdiGb_dyV-o65DwaMMydCbE4FSJCaPc",
+            "G": 17
+          }
+        ]
+      },
+      "AvecTafPublie": false,
+      "cahierDeTextes": {
+        "_T": 24,
+        "V": {
+          "N": "18#EYZfhqBnrf8LF001-LTewPouOH7A42EqNLcJ1xa5LQw",
+          "originesCategorie": {
+            "_T": 24,
+            "V": []
+          }
+        }
+      },
+      "AvecCdT": true
+    },
+    {
+      "N": "29#31_2L_ZY-Wg_UsPGB6-fxUMxNbRNAu4WuMucTCTrzZQ",
+      "G": 0,
+      "P": 390,
+      "place": 4,
+      "duree": 2,
+      "DateDuCours": {
+        "_T": 7,
+        "V": "21/09/2026 10:00:00"
+      },
+      "CouleurFond": "#2BD5F3",
+      "ListeContenus": {
+        "_T": 24,
+        "V": [
+          {
+            "L": "Fixture text",
+            "N": "79#GXBguMvEVdda-ivKPO129Hs4jKgNw4zoz92iv8noewQ",
+            "G": 16
+          },
+          {
+            "G": 3,
+            "L": "Fixture text"
+          },
+          {
+            "L": "Fixture text",
+            "N": "129#X0BT-oZ5SQzfXRvwluhMjgFYgpcwpfVdPY8OlyxWfAg",
+            "G": 17
+          }
+        ]
+      },
+      "AvecTafPublie": false,
+      "cahierDeTextes": {
+        "_T": 24,
+        "V": {
+          "N": "18#9zle7CABJBF3l0v1m8s8AJLmq4uCNB5lBGEzCV3AFc8",
+          "originesCategorie": {
+            "_T": 24,
+            "V": []
+          }
+        }
+      },
+      "AvecCdT": true
+    },
+    {
+      "N": "29#rrC6ciWjcNwiKd1vBUB8N8ufT0DNW_fdwkqzt44Hoi0",
+      "G": 0,
+      "P": 379,
+      "place": 80,
+      "duree": 2,
+      "DateDuCours": {
+        "_T": 7,
+        "V": "25/09/2026 08:00:00"
+      },
+      "CouleurFond": "#A202AC",
+      "ListeContenus": {
+        "_T": 24,
+        "V": [
+          {
+            "L": "Fixture text",
+            "N": "79#e8lZbFZUmSpHOvUITRQd4OW-haGH6_e7YQAnHrwtxao",
+            "G": 16
+          },
+          {
+            "G": 3,
+            "L": "Fixture text"
+          },
+          {
+            "L": "Fixture text",
+            "N": "60#168hmc2F5zXXbkONtxT5n8K4Q9RxyvtqpM2DMDjfarE",
+            "G": 2
+          },
+          {
+            "L": "Fixture text",
+            "N": "129#2GwE76pDwPfHdgIke-Cu54PVWmTHgfwLchBihif-c0s",
+            "G": 17
+          }
+        ]
+      },
+      "AvecTafPublie": false,
+      "cahierDeTextes": {
+        "_T": 24,
+        "V": {
+          "N": "18#7oTOwJOYIP5__iqyq1PSYOCfteRVztkRecBekJRHgcw",
+          "originesCategorie": {
+            "_T": 24,
+            "V": []
+          }
+        }
+      },
+      "AvecCdT": true
+    },
+    {
+      "N": "29#mfn65I0iS2Fy0q3uMa2kwf1lm54pB3LRXNhh_cLoSFU",
+      "G": 0,
+      "P": 386,
+      "place": 2,
+      "duree": 2,
+      "DateDuCours": {
+        "_T": 7,
+        "V": "21/09/2026 09:00:00"
+      },
+      "CouleurFond": "#2338BB",
+      "ListeContenus": {
+        "_T": 24,
+        "V": [
+          {
+            "L": "Fixture text",
+            "N": "79#unMUwFy-lIbKnxCdDhTN2rluiwp179M61cs_RY-K-vw",
+            "G": 16
+          },
+          {
+            "G": 3,
+            "L": "Fixture text"
+          },
+          {
+            "L": "Fixture text",
+            "N": "129#OKCUIUOeotOvvUw1gINN_dr7uqM2-oUyESjz7PZEwzc",
+            "G": 17
+          }
+        ]
+      },
+      "AvecTafPublie": false,
+      "cahierDeTextes": {
+        "_T": 24,
+        "V": {
+          "N": "18#uRh7Sz8mIhRKDWVLiPE7jTfF48MglceOO92lQAEdbl4",
+          "originesCategorie": {
+            "_T": 24,
+            "V": []
+          }
+        }
+      },
+      "AvecCdT": true
+    },
+    {
+      "N": "29#ntxoFzUBEmcctJrxAn2pmwuR5i8Qoxd_3M-F02P0l8g",
+      "G": 0,
+      "P": 417,
+      "place": 24,
+      "duree": 2,
+      "DateDuCours": {
+        "_T": 7,
+        "V": "22/09/2026 10:00:00"
+      },
+      "CouleurFond": "#2BD5F3",
+      "ListeContenus": {
+        "_T": 24,
+        "V": [
+          {
+            "L": "Fixture text",
+            "N": "79#GXBguMvEVdda-ivKPO129Hs4jKgNw4zoz92iv8noewQ",
+            "G": 16
+          },
+          {
+            "G": 3,
+            "L": "Fixture text"
+          },
+          {
+            "L": "Fixture text",
+            "N": "129#X0BT-oZ5SQzfXRvwluhMjgFYgpcwpfVdPY8OlyxWfAg",
+            "G": 17
+          }
+        ]
+      },
+      "AvecTafPublie": false
+    },
+    {
+      "N": "29#FodnBxIQ6RlRtcOyaUaUxHPOodOj7nHFNhOqNMegyMg",
+      "G": 0,
+      "P": 398,
+      "Statut": "Prof. absent",
+      "estAnnule": true,
+      "place": 84,
+      "duree": 4,
+      "DateDuCours": {
+        "_T": 7,
+        "V": "25/09/2026 10:00:00"
+      },
+      "CouleurFond": "#80FF00",
+      "ListeContenus": {
+        "_T": 24,
+        "V": [
+          {
+            "L": "Fixture text",
+            "N": "79#aPZR5vj8dUMoCUFOW1kUXxU-2GVnfGDKDdpr6iY9W3k",
+            "G": 16
+          },
+          {
+            "G": 3,
+            "L": "Fixture text"
+          },
+          {
+            "L": "Fixture text",
+            "N": "129#93_5tGAOuf2JZveVLrN4ryQOKSeU16Q9LAR_ZOTx1zs",
+            "G": 17
+          }
+        ]
+      },
+      "AvecTafPublie": false,
+      "cahierDeTextes": {
+        "_T": 24,
+        "V": {
+          "N": "18#kmYk6G0hrQ9LoZYy_EYoE4x0XJ3OkWRBp5Oduix-WMw",
+          "originesCategorie": {
+            "_T": 24,
+            "V": []
+          }
+        }
+      },
+      "AvecCdT": true
+    },
+    {
+      "N": "29#iuwlYIEmEfuulg8sEL1eVDR386KrA9zH4ArSKvOZGxc",
+      "G": 0,
+      "P": 387,
+      "place": 44,
+      "duree": 2,
+      "DateDuCours": {
+        "_T": 7,
+        "V": "23/09/2026 10:00:00"
+      },
+      "CouleurFond": "#2338BB",
+      "ListeContenus": {
+        "_T": 24,
+        "V": [
+          {
+            "L": "Fixture text",
+            "N": "79#unMUwFy-lIbKnxCdDhTN2rluiwp179M61cs_RY-K-vw",
+            "G": 16
+          },
+          {
+            "G": 3,
+            "L": "Fixture text"
+          },
+          {
+            "L": "Fixture text",
+            "N": "129#OKCUIUOeotOvvUw1gINN_dr7uqM2-oUyESjz7PZEwzc",
+            "G": 17
+          }
+        ]
+      },
+      "AvecTafPublie": false,
+      "cahierDeTextes": {
+        "_T": 24,
+        "V": {
+          "N": "18#YNzIFRXxYW3v1cG_VhOhD6FLwWskrF-be-Hja1eVKnE",
+          "originesCategorie": {
+            "_T": 24,
+            "V": []
+          }
+        }
+      },
+      "AvecCdT": true
+    },
+    {
+      "N": "29#S4_8fuZ9kK2Qaa16h95eQXfq95HQ4THj9wxD9J2JdQ4",
+      "G": 0,
+      "P": 399,
+      "place": 46,
+      "duree": 2,
+      "DateDuCours": {
+        "_T": 7,
+        "V": "23/09/2026 11:00:00"
+      },
+      "CouleurFond": "#4777A9",
+      "ListeContenus": {
+        "_T": 24,
+        "V": [
+          {
+            "L": "Fixture text",
+            "N": "79#MEZ8k4U0lpFjQ50hULSJno1LSYbsF9XWRdtua9D4hZ4",
+            "G": 16
+          },
+          {
+            "G": 3,
+            "L": "Fixture text"
+          },
+          {
+            "L": "Fixture text",
+            "N": "129#OKCUIUOeotOvvUw1gINN_dr7uqM2-oUyESjz7PZEwzc",
+            "G": 17
+          }
+        ]
+      },
+      "AvecTafPublie": false
+    },
+    {
+      "N": "29#SedSPETk7ywVS3Q4O5v-SuajN7a-fl3SoxJtxjzI01U",
+      "G": 0,
+      "P": 470,
+      "place": 26,
+      "duree": 2,
+      "DateDuCours": {
+        "_T": 7,
+        "V": "22/09/2026 11:00:00"
+      },
+      "CouleurFond": "#2338BB",
+      "ListeContenus": {
+        "_T": 24,
+        "V": [
+          {
+            "L": "Fixture text",
+            "N": "79#unMUwFy-lIbKnxCdDhTN2rluiwp179M61cs_RY-K-vw",
+            "G": 16
+          },
+          {
+            "G": 3,
+            "L": "Fixture text"
+          },
+          {
+            "L": "Fixture text",
+            "N": "129#OKCUIUOeotOvvUw1gINN_dr7uqM2-oUyESjz7PZEwzc",
+            "G": 17
+          }
+        ]
+      },
+      "AvecTafPublie": false,
+      "cahierDeTextes": {
+        "_T": 24,
+        "V": {
+          "N": "18#oBDn1Ey6k88W3Lx8UVl3Khtj9Je6ZMlwvE14Hy5b0Po",
+          "originesCategorie": {
+            "_T": 24,
+            "V": []
+          }
+        }
+      },
+      "AvecCdT": true
+    },
+    {
+      "N": "29#JjGKV7-uOmztXzkN_GBvbk7OoSom5Id6cXpCco7UxPY",
+      "G": 2,
+      "P": 562,
+      "Statut": "Changement de salle",
+      "place": 64,
+      "duree": 2,
+      "DateDuCours": {
+        "_T": 7,
+        "V": "24/09/2026 10:00:00"
+      },
+      "CouleurFond": "#2338BB",
+      "ListeContenus": {
+        "_T": 24,
+        "V": [
+          {
+            "L": "Fixture text",
+            "N": "79#unMUwFy-lIbKnxCdDhTN2rluiwp179M61cs_RY-K-vw",
+            "G": 16
+          },
+          {
+            "G": 3,
+            "L": "Fixture text"
+          },
+          {
+            "L": "Fixture text",
+            "N": "129#2GwE76pDwPfHdgIke-Cu54PVWmTHgfwLchBihif-c0s",
+            "G": 17
+          }
+        ]
+      },
+      "AvecTafPublie": false
+    },
+    {
+      "N": "29#n4rOYbWivD5A17IjIXuf4k1aartjBOoJiUAlQroZENs",
+      "G": 0,
+      "P": 380,
+      "place": 31,
+      "duree": 2,
+      "DateDuCours": {
+        "_T": 7,
+        "V": "22/09/2026 13:30:00"
+      },
+      "CouleurFond": "#A202AC",
+      "ListeContenus": {
+        "_T": 24,
+        "V": [
+          {
+            "L": "Fixture text",
+            "N": "79#e8lZbFZUmSpHOvUITRQd4OW-haGH6_e7YQAnHrwtxao",
+            "G": 16
+          },
+          {
+            "G": 3,
+            "L": "Fixture text"
+          },
+          {
+            "L": "Fixture text",
+            "N": "60#168hmc2F5zXXbkONtxT5n8K4Q9RxyvtqpM2DMDjfarE",
+            "G": 2
+          },
+          {
+            "L": "Fixture text",
+            "N": "129#2GwE76pDwPfHdgIke-Cu54PVWmTHgfwLchBihif-c0s",
+            "G": 17
+          }
+        ]
+      },
+      "AvecTafPublie": false,
+      "cahierDeTextes": {
+        "_T": 24,
+        "V": {
+          "N": "18#E1Ks5Hat0hgHSxB6rYyKzLzX8bDshedm149i5baiWd0",
+          "originesCategorie": {
+            "_T": 24,
+            "V": []
+          }
+        }
+      },
+      "AvecCdT": true
+    }
+  ],
+  "premierePlaceHebdoDuJour": 80,
+  "debutDemiPensionHebdo": 88,
+  "finDemiPensionHebdo": 91,
+  "absences": {
+    "joursCycle": {
+      "_T": 24,
+      "V": [
+        {
+          "jourCycle": 0,
+          "numeroSemaine": 4,
+          "DP": {
+            "midi": {
+              "icone": {
+                "text": "",
+                "delete": true
+              },
+              "hint": "Fixture text"
+            }
+          }
+        },
+        {
+          "jourCycle": 1,
+          "numeroSemaine": 4,
+          "DP": {
+            "midi": {
+              "icone": {
+                "text": "",
+                "check": true
+              },
+              "hint": "Fixture text"
+            }
+          }
+        },
+        {
+          "jourCycle": 2,
+          "numeroSemaine": 4,
+          "DP": {
+            "midi": {
+              "icone": {
+                "text": "",
+                "check": true
+              },
+              "hint": "Fixture text"
+            }
+          }
+        },
+        {
+          "jourCycle": 3,
+          "numeroSemaine": 4,
+          "DP": {
+            "midi": {
+              "icone": {
+                "text": "",
+                "delete": true
+              },
+              "hint": "Fixture text"
+            }
+          }
+        },
+        {
+          "jourCycle": 4,
+          "numeroSemaine": 4,
+          "DP": {
+            "midi": {
+              "icone": {
+                "text": "",
+                "check": true
+              },
+              "hint": "Fixture text"
+            }
+          }
+        }
+      ]
+    }
+  },
+  "recreations": {
+    "_T": 24,
+    "V": [
+      {
+        "L": "Fixture text",
+        "place": 4
+      }
+    ]
+  }
+}

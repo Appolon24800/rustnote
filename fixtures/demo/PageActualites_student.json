@@ -1,0 +1,64 @@
+{
+  "listeNatures": {
+    "_T": 24,
+    "V": [
+      {
+        "L": "Fixture text",
+        "N": "70#iyVAMsdvT7uB70Et531XGzMA7qDNrqx8eAHmtTmRkak",
+        "estDefaut": false
+      },
+      {
+        "L": "Fixture text",
+        "N": "70#HahnNcWs_pqkxnnFPtygV8pEnK7GC66VP6oLodc-Y90",
+        "estDefaut": false
+      },
+      {
+        "L": "Fixture text",
+        "N": "70#Xf44hZeTw2jj3KJKwwjgDHvE-E6X2GGOpNtSnyoDqtM",
+        "estDefaut": false
+      },
+      {
+        "L": "Fixture text",
+        "N": "70#GfjJMu5cJoRHwaUH6TeIg308Te3rwnF7vBQAzXkm6_U",
+        "estDefaut": true
+      },
+      {
+        "L": "Fixture text",
+        "N": "70#vw3QwMBIzak21DxLFsQNJoB1ILzdrOdw32MSWuN6CuY",
+        "estDefaut": false
+      }
+    ]
+  },
+  "listeModesAff": [
+    {
+      "G": 0,
+      "listeActualites": {
+        "_T": 24,
+        "V": []
+      }
+    },
+    {
+      "G": 1,
+      "listeActualites": {
+        "_T": 24,
+        "V": []
+      }
+    },
+    {
+      "G": 2,
+      "listeActualites": {
+        "_T": 24,
+        "V": []
+      }
+    },
+    {
+      "G": 3,
+      "listeActualites": {
+        "_T": 24,
+        "V": []
+      }
+    }
+  ],
+  "messagerieDesactivee": true,
+  "genreRequeteActualite": 0
+}

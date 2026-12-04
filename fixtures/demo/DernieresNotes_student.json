@@ -1,0 +1,583 @@
+{
+  "moyGenerale": {
+    "_T": 10,
+    "V": "14,87"
+  },
+  "moyGeneraleClasse": {
+    "_T": 10,
+    "V": "11,65"
+  },
+  "baremeMoyGenerale": {
+    "_T": 10,
+    "V": "20"
+  },
+  "baremeMoyGeneraleParDefaut": {
+    "_T": 10,
+    "V": "20"
+  },
+  "avecDetailDevoir": true,
+  "avecDetailService": true,
+  "listeServices": {
+    "_T": 24,
+    "V": [
+      {
+        "L": "Fixture text",
+        "N": "131#PYk6r-TcaMyBxar8Icwmt_a3VvUsFJXhbTGww2OsDfI",
+        "G": 12,
+        "ordre": 5,
+        "estServiceEnGroupe": false,
+        "moyEleve": {
+          "_T": 10,
+          "V": "15,5"
+        },
+        "baremeMoyEleve": {
+          "_T": 10,
+          "V": "20"
+        },
+        "baremeMoyEleveParDefaut": {
+          "_T": 10,
+          "V": "20"
+        },
+        "moyClasse": {
+          "_T": 10,
+          "V": "12,17"
+        },
+        "moyMin": {
+          "_T": 10,
+          "V": "8,7"
+        },
+        "moyMax": {
+          "_T": 10,
+          "V": "15,5"
+        },
+        "couleur": "#2338BB"
+      },
+      {
+        "L": "Fixture text",
+        "N": "131#8uFmtrT7hkIYDJnwTOVDXHyNO09x5DAtphhlrxqw3Qw",
+        "G": 12,
+        "ordre": 9,
+        "estServiceEnGroupe": false,
+        "moyEleve": {
+          "_T": 10,
+          "V": "16,88"
+        },
+        "baremeMoyEleve": {
+          "_T": 10,
+          "V": "20"
+        },
+        "baremeMoyEleveParDefaut": {
+          "_T": 10,
+          "V": "20"
+        },
+        "moyClasse": {
+          "_T": 10,
+          "V": "11,24"
+        },
+        "moyMin": {
+          "_T": 10,
+          "V": "7"
+        },
+        "moyMax": {
+          "_T": 10,
+          "V": "17,25"
+        },
+        "couleur": "#FF8040"
+      },
+      {
+        "L": "Fixture text",
+        "N": "131#HjTvxKsyJqmE5tqJIMoRVyzbycDbHW2-N0GJEK6Lcd0",
+        "G": 12,
+        "ordre": 6,
+        "estServiceEnGroupe": false,
+        "moyEleve": {
+          "_T": 10,
+          "V": "15,67"
+        },
+        "baremeMoyEleve": {
+          "_T": 10,
+          "V": "20"
+        },
+        "baremeMoyEleveParDefaut": {
+          "_T": 10,
+          "V": "20"
+        },
+        "moyClasse": {
+          "_T": 10,
+          "V": "11,22"
+        },
+        "moyMin": {
+          "_T": 10,
+          "V": "7,5"
+        },
+        "moyMax": {
+          "_T": 10,
+          "V": "15,67"
+        },
+        "couleur": "#2BD5F3"
+      },
+      {
+        "L": "Fixture text",
+        "N": "131#2PqL2uQ25GYi1jibhgL68X_g1Yl1ZQsReA9r_o_2VSw",
+        "G": 12,
+        "ordre": 11,
+        "estServiceEnGroupe": false,
+        "moyEleve": {
+          "_T": 10,
+          "V": "15,5"
+        },
+        "baremeMoyEleve": {
+          "_T": 10,
+          "V": "20"
+        },
+        "baremeMoyEleveParDefaut": {
+          "_T": 10,
+          "V": "20"
+        },
+        "moyClasse": {
+          "_T": 10,
+          "V": "11,21"
+        },
+        "moyMin": {
+          "_T": 10,
+          "V": "9"
+        },
+        "moyMax": {
+          "_T": 10,
+          "V": "15,5"
+        },
+        "couleur": "#77EAEF"
+      },
+      {
+        "L": "Fixture text",
+        "N": "131#cwYjT1eh_4SDSVnks6WhIDWU1XHsxnEvKSrSDVXBHm4",
+        "G": 12,
+        "ordre": 1,
+        "estServiceEnGroupe": false,
+        "moyEleve": {
+          "_T": 10,
+          "V": "14"
+        },
+        "baremeMoyEleve": {
+          "_T": 10,
+          "V": "20"
+        },
+        "baremeMoyEleveParDefaut": {
+          "_T": 10,
+          "V": "20"
+        },
+        "moyClasse": {
+          "_T": 10,
+          "V": "10,86"
+        },
+        "moyMin": {
+          "_T": 10,
+          "V": "5,8"
+        },
+        "moyMax": {
+          "_T": 10,
+          "V": "14"
+        },
+        "couleur": "#E0E5A4"
+      }
+    ]
+  },
+  "listeDevoirs": {
+    "_T": 24,
+    "V": [
+      {
+        "N": "33#ZDMYeHai2f8wSXgkdvc5gDDBI2JeOh2nbpPnyFJCzNQ",
+        "G": 59,
+        "note": {
+          "_T": 10,
+          "V": "19"
+        },
+        "bareme": {
+          "_T": 10,
+          "V": "20"
+        },
+        "baremeParDefaut": {
+          "_T": 10,
+          "V": "20"
+        },
+        "date": {
+          "_T": 7,
+          "V": "17/09/2026"
+        },
+        "service": {
+          "_T": 24,
+          "V": {
+            "L": "Fixture text",
+            "N": "131#PYk6r-TcaMyBxar8Icwmt_a3VvUsFJXhbTGww2OsDfI",
+            "G": 12,
+            "couleur": "#2338BB"
+          }
+        },
+        "periode": {
+          "_T": 24,
+          "V": {
+            "L": "Fixture text",
+            "N": "105#U3C7afQAV-Z1Ws2qDj5SvqIhWJ1rj-Vpfm21OpDnWOU"
+          }
+        },
+        "ListeThemes": {
+          "_T": 24,
+          "V": []
+        },
+        "moyenne": {
+          "_T": 10,
+          "V": "11,88"
+        },
+        "estEnGroupe": false,
+        "noteMax": {
+          "_T": 10,
+          "V": "19"
+        },
+        "noteMin": {
+          "_T": 10,
+          "V": "3"
+        },
+        "commentaire": "Fixture text",
+        "coefficient": 1.0,
+        "estFacultatif": false,
+        "estBonus": false,
+        "estRamenerSur20": false
+      },
+      {
+        "N": "33#Uoy30UCnUBKRnEj7KIWnsL_6mHg7dXUK87tc-ttiopo",
+        "G": 59,
+        "note": {
+          "_T": 10,
+          "V": "|5"
+        },
+        "bareme": {
+          "_T": 10,
+          "V": "20"
+        },
+        "baremeParDefaut": {
+          "_T": 10,
+          "V": "20"
+        },
+        "date": {
+          "_T": 7,
+          "V": "31/08/2026"
+        },
+        "service": {
+          "_T": 24,
+          "V": {
+            "L": "Fixture text",
+            "N": "131#8uFmtrT7hkIYDJnwTOVDXHyNO09x5DAtphhlrxqw3Qw",
+            "G": 12,
+            "couleur": "#FF8040"
+          }
+        },
+        "periode": {
+          "_T": 24,
+          "V": {
+            "L": "Fixture text",
+            "N": "105#vK99zykjDA2Hc6cnXwmQ3kPqQKrMR_BE9loBE1UPLDw"
+          }
+        },
+        "ListeThemes": {
+          "_T": 24,
+          "V": [
+            {
+              "L": "Fixture text",
+              "N": "187#IzPMgBakV9mTkFXtpTuLDX_h8_teWlVtlOnRpyUo-fo"
+            }
+          ]
+        },
+        "moyenne": {
+          "_T": 10,
+          "V": "|5"
+        },
+        "estEnGroupe": false,
+        "noteMax": {
+          "_T": 10,
+          "V": ""
+        },
+        "noteMin": {
+          "_T": 10,
+          "V": ""
+        },
+        "commentaire": "",
+        "coefficient": 1.0,
+        "estFacultatif": false,
+        "estBonus": false,
+        "estRamenerSur20": false,
+        "executionQCM": {
+          "_T": 24,
+          "V": {
+            "N": "54#geV2H8vgUAp3TOmt7Pkf9YKySDS6TYOzg1pYy9_mlpM",
+            "G": 56,
+            "QCM": {
+              "_T": 24,
+              "V": {
+                "L": "Fixture text",
+                "N": "115#QAqNjWAZMLvScMJ5LBwQt9b_zoHebdQAzfpmSWESm-E",
+                "G": 55,
+                "nbQuestionsTotal": 10,
+                "nombreDePointsTotal": 20,
+                "avecQuestionsSoumises": true,
+                "nombreQuestObligatoires": 0,
+                "nbCompetencesTotal": 0
+              }
+            },
+            "ListeThemes": {
+              "_T": 24,
+              "V": [
+                {
+                  "L": "Fixture text",
+                  "N": "187#IzPMgBakV9mTkFXtpTuLDX_h8_teWlVtlOnRpyUo-fo"
+                }
+              ]
+            },
+            "fichierDispo": false,
+            "estEnPublication": true,
+            "dateDebutPublication": {
+              "_T": 7,
+              "V": "04/09/2017 08:00:00"
+            },
+            "dateFinPublication": {
+              "_T": 7,
+              "V": "13/09/2017 18:00:00"
+            },
+            "consigne": {
+              "_T": 21,
+              "V": ""
+            },
+            "estLieADevoir": true,
+            "estLieAEvaluation": false,
+            "estUnTAF": false,
+            "estUneActivite": false,
+            "estSupprimable": true,
+            "estDemarre": false,
+            "existeExecutionEleve": true,
+            "etatCloture": 2,
+            "estFini": false,
+            "nbQuestRepondues": 0,
+            "nbQuestBonnes": 0,
+            "noteQCM": {
+              "_T": 10,
+              "V": "|5"
+            },
+            "autoriserLaNavigation": true,
+            "homogeneiserNbQuestParNiveau": false,
+            "jeuQuestionFixe": false,
+            "melangerLesQuestionsGlobalement": true,
+            "melangerLesQuestionsParNiveau": false,
+            "melangerLesReponses": true,
+            "ressentiRepondant": true,
+            "publierCorrige": false,
+            "tolererFausses": false,
+            "acceptIncomplet": false,
+            "pointsSelonPourcentage": false,
+            "afficherResultatNote": false,
+            "afficherResultatNiveauMaitrise": false,
+            "modeDiffusionCorrige": 2,
+            "nombreQuestionsSoumises": 0,
+            "dureeMaxQCM": 0.0416666666666667,
+            "nbMaxTentative": 0,
+            "nombreDePoints": 20,
+            "listeProfesseurs": {
+              "_T": 24,
+              "V": [
+                {
+                  "L": "Fixture text",
+                  "N": "109#Kl_o5A4yGFP_-qXdwotf9ilBjKGyNil9EbaULLtX1Rc"
+                }
+              ]
+            },
+            "ramenerSur20": false,
+            "service": {
+              "_T": 24,
+              "V": {
+                "L": "Fixture text",
+                "N": "131#8uFmtrT7hkIYDJnwTOVDXHyNO09x5DAtphhlrxqw3Qw"
+              }
+            },
+            "coefficientDevoir": {
+              "_T": 10,
+              "V": "1"
+            },
+            "nomPublic": "Fixture text"
+          }
+        }
+      },
+      {
+        "N": "33#hyJ6eh0tqLtb3ZYBP1H20dYMt_bgZi5Hnru2vSilDQ8",
+        "G": 59,
+        "note": {
+          "_T": 10,
+          "V": "17"
+        },
+        "bareme": {
+          "_T": 10,
+          "V": "20"
+        },
+        "baremeParDefaut": {
+          "_T": 10,
+          "V": "20"
+        },
+        "date": {
+          "_T": 7,
+          "V": "08/10/2026"
+        },
+        "service": {
+          "_T": 24,
+          "V": {
+            "L": "Fixture text",
+            "N": "131#PYk6r-TcaMyBxar8Icwmt_a3VvUsFJXhbTGww2OsDfI",
+            "G": 12,
+            "couleur": "#2338BB"
+          }
+        },
+        "periode": {
+          "_T": 24,
+          "V": {
+            "L": "Fixture text",
+            "N": "105#U3C7afQAV-Z1Ws2qDj5SvqIhWJ1rj-Vpfm21OpDnWOU"
+          }
+        },
+        "ListeThemes": {
+          "_T": 24,
+          "V": []
+        },
+        "moyenne": {
+          "_T": 10,
+          "V": "12,32"
+        },
+        "estEnGroupe": false,
+        "noteMax": {
+          "_T": 10,
+          "V": "17"
+        },
+        "noteMin": {
+          "_T": 10,
+          "V": "8"
+        },
+        "commentaire": "Fixture text",
+        "coefficient": 1.0,
+        "estFacultatif": false,
+        "estBonus": false,
+        "estRamenerSur20": false
+      },
+      {
+        "N": "33#L6MbaM50vm6kj7YwzothlxELyxvNxV0cW13yYkcj4K4",
+        "G": 59,
+        "note": {
+          "_T": 10,
+          "V": "17,5"
+        },
+        "bareme": {
+          "_T": 10,
+          "V": "20"
+        },
+        "baremeParDefaut": {
+          "_T": 10,
+          "V": "20"
+        },
+        "date": {
+          "_T": 7,
+          "V": "12/10/2026"
+        },
+        "service": {
+          "_T": 24,
+          "V": {
+            "L": "Fixture text",
+            "N": "131#PYk6r-TcaMyBxar8Icwmt_a3VvUsFJXhbTGww2OsDfI",
+            "G": 12,
+            "couleur": "#2338BB"
+          }
+        },
+        "periode": {
+          "_T": 24,
+          "V": {
+            "L": "Fixture text",
+            "N": "105#U3C7afQAV-Z1Ws2qDj5SvqIhWJ1rj-Vpfm21OpDnWOU"
+          }
+        },
+        "ListeThemes": {
+          "_T": 24,
+          "V": []
+        },
+        "moyenne": {
+          "_T": 10,
+          "V": "11,94"
+        },
+        "estEnGroupe": false,
+        "noteMax": {
+          "_T": 10,
+          "V": "17,5"
+        },
+        "noteMin": {
+          "_T": 10,
+          "V": "6"
+        },
+        "commentaire": "Fixture text",
+        "coefficient": 1.0,
+        "estFacultatif": false,
+        "estBonus": false,
+        "estRamenerSur20": false
+      },
+      {
+        "N": "33#D9QpbpBLTYLUQYCMU33vh01Qz3gSQjpso0TRyNfhaK4",
+        "G": 59,
+        "note": {
+          "_T": 10,
+          "V": "16,5"
+        },
+        "bareme": {
+          "_T": 10,
+          "V": "20"
+        },
+        "baremeParDefaut": {
+          "_T": 10,
+          "V": "20"
+        },
+        "date": {
+          "_T": 7,
+          "V": "09/11/2026"
+        },
+        "service": {
+          "_T": 24,
+          "V": {
+            "L": "Fixture text",
+            "N": "131#PYk6r-TcaMyBxar8Icwmt_a3VvUsFJXhbTGww2OsDfI",
+            "G": 12,
+            "couleur": "#2338BB"
+          }
+        },
+        "periode": {
+          "_T": 24,
+          "V": {
+            "L": "Fixture text",
+            "N": "105#U3C7afQAV-Z1Ws2qDj5SvqIhWJ1rj-Vpfm21OpDnWOU"
+          }
+        },
+        "ListeThemes": {
+          "_T": 24,
+          "V": []
+        },
+        "moyenne": {
+          "_T": 10,
+          "V": "11,56"
+        },
+        "estEnGroupe": false,
+        "noteMax": {
+          "_T": 10,
+          "V": "16,5"
+        },
+        "noteMin": {
+          "_T": 10,
+          "V": "3"
+        },
+        "commentaire": "Fixture text",
+        "coefficient": 1.0,
+        "estFacultatif": false,
+        "estBonus": false,
+        "estRamenerSur20": false
+      }
+    ]
+  }
+}

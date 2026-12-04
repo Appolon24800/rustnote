@@ -1,0 +1,111 @@
+{
+  "ListeCahierDeTextes": {
+    "_T": 24,
+    "V": [
+      {
+        "N": "18#DNoDlzeqSzYgkYYsWHv9-8zEmyssgckKg5B1w4jBMeE",
+        "cours": {
+          "_T": 24,
+          "V": {
+            "N": "29#QRJSpO8wR71RS82L0JFpENwld_mHq8fiPw1MtIz9qx4"
+          }
+        },
+        "verrouille": false,
+        "listeGroupes": {
+          "_T": 24,
+          "V": []
+        },
+        "Matiere": {
+          "_T": 24,
+          "V": {
+            "L": "Fixture text",
+            "N": "79#vNSS17nP5JJAcSMamhgOJSgCDMYomUUYf1tce_9200g"
+          }
+        },
+        "CouleurFond": "#FF8040",
+        "listeProfesseurs": {
+          "_T": 24,
+          "V": [
+            {
+              "L": "Fixture text",
+              "N": "109#Kl_o5A4yGFP_-qXdwotf9ilBjKGyNil9EbaULLtX1Rc"
+            }
+          ]
+        },
+        "Date": {
+          "_T": 7,
+          "V": "21/09/2026 11:00:00"
+        },
+        "DateFin": {
+          "_T": 7,
+          "V": "21/09/2026 12:00:00"
+        },
+        "dateTAF": {
+          "_T": 7,
+          "V": "19/10/2026"
+        },
+        "listeContenus": {
+          "_T": 24,
+          "V": [
+            {
+              "L": "Fixture text",
+              "N": "27#fsN7a3AfzYzuryePPNbvErUjxPEIzlvVC_RRIxy4Fpo",
+              "descriptif": {
+                "_T": 21,
+                "V": "<p>Fixture text</p>"
+              },
+              "categorie": {
+                "_T": 24,
+                "V": {
+                  "L": "Fixture text",
+                  "N": "19#qsxJllpAtxXdShp0Cg5UFRFsxiyzbLcW1dMb3XDarwE",
+                  "G": 1,
+                  "libelleIcone": ""
+                }
+              },
+              "ListeThemes": {
+                "_T": 24,
+                "V": [
+                  {
+                    "L": "Fixture text",
+                    "N": "187#cDggbx2EJrG3eVqf6mwRG82q2T4pfXtjn-VRsObRd1c",
+                    "Matiere": {
+                      "_T": 24,
+                      "V": {
+                        "L": "Fixture text",
+                        "N": "79#vNSS17nP5JJAcSMamhgOJSgCDMYomUUYf1tce_9200g"
+                      }
+                    }
+                  }
+                ]
+              },
+              "libelleCBTheme": "Des matières du contenu",
+              "parcoursEducatif": -1,
+              "ListePieceJointe": {
+                "_T": 24,
+                "V": [
+                  {
+                    "L": "Fixture text",
+                    "N": "37#3NvlYSd7HOOfzSK9PcClkP7BkAWfOxGq7GKj7TvOpeE",
+                    "G": 1,
+                    "estUnLienInterne": false
+                  }
+                ]
+              },
+              "training": {
+                "_T": 24,
+                "V": {
+                  "ListeExecutionsQCM": []
+                }
+              }
+            }
+          ]
+        },
+        "listeElementsProgrammeCDT": {
+          "_T": 24,
+          "V": []
+        }
+      }
+    ]
+  }
+}

@@ -1,0 +1,74 @@
+{
+  "Informations": {
+    "nom": "Fixture text",
+    "prenoms": "Fixture text",
+    "civilite": "M.",
+    "adresse1": "Fixture text",
+    "adresse2": "",
+    "adresse3": "",
+    "adresse4": "",
+    "codePostal": "Fixture text",
+    "ville": "Fixture text",
+    "province": "Fixture text",
+    "pays": "Fixture text",
+    "eMail": "fixture@example.invalid",
+    "telephonePortable": "Fixture text",
+    "indicatifTel": "33"
+  },
+  "Autorisations": {
+    "emailAutorise": true,
+    "SMSAutorise": true,
+    "courrierPapierAutorise": true,
+    "listeEleves": {
+      "_T": 24,
+      "V": [
+        {
+          "L": "Fixture text",
+          "N": "46#2BCT5XzYEvlAE6i1XWyTzd6baSlGwJyIfTy8pSeaexg",
+          "P": 320,
+          "estDestinataireBulletin": true,
+          "estDestinataireInfosEleve": true,
+          "estDestinataireInfosProfesseur": false
+        },
+        {
+          "L": "Fixture text",
+          "N": "46#y3Y0J8NBEa569mP4CUuBXnTA-V_AES7gQM5C5QIlE8g",
+          "P": 321,
+          "estDestinataireBulletin": true,
+          "estDestinataireInfosEleve": true,
+          "estDestinataireInfosProfesseur": false
+        }
+      ]
+    },
+    "estDestinataireInfosGenerales": true,
+    "afficherCommunicationParents": false
+  },
+  "envoiMailActif": true,
+  "iCal": {
+    "avecLienPerso": false,
+    "avecAgenda": false,
+    "avecUniquementMesEvenementsAgenda": false,
+    "avecEDT": true,
+    "liste": {
+      "_T": 24,
+      "V": [
+        {
+          "L": "Fixture text",
+          "N": "46#2BCT5XzYEvlAE6i1XWyTzd6baSlGwJyIfTy8pSeaexg",
+          "G": 0,
+          "P": 320,
+          "paramICal": "fixture-redacted",
+          "paramSuppl": "fixture-redacted"
+        },
+        {
+          "L": "Fixture text",
+          "N": "46#y3Y0J8NBEa569mP4CUuBXnTA-V_AES7gQM5C5QIlE8g",
+          "G": 0,
+          "P": 321,
+          "paramICal": "fixture-redacted",
+          "paramSuppl": "fixture-redacted"
+        }
+      ]
+    }
+  }
+}

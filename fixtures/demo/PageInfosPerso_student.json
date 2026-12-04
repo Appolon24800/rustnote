@@ -1,0 +1,36 @@
+{
+  "Informations": {
+    "adresse1": "Fixture text",
+    "adresse2": "",
+    "adresse3": "",
+    "adresse4": "",
+    "codePostal": "Fixture text",
+    "ville": "Fixture text",
+    "province": "",
+    "pays": "",
+    "eMail": "fixture@example.invalid",
+    "telephonePortable": "Fixture text",
+    "indicatifTel": "33",
+    "numeroINE": "fixture-redacted"
+  },
+  "iCal": {
+    "avecLienPerso": true,
+    "avecAgenda": false,
+    "avecUniquementMesEvenementsAgenda": false,
+    "avecEDT": true,
+    "liste": {
+      "_T": 24,
+      "V": [
+        {
+          "G": 2,
+          "L": "Fixture text",
+          "P": 0,
+          "paramICal": "fixture-redacted",
+          "paramSuppl": "fixture-redacted",
+          "exportAgenda": false,
+          "exportEDT": true
+        }
+      ]
+    }
+  }
+}

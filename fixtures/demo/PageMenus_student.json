@@ -1,0 +1,472 @@
+{
+  "AvecRepasMidi": true,
+  "AvecRepasSoir": false,
+  "ListeAllergenes": {
+    "_T": 24,
+    "V": [
+      {
+        "G": 12,
+        "L": "Fixture text",
+        "P": 12,
+        "couleur": "#FF3838"
+      },
+      {
+        "G": 5,
+        "L": "Fixture text",
+        "P": 5,
+        "couleur": "#FF3838"
+      },
+      {
+        "G": 9,
+        "L": "Fixture text",
+        "P": 9,
+        "couleur": "#FF3838"
+      },
+      {
+        "G": 1,
+        "L": "Fixture text",
+        "P": 1,
+        "couleur": "#FF3838"
+      },
+      {
+        "G": 2,
+        "L": "Fixture text",
+        "P": 2,
+        "couleur": "#FF3838"
+      },
+      {
+        "G": 8,
+        "L": "Fixture text",
+        "P": 8,
+        "couleur": "#FF3838"
+      },
+      {
+        "G": 11,
+        "L": "Fixture text",
+        "P": 11,
+        "couleur": "#FF3838"
+      }
+    ]
+  },
+  "Listelabels": {
+    "_T": 24,
+    "V": [
+      {
+        "L": "Fixture text",
+        "N": "169#JrThUyyoEdcVQFaFVCzcUFY1-j3oiHqxeLeuDiyrN0I",
+        "G": 3,
+        "couleur": "#FFB93F"
+      },
+      {
+        "L": "Fixture text",
+        "N": "169#7q4K1-K6ZBlh7aRlxVBnxJnQDGOl7Dt0DfGJUUhcLmM",
+        "G": 2,
+        "couleur": "#FA832C"
+      },
+      {
+        "L": "Fixture text",
+        "N": "169#yK5NR_VK2p9goSTI0XUQQKXYgb7jKqJd0WjXysKu9oo",
+        "G": 1,
+        "couleur": "#169A3B"
+      },
+      {
+        "L": "Fixture text",
+        "N": "169#oAJtbyuNah5RNYzN8o1LlHRVqmLNV5isFQCTKE5wl-0",
+        "G": 4,
+        "couleur": "#179BC1"
+      }
+    ]
+  },
+  "DomaineDePresence": {
+    "_T": 8,
+    "V": "[1..8,10..17,19..26,28..34,36..45]"
+  },
+  "ListeJours": {
+    "_T": 24,
+    "V": [
+      {
+        "Date": {
+          "_T": 7,
+          "V": "21/09/2026"
+        },
+        "ListeRepas": {
+          "_T": 24,
+          "V": [
+            {
+              "N": "72#W-jlqghctNMplGA_hWtV8xWw6tACD-FjyzONbql0cJM",
+              "G": 0,
+              "ListePlats": {
+                "_T": 24,
+                "V": [
+                  {
+                    "G": 0,
+                    "ListeAliments": {
+                      "_T": 24,
+                      "V": [
+                        {
+                          "L": "Fixture text",
+                          "N": "69#BPVM5q9tcaX2zVRbNmgwDDeq384E4cfMzdnzDrM6v-k",
+                          "listeLabelsAlimentaires": {
+                            "_T": 24,
+                            "V": [
+                              {
+                                "L": "Fixture text",
+                                "N": "169#yK5NR_VK2p9goSTI0XUQQKXYgb7jKqJd0WjXysKu9oo",
+                                "G": 1,
+                                "couleur": "#169A3B"
+                              }
+                            ]
+                          },
+                          "listeAllergenesAlimentaire": {
+                            "_T": 24,
+                            "V": []
+                          }
+                        },
+                        {
+                          "L": "Fixture text",
+                          "N": "69#Z-BflDNtd7Vy47s5fn1IqWG_B9b0VlwfXR2y3H7I92I",
+                          "listeLabelsAlimentaires": {
+                            "_T": 24,
+                            "V": []
+                          },
+                          "listeAllergenesAlimentaire": {
+                            "_T": 24,
+                            "V": []
+                          }
+                        }
+                      ]
+                    }
+                  },
+                  {
+                    "G": 1,
+                    "ListeAliments": {
+                      "_T": 24,
+                      "V": [
+                        {
+                          "L": "Fixture text",
+                          "N": "69#2E25aa3qDrBXHGclw6MU8XoWkYSkKBsUeNdkY4_qHJY",
+                          "listeLabelsAlimentaires": {
+                            "_T": 24,
+                            "V": [
+                              {
+                                "L": "Fixture text",
+                                "N": "169#7q4K1-K6ZBlh7aRlxVBnxJnQDGOl7Dt0DfGJUUhcLmM",
+                                "G": 2,
+                                "couleur": "#FA832C"
+                              }
+                            ]
+                          },
+                          "listeAllergenesAlimentaire": {
+                            "_T": 24,
+                            "V": []
+                          }
+                        },
+                        {
+                          "L": "Fixture text",
+                          "N": "69#NxJGBzmRC8rPaxeDPoK2gQz3DTna-6yxZE8xai1a2S4",
+                          "listeLabelsAlimentaires": {
+                            "_T": 24,
+                            "V": []
+                          },
+                          "listeAllergenesAlimentaire": {
+                            "_T": 24,
+                            "V": []
+                          }
+                        }
+                      ]
+                    }
+                  },
+                  {
+                    "G": 2,
+                    "ListeAliments": {
+                      "_T": 24,
+                      "V": [
+                        {
+                          "L": "Fixture text",
+                          "N": "69#uHkAUXUqdosBNh-9dlewMnvVhIWkL-u9jxsu-rWjnIg",
+                          "listeLabelsAlimentaires": {
+                            "_T": 24,
+                            "V": []
+                          },
+                          "listeAllergenesAlimentaire": {
+                            "_T": 24,
+                            "V": []
+                          }
+                        },
+                        {
+                          "L": "Fixture text",
+                          "N": "69#ZseuZ3tbzRt_3dmQs8QVEiuzNl9_WnT2HFZKbP7ZJa8",
+                          "listeLabelsAlimentaires": {
+                            "_T": 24,
+                            "V": [
+                              {
+                                "L": "Fixture text",
+                                "N": "169#JrThUyyoEdcVQFaFVCzcUFY1-j3oiHqxeLeuDiyrN0I",
+                                "G": 3,
+                                "couleur": "#FFB93F"
+                              }
+                            ]
+                          },
+                          "listeAllergenesAlimentaire": {
+                            "_T": 24,
+                            "V": []
+                          }
+                        }
+                      ]
+                    }
+                  },
+                  {
+                    "G": 5,
+                    "ListeAliments": {
+                      "_T": 24,
+                      "V": [
+                        {
+                          "L": "Fixture text",
+                          "N": "69#OCnlkm1pYY5UFb_CaTqTYKprIente38exkVZiw5-y6g",
+                          "listeLabelsAlimentaires": {
+                            "_T": 24,
+                            "V": [
+                              {
+                                "L": "Fixture text",
+                                "N": "169#oAJtbyuNah5RNYzN8o1LlHRVqmLNV5isFQCTKE5wl-0",
+                                "G": 4,
+                                "couleur": "#179BC1"
+                              }
+                            ]
+                          },
+                          "listeAllergenesAlimentaire": {
+                            "_T": 24,
+                            "V": []
+                          }
+                        },
+                        {
+                          "L": "Fixture text",
+                          "N": "69#sqw0FAMaZDt7UyXm2mepeGZNUPc1BE4kbmlFszJbkG0",
+                          "listeLabelsAlimentaires": {
+                            "_T": 24,
+                            "V": []
+                          },
+                          "listeAllergenesAlimentaire": {
+                            "_T": 24,
+                            "V": []
+                          }
+                        }
+                      ]
+                    }
+                  },
+                  {
+                    "G": 4,
+                    "ListeAliments": {
+                      "_T": 24,
+                      "V": [
+                        {
+                          "L": "Fixture text",
+                          "N": "69#DvEMVI5SzNikbvJvcsp-ejvFVXDf9Iw_RAkwraW1ty4",
+                          "listeLabelsAlimentaires": {
+                            "_T": 24,
+                            "V": [
+                              {
+                                "L": "Fixture text",
+                                "N": "169#yK5NR_VK2p9goSTI0XUQQKXYgb7jKqJd0WjXysKu9oo",
+                                "G": 1,
+                                "couleur": "#169A3B"
+                              }
+                            ]
+                          },
+                          "listeAllergenesAlimentaire": {
+                            "_T": 24,
+                            "V": []
+                          }
+                        },
+                        {
+                          "L": "Fixture text",
+                          "N": "69#eXmcCU0GLYoofA0Cm56AiZyQ3aPqrgGNfj6WlazKySE",
+                          "listeLabelsAlimentaires": {
+                            "_T": 24,
+                            "V": []
+                          },
+                          "listeAllergenesAlimentaire": {
+                            "_T": 24,
+                            "V": []
+                          }
+                        }
+                      ]
+                    }
+                  }
+                ]
+              }
+            }
+          ]
+        }
+      },
+      {
+        "Date": {
+          "_T": 7,
+          "V": "24/09/2026"
+        },
+        "ListeRepas": {
+          "_T": 24,
+          "V": [
+            {
+              "N": "72#bDLubJofxDWQ4ZKYiV_8E6OIIHCPiknRks1HNJ6CA4o",
+              "G": 0,
+              "ListePlats": {
+                "_T": 24,
+                "V": [
+                  {
+                    "G": 0,
+                    "ListeAliments": {
+                      "_T": 24,
+                      "V": [
+                        {
+                          "L": "Fixture text",
+                          "N": "69#YCkL2VTBikb3gaRX8T5OSLswEvt0SDfxlEldyLbq6Hg",
+                          "listeLabelsAlimentaires": {
+                            "_T": 24,
+                            "V": []
+                          },
+                          "listeAllergenesAlimentaire": {
+                            "_T": 24,
+                            "V": []
+                          }
+                        },
+                        {
+                          "L": "Fixture text",
+                          "N": "69#R3heZQd-LcOCYw85jqaOw8Ss5XfY7SMmy00ty5Ox9XY",
+                          "listeLabelsAlimentaires": {
+                            "_T": 24,
+                            "V": []
+                          },
+                          "listeAllergenesAlimentaire": {
+                            "_T": 24,
+                            "V": []
+                          }
+                        }
+                      ]
+                    }
+                  },
+                  {
+                    "G": 1,
+                    "ListeAliments": {
+                      "_T": 24,
+                      "V": [
+                        {
+                          "L": "Fixture text",
+                          "N": "69#1Ul8yA1P3bHlbfInUlb0WeyzJGrp92Ms9L3FbKUTWJA",
+                          "listeLabelsAlimentaires": {
+                            "_T": 24,
+                            "V": []
+                          },
+                          "listeAllergenesAlimentaire": {
+                            "_T": 24,
+                            "V": []
+                          }
+                        },
+                        {
+                          "L": "Fixture text",
+                          "N": "69#4HEdTbs9RsPwTkeoErW10uwNL6m0yi8kIMmCKGWMij0",
+                          "listeLabelsAlimentaires": {
+                            "_T": 24,
+                            "V": []
+                          },
+                          "listeAllergenesAlimentaire": {
+                            "_T": 24,
+                            "V": []
+                          }
+                        }
+                      ]
+                    }
+                  },
+                  {
+                    "G": 2,
+                    "ListeAliments": {
+                      "_T": 24,
+                      "V": [
+                        {
+                          "L": "Fixture text",
+                          "N": "69#8CathZhMkjbpvJLjF8BE361TEB9_cFTpCC9jLqjVQAY",
+                          "listeLabelsAlimentaires": {
+                            "_T": 24,
+                            "V": []
+                          },
+                          "listeAllergenesAlimentaire": {
+                            "_T": 24,
+                            "V": []
+                          }
+                        },
+                        {
+                          "L": "Fixture text",
+                          "N": "69#DnWqYhZrjAh1R1xFVEwJ6efYiDh54UZDPFTsiaGDwhU",
+                          "listeLabelsAlimentaires": {
+                            "_T": 24,
+                            "V": []
+                          },
+                          "listeAllergenesAlimentaire": {
+                            "_T": 24,
+                            "V": []
+                          }
+                        }
+                      ]
+                    }
+                  },
+                  {
+                    "G": 5,
+                    "ListeAliments": {
+                      "_T": 24,
+                      "V": [
+                        {
+                          "L": "Fixture text",
+                          "N": "69#XqBKDjgSoD8xMMO8feDiel8uyOJu4MJR9cT_Ck9ZGTk",
+                          "listeLabelsAlimentaires": {
+                            "_T": 24,
+                            "V": []
+                          },
+                          "listeAllergenesAlimentaire": {
+                            "_T": 24,
+                            "V": []
+                          }
+                        },
+                        {
+                          "L": "Fixture text",
+                          "N": "69#ijy5QZkvRvZg8YKXWlHiYfym6DRTFpC_vuh2cD01lbg",
+                          "listeLabelsAlimentaires": {
+                            "_T": 24,
+                            "V": []
+                          },
+                          "listeAllergenesAlimentaire": {
+                            "_T": 24,
+                            "V": []
+                          }
+                        }
+                      ]
+                    }
+                  },
+                  {
+                    "G": 4,
+                    "ListeAliments": {
+                      "_T": 24,
+                      "V": [
+                        {
+                          "L": "Fixture text",
+                          "N": "69#q0hcKqdE0aNoVM3-u7Ap_JWDqZVhA9LFMxveCSvsB7g",
+                          "listeLabelsAlimentaires": {
+                            "_T": 24,
+                            "V": []
+                          },
+                          "listeAllergenesAlimentaire": {
+                            "_T": 24,
+                            "V": []
+                          }
+                        }
+                      ]
+                    }
+                  }
+                ]
+              }
+            }
+          ]
+        }
+      }
+    ]
+  }
+}

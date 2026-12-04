@@ -1,0 +1,1901 @@
+{
+  "ressource": {
+    "L": "Fixture text",
+    "N": "128#meGDdZ9RHB5t9DD_jDwSJQ-uzYeS_6G1pP41a8JPLUg",
+    "G": 5,
+    "listeRessources": [
+      {
+        "L": "Fixture text",
+        "N": "46#2BCT5XzYEvlAE6i1XWyTzd6baSlGwJyIfTy8pSeaexg",
+        "G": 4,
+        "P": 320,
+        "Etablissement": {
+          "_T": 24,
+          "V": {
+            "L": "Fixture text",
+            "N": "50#hfACqLo0Ytlbm3TrcZFj7VYBWC5HpC923mmTZ0KG1RE"
+          }
+        },
+        "photoBase64": {
+          "_T": 25,
+          "V": 0
+        },
+        "avecPhoto": true,
+        "classeDEleve": {
+          "L": "Fixture text",
+          "N": "23#qqgrBOELil9mWRKIiHFswDxqO5Hcx0XnIs6NqOY_dKw"
+        },
+        "estClasseRattachementduJour": false,
+        "listeClassesHistoriques": {
+          "_T": 24,
+          "V": [
+            {
+              "L": "Fixture text",
+              "N": "23#qqgrBOELil9mWRKIiHFswDxqO5Hcx0XnIs6NqOY_dKw",
+              "courant": true,
+              "AvecNote": true,
+              "AvecFiliere": false
+            }
+          ]
+        },
+        "listeGroupes": {
+          "_T": 24,
+          "V": [
+            {
+              "L": "Fixture text",
+              "N": "60#eIZ7MTp5SkTfd5-jNdwrnIwE2NYS-bOv6Md_LY47vqU"
+            },
+            {
+              "L": "Fixture text",
+              "N": "60#MeXmcfflwZlPMf7uwTW3LwkQKAlFx7F2xHzhDGeOzDM"
+            },
+            {
+              "L": "Fixture text",
+              "N": "60#kUTCS75FHWZ-VXK7XtfMZeG7ZRr9Oo5IMdUQ7AeXBsU"
+            },
+            {
+              "L": "Fixture text",
+              "N": "60#MJt1uURZckOK_jswxtIrg9yUq0_QTNMf-8dLDDyM2HY"
+            }
+          ]
+        },
+        "listeOngletsPourPeriodes": {
+          "_T": 24,
+          "V": [
+            {
+              "G": 12,
+              "listePeriodes": {
+                "_T": 24,
+                "V": [
+                  {
+                    "L": "Fixture text",
+                    "N": "105#La4qi6k-D9L4RNvrwvBkRB1Xx2X2ZlapmJmERoLOJVE",
+                    "G": 2,
+                    "A": true,
+                    "GenreNotation": 1
+                  },
+                  {
+                    "L": "Fixture text",
+                    "N": "105#nGtz9lJeFK59VTPYw0sz6KkEE1jsFCQxRWZ-puREnIE",
+                    "G": 2,
+                    "A": true,
+                    "GenreNotation": 1
+                  },
+                  {
+                    "L": "Fixture text",
+                    "N": "105#muz6uEJaXwypcI_4J7OG5DyNeASgi9M4THAJA1vpFXI",
+                    "G": 2,
+                    "A": true,
+                    "GenreNotation": 1
+                  },
+                  {
+                    "L": "Fixture text",
+                    "N": "105#JGlyn9AujtWA4otuCjKAyEte4-WWsqRcAXCcbAp4NGo",
+                    "G": 4,
+                    "A": true,
+                    "GenreNotation": 0
+                  }
+                ]
+              },
+              "periodeParDefaut": {
+                "_T": 24,
+                "V": {
+                  "L": "Fixture text",
+                  "N": "105#La4qi6k-D9L4RNvrwvBkRB1Xx2X2ZlapmJmERoLOJVE"
+                }
+              }
+            },
+            {
+              "G": 198,
+              "listePeriodes": {
+                "_T": 24,
+                "V": [
+                  {
+                    "L": "Fixture text",
+                    "N": "105#La4qi6k-D9L4RNvrwvBkRB1Xx2X2ZlapmJmERoLOJVE",
+                    "G": 2,
+                    "A": true,
+                    "GenreNotation": 1
+                  },
+                  {
+                    "L": "Fixture text",
+                    "N": "105#nGtz9lJeFK59VTPYw0sz6KkEE1jsFCQxRWZ-puREnIE",
+                    "G": 2,
+                    "A": true,
+                    "GenreNotation": 1
+                  },
+                  {
+                    "L": "Fixture text",
+                    "N": "105#muz6uEJaXwypcI_4J7OG5DyNeASgi9M4THAJA1vpFXI",
+                    "G": 2,
+                    "A": true,
+                    "GenreNotation": 1
+                  },
+                  {
+                    "L": "Fixture text",
+                    "N": "105#JGlyn9AujtWA4otuCjKAyEte4-WWsqRcAXCcbAp4NGo",
+                    "G": 4,
+                    "A": true,
+                    "GenreNotation": 0
+                  }
+                ]
+              },
+              "periodeParDefaut": {
+                "_T": 24,
+                "V": {
+                  "L": "Fixture text",
+                  "N": "105#nGtz9lJeFK59VTPYw0sz6KkEE1jsFCQxRWZ-puREnIE"
+                }
+              }
+            },
+            {
+              "G": 13,
+              "listePeriodes": {
+                "_T": 24,
+                "V": [
+                  {
+                    "L": "Fixture text",
+                    "N": "105#La4qi6k-D9L4RNvrwvBkRB1Xx2X2ZlapmJmERoLOJVE",
+                    "G": 2,
+                    "A": true,
+                    "GenreNotation": 1
+                  },
+                  {
+                    "L": "Fixture text",
+                    "N": "105#nGtz9lJeFK59VTPYw0sz6KkEE1jsFCQxRWZ-puREnIE",
+                    "G": 2,
+                    "A": true,
+                    "GenreNotation": 1
+                  },
+                  {
+                    "L": "Fixture text",
+                    "N": "105#muz6uEJaXwypcI_4J7OG5DyNeASgi9M4THAJA1vpFXI",
+                    "G": 2,
+                    "A": true,
+                    "GenreNotation": 1
+                  },
+                  {
+                    "L": "Fixture text",
+                    "N": "105#JGlyn9AujtWA4otuCjKAyEte4-WWsqRcAXCcbAp4NGo",
+                    "G": 4,
+                    "A": true,
+                    "GenreNotation": 0
+                  }
+                ]
+              },
+              "periodeParDefaut": {
+                "_T": 24,
+                "V": {
+                  "L": "Fixture text",
+                  "N": "105#La4qi6k-D9L4RNvrwvBkRB1Xx2X2ZlapmJmERoLOJVE"
+                }
+              }
+            },
+            {
+              "G": 19,
+              "listePeriodes": {
+                "_T": 24,
+                "V": [
+                  {
+                    "G": 1,
+                    "L": "Fixture text"
+                  },
+                  {
+                    "L": "Fixture text",
+                    "N": "105#La4qi6k-D9L4RNvrwvBkRB1Xx2X2ZlapmJmERoLOJVE",
+                    "G": 2,
+                    "A": true,
+                    "GenreNotation": 1
+                  },
+                  {
+                    "L": "Fixture text",
+                    "N": "105#nGtz9lJeFK59VTPYw0sz6KkEE1jsFCQxRWZ-puREnIE",
+                    "G": 2,
+                    "A": true,
+                    "GenreNotation": 1
+                  },
+                  {
+                    "L": "Fixture text",
+                    "N": "105#muz6uEJaXwypcI_4J7OG5DyNeASgi9M4THAJA1vpFXI",
+                    "G": 2,
+                    "A": true,
+                    "GenreNotation": 1
+                  }
+                ]
+              },
+              "periodeParDefaut": {
+                "_T": 24,
+                "V": {
+                  "L": "Fixture text",
+                  "N": "105#nGtz9lJeFK59VTPYw0sz6KkEE1jsFCQxRWZ-puREnIE"
+                }
+              }
+            },
+            {
+              "G": 230,
+              "listePeriodes": {
+                "_T": 24,
+                "V": [
+                  {
+                    "L": "Fixture text",
+                    "N": "105#La4qi6k-D9L4RNvrwvBkRB1Xx2X2ZlapmJmERoLOJVE",
+                    "G": 2,
+                    "A": true,
+                    "GenreNotation": 1
+                  },
+                  {
+                    "L": "Fixture text",
+                    "N": "105#nGtz9lJeFK59VTPYw0sz6KkEE1jsFCQxRWZ-puREnIE",
+                    "G": 2,
+                    "A": true,
+                    "GenreNotation": 1
+                  },
+                  {
+                    "L": "Fixture text",
+                    "N": "105#muz6uEJaXwypcI_4J7OG5DyNeASgi9M4THAJA1vpFXI",
+                    "G": 2,
+                    "A": true,
+                    "GenreNotation": 1
+                  },
+                  {
+                    "L": "Fixture text",
+                    "N": "105#JGlyn9AujtWA4otuCjKAyEte4-WWsqRcAXCcbAp4NGo",
+                    "G": 4,
+                    "A": true,
+                    "GenreNotation": 0
+                  }
+                ]
+              },
+              "periodeParDefaut": {
+                "_T": 24,
+                "V": {
+                  "L": "Fixture text",
+                  "N": "105#La4qi6k-D9L4RNvrwvBkRB1Xx2X2ZlapmJmERoLOJVE"
+                }
+              }
+            },
+            {
+              "G": 100,
+              "listePeriodes": {
+                "_T": 24,
+                "V": [
+                  {
+                    "L": "Fixture text",
+                    "N": "105#La4qi6k-D9L4RNvrwvBkRB1Xx2X2ZlapmJmERoLOJVE",
+                    "G": 2,
+                    "A": true,
+                    "GenreNotation": 1
+                  },
+                  {
+                    "L": "Fixture text",
+                    "N": "105#nGtz9lJeFK59VTPYw0sz6KkEE1jsFCQxRWZ-puREnIE",
+                    "G": 2,
+                    "A": true,
+                    "GenreNotation": 1
+                  },
+                  {
+                    "L": "Fixture text",
+                    "N": "105#muz6uEJaXwypcI_4J7OG5DyNeASgi9M4THAJA1vpFXI",
+                    "G": 2,
+                    "A": true,
+                    "GenreNotation": 1
+                  },
+                  {
+                    "L": "Fixture text",
+                    "N": "105#JGlyn9AujtWA4otuCjKAyEte4-WWsqRcAXCcbAp4NGo",
+                    "G": 4,
+                    "A": true,
+                    "GenreNotation": 0
+                  }
+                ]
+              },
+              "periodeParDefaut": {
+                "_T": 24,
+                "V": {
+                  "L": "Fixture text",
+                  "N": "105#La4qi6k-D9L4RNvrwvBkRB1Xx2X2ZlapmJmERoLOJVE"
+                }
+              }
+            },
+            {
+              "G": 219,
+              "listePeriodes": {
+                "_T": 24,
+                "V": [
+                  {
+                    "L": "Fixture text",
+                    "N": "105#La4qi6k-D9L4RNvrwvBkRB1Xx2X2ZlapmJmERoLOJVE",
+                    "G": 2,
+                    "A": true,
+                    "GenreNotation": 1
+                  },
+                  {
+                    "L": "Fixture text",
+                    "N": "105#nGtz9lJeFK59VTPYw0sz6KkEE1jsFCQxRWZ-puREnIE",
+                    "G": 2,
+                    "A": true,
+                    "GenreNotation": 1
+                  },
+                  {
+                    "L": "Fixture text",
+                    "N": "105#muz6uEJaXwypcI_4J7OG5DyNeASgi9M4THAJA1vpFXI",
+                    "G": 2,
+                    "A": true,
+                    "GenreNotation": 1
+                  },
+                  {
+                    "L": "Fixture text",
+                    "N": "105#JGlyn9AujtWA4otuCjKAyEte4-WWsqRcAXCcbAp4NGo",
+                    "G": 4,
+                    "A": true,
+                    "GenreNotation": 0
+                  }
+                ]
+              },
+              "periodeParDefaut": {
+                "_T": 24,
+                "V": {
+                  "L": "Fixture text",
+                  "N": "105#La4qi6k-D9L4RNvrwvBkRB1Xx2X2ZlapmJmERoLOJVE"
+                }
+              }
+            },
+            {
+              "G": 216,
+              "listePeriodes": {
+                "_T": 24,
+                "V": [
+                  {
+                    "L": "Fixture text",
+                    "N": "105#La4qi6k-D9L4RNvrwvBkRB1Xx2X2ZlapmJmERoLOJVE",
+                    "G": 2,
+                    "A": true,
+                    "GenreNotation": 1
+                  },
+                  {
+                    "L": "Fixture text",
+                    "N": "105#nGtz9lJeFK59VTPYw0sz6KkEE1jsFCQxRWZ-puREnIE",
+                    "G": 2,
+                    "A": true,
+                    "GenreNotation": 1
+                  },
+                  {
+                    "L": "Fixture text",
+                    "N": "105#muz6uEJaXwypcI_4J7OG5DyNeASgi9M4THAJA1vpFXI",
+                    "G": 2,
+                    "A": true,
+                    "GenreNotation": 1
+                  },
+                  {
+                    "L": "Fixture text",
+                    "N": "105#JGlyn9AujtWA4otuCjKAyEte4-WWsqRcAXCcbAp4NGo",
+                    "G": 4,
+                    "A": true,
+                    "GenreNotation": 0
+                  }
+                ]
+              },
+              "periodeParDefaut": {
+                "_T": 24,
+                "V": {
+                  "L": "Fixture text",
+                  "N": "105#nGtz9lJeFK59VTPYw0sz6KkEE1jsFCQxRWZ-puREnIE"
+                }
+              }
+            },
+            {
+              "G": 41,
+              "listePeriodes": {
+                "_T": 24,
+                "V": [
+                  {
+                    "L": "Fixture text",
+                    "N": "105#La4qi6k-D9L4RNvrwvBkRB1Xx2X2ZlapmJmERoLOJVE",
+                    "G": 2,
+                    "A": true,
+                    "GenreNotation": 1
+                  },
+                  {
+                    "L": "Fixture text",
+                    "N": "105#nGtz9lJeFK59VTPYw0sz6KkEE1jsFCQxRWZ-puREnIE",
+                    "G": 2,
+                    "A": true,
+                    "GenreNotation": 1
+                  },
+                  {
+                    "L": "Fixture text",
+                    "N": "105#muz6uEJaXwypcI_4J7OG5DyNeASgi9M4THAJA1vpFXI",
+                    "G": 2,
+                    "A": true,
+                    "GenreNotation": 1
+                  },
+                  {
+                    "L": "Fixture text",
+                    "N": "105#JGlyn9AujtWA4otuCjKAyEte4-WWsqRcAXCcbAp4NGo",
+                    "G": 4,
+                    "A": true,
+                    "GenreNotation": 0
+                  }
+                ]
+              },
+              "periodeParDefaut": {
+                "_T": 24,
+                "V": {
+                  "L": "Fixture text",
+                  "N": "105#La4qi6k-D9L4RNvrwvBkRB1Xx2X2ZlapmJmERoLOJVE"
+                }
+              }
+            },
+            {
+              "G": 111,
+              "listePeriodes": {
+                "_T": 24,
+                "V": [
+                  {
+                    "L": "Fixture text",
+                    "N": "105#La4qi6k-D9L4RNvrwvBkRB1Xx2X2ZlapmJmERoLOJVE",
+                    "G": 2,
+                    "A": true,
+                    "GenreNotation": 1,
+                    "datePublication": {
+                      "_T": 7,
+                      "V": "22/11/2026"
+                    }
+                  },
+                  {
+                    "L": "Fixture text",
+                    "N": "105#nGtz9lJeFK59VTPYw0sz6KkEE1jsFCQxRWZ-puREnIE",
+                    "G": 2,
+                    "A": true,
+                    "GenreNotation": 1,
+                    "datePublication": {
+                      "_T": 7,
+                      "V": "28/02/2027"
+                    }
+                  },
+                  {
+                    "L": "Fixture text",
+                    "N": "105#muz6uEJaXwypcI_4J7OG5DyNeASgi9M4THAJA1vpFXI",
+                    "G": 2,
+                    "A": true,
+                    "GenreNotation": 1,
+                    "datePublication": {
+                      "_T": 7,
+                      "V": "29/08/2027"
+                    }
+                  }
+                ]
+              },
+              "periodeParDefaut": {
+                "_T": 24,
+                "V": {
+                  "L": "Fixture text",
+                  "N": "105#nGtz9lJeFK59VTPYw0sz6KkEE1jsFCQxRWZ-puREnIE"
+                }
+              }
+            },
+            {
+              "G": 99,
+              "listePeriodes": {
+                "_T": 24,
+                "V": [
+                  {
+                    "L": "Fixture text",
+                    "N": "105#La4qi6k-D9L4RNvrwvBkRB1Xx2X2ZlapmJmERoLOJVE",
+                    "G": 2,
+                    "A": true,
+                    "GenreNotation": 1
+                  },
+                  {
+                    "L": "Fixture text",
+                    "N": "105#nGtz9lJeFK59VTPYw0sz6KkEE1jsFCQxRWZ-puREnIE",
+                    "G": 2,
+                    "A": true,
+                    "GenreNotation": 1
+                  },
+                  {
+                    "L": "Fixture text",
+                    "N": "105#muz6uEJaXwypcI_4J7OG5DyNeASgi9M4THAJA1vpFXI",
+                    "G": 2,
+                    "A": true,
+                    "GenreNotation": 1
+                  }
+                ]
+              },
+              "periodeParDefaut": {
+                "_T": 24,
+                "V": {
+                  "L": "Fixture text",
+                  "N": "105#nGtz9lJeFK59VTPYw0sz6KkEE1jsFCQxRWZ-puREnIE"
+                }
+              }
+            },
+            {
+              "G": 201,
+              "listePeriodes": {
+                "_T": 24,
+                "V": [
+                  {
+                    "L": "Fixture text",
+                    "N": "105#La4qi6k-D9L4RNvrwvBkRB1Xx2X2ZlapmJmERoLOJVE",
+                    "G": 2,
+                    "A": true,
+                    "GenreNotation": 1
+                  },
+                  {
+                    "L": "Fixture text",
+                    "N": "105#nGtz9lJeFK59VTPYw0sz6KkEE1jsFCQxRWZ-puREnIE",
+                    "G": 2,
+                    "A": true,
+                    "GenreNotation": 1
+                  },
+                  {
+                    "L": "Fixture text",
+                    "N": "105#muz6uEJaXwypcI_4J7OG5DyNeASgi9M4THAJA1vpFXI",
+                    "G": 2,
+                    "A": true,
+                    "GenreNotation": 1
+                  },
+                  {
+                    "L": "Fixture text",
+                    "N": "105#JGlyn9AujtWA4otuCjKAyEte4-WWsqRcAXCcbAp4NGo",
+                    "G": 4,
+                    "A": true,
+                    "GenreNotation": 0
+                  }
+                ]
+              },
+              "periodeParDefaut": {
+                "_T": 24,
+                "V": {
+                  "L": "Fixture text",
+                  "N": "105#nGtz9lJeFK59VTPYw0sz6KkEE1jsFCQxRWZ-puREnIE"
+                }
+              }
+            },
+            {
+              "G": 277,
+              "listePeriodes": {
+                "_T": 24,
+                "V": [
+                  {
+                    "L": "Fixture text",
+                    "N": "105#La4qi6k-D9L4RNvrwvBkRB1Xx2X2ZlapmJmERoLOJVE",
+                    "G": 2,
+                    "A": true,
+                    "GenreNotation": 1
+                  },
+                  {
+                    "L": "Fixture text",
+                    "N": "105#nGtz9lJeFK59VTPYw0sz6KkEE1jsFCQxRWZ-puREnIE",
+                    "G": 2,
+                    "A": true,
+                    "GenreNotation": 1
+                  },
+                  {
+                    "L": "Fixture text",
+                    "N": "105#muz6uEJaXwypcI_4J7OG5DyNeASgi9M4THAJA1vpFXI",
+                    "G": 2,
+                    "A": true,
+                    "GenreNotation": 1
+                  },
+                  {
+                    "L": "Fixture text",
+                    "N": "105#JGlyn9AujtWA4otuCjKAyEte4-WWsqRcAXCcbAp4NGo",
+                    "G": 4,
+                    "A": true,
+                    "GenreNotation": 0
+                  }
+                ]
+              },
+              "periodeParDefaut": {
+                "_T": 24,
+                "V": {
+                  "L": "Fixture text",
+                  "N": "105#nGtz9lJeFK59VTPYw0sz6KkEE1jsFCQxRWZ-puREnIE"
+                }
+              }
+            },
+            {
+              "G": 278,
+              "listePeriodes": {
+                "_T": 24,
+                "V": [
+                  {
+                    "L": "Fixture text",
+                    "N": "105#La4qi6k-D9L4RNvrwvBkRB1Xx2X2ZlapmJmERoLOJVE",
+                    "G": 2,
+                    "A": true,
+                    "GenreNotation": 1
+                  },
+                  {
+                    "L": "Fixture text",
+                    "N": "105#nGtz9lJeFK59VTPYw0sz6KkEE1jsFCQxRWZ-puREnIE",
+                    "G": 2,
+                    "A": true,
+                    "GenreNotation": 1
+                  },
+                  {
+                    "L": "Fixture text",
+                    "N": "105#muz6uEJaXwypcI_4J7OG5DyNeASgi9M4THAJA1vpFXI",
+                    "G": 2,
+                    "A": true,
+                    "GenreNotation": 1
+                  },
+                  {
+                    "L": "Fixture text",
+                    "N": "105#JGlyn9AujtWA4otuCjKAyEte4-WWsqRcAXCcbAp4NGo",
+                    "G": 4,
+                    "A": true,
+                    "GenreNotation": 0
+                  }
+                ]
+              },
+              "periodeParDefaut": {
+                "_T": 24,
+                "V": {
+                  "L": "Fixture text",
+                  "N": "105#nGtz9lJeFK59VTPYw0sz6KkEE1jsFCQxRWZ-puREnIE"
+                }
+              }
+            }
+          ]
+        },
+        "listeOngletsPourPiliers": {
+          "_T": 24,
+          "V": [
+            {
+              "G": 45,
+              "listePaliers": {
+                "_T": 24,
+                "V": [
+                  {
+                    "L": "Fixture text",
+                    "N": "100#2V-j0sFeefUK2Is6encOsr829ooKzsX7XbH6vORrw9s",
+                    "G": 27,
+                    "listePiliers": {
+                      "_T": 24,
+                      "V": [
+                        {
+                          "L": "Fixture text",
+                          "N": "107#PELnin9hGBESwjNNrDHs4B4PeUSKx7luOtTVfd73gbs",
+                          "G": 23,
+                          "P": 1,
+                          "estPilierLVE": false,
+                          "estSocleCommun": true
+                        },
+                        {
+                          "L": "Fixture text",
+                          "N": "107#NKGc22H86Ez6T877_pKGnZa-NO-K-dKvWc-3jFxRtEs",
+                          "G": 23,
+                          "P": 2,
+                          "estPilierLVE": true,
+                          "Service": {
+                            "_T": 24,
+                            "V": {
+                              "L": "Fixture text",
+                              "N": "131#QC4HwriEeO-xKQRLydmvWJbOLn55MAzTiwOmDxBZVZA"
+                            }
+                          },
+                          "estSocleCommun": true
+                        },
+                        {
+                          "L": "Fixture text",
+                          "N": "107#ISMMm219TgYwJd1DnWJFLYwbmHLHjyM00LpGt3dix5A",
+                          "G": 23,
+                          "P": 3,
+                          "estPilierLVE": false,
+                          "estSocleCommun": true
+                        },
+                        {
+                          "L": "Fixture text",
+                          "N": "107#5Oj9Rs3a0M6wdTgAnnsOL3olG5-pZ8SbepyLgyHY4To",
+                          "G": 23,
+                          "P": 4,
+                          "estPilierLVE": false,
+                          "estSocleCommun": true
+                        },
+                        {
+                          "L": "Fixture text",
+                          "N": "107#p8lOSh4qs-pS75enQrdZEeFyn9GLUF1GD55gI77YNgo",
+                          "G": 23,
+                          "P": 5,
+                          "estPilierLVE": false,
+                          "estSocleCommun": true
+                        }
+                      ]
+                    }
+                  }
+                ]
+              }
+            },
+            {
+              "G": 249,
+              "listePaliers": {
+                "_T": 24,
+                "V": [
+                  {
+                    "L": "Fixture text",
+                    "N": "100#_H8WJgfYkU03C2yv2i6_j5UwHPW21Z197GRz53eC_84",
+                    "G": 27,
+                    "listePiliers": {
+                      "_T": 24,
+                      "V": [
+                        {
+                          "L": "Fixture text",
+                          "N": "107#MFMphKI00Lb9Hp7KClxBScFKdVV3tedgrRIzo7nsanU",
+                          "G": 23,
+                          "P": 21,
+                          "estPilierLVE": false
+                        },
+                        {
+                          "L": "Fixture text",
+                          "N": "107#cZIneynNeITMYmLTYs6swSFYVZYUP3Dm48x6nAHArvE",
+                          "G": 23,
+                          "P": 22,
+                          "estPilierLVE": false
+                        },
+                        {
+                          "L": "Fixture text",
+                          "N": "107#WRAbNP_artoYHNuob6pEGTFm8BLv9ot5b71mgNrZdM8",
+                          "G": 23,
+                          "P": 23,
+                          "estPilierLVE": false
+                        },
+                        {
+                          "L": "Fixture text",
+                          "N": "107#I4aGUGbih2av9oEe6_SmzQE-WHYpe8qjH56tTleew9g",
+                          "G": 23,
+                          "P": 24,
+                          "estPilierLVE": false
+                        },
+                        {
+                          "L": "Fixture text",
+                          "N": "107#UtNyUN8nFF1-KsR0NVQYJ0vwdZr3fYMZw3ZE9kJtGJk",
+                          "G": 23,
+                          "P": 25,
+                          "estPilierLVE": false
+                        }
+                      ]
+                    }
+                  }
+                ]
+              }
+            }
+          ]
+        },
+        "passeLeBrevet": true,
+        "listeMatieresDeclarationDispense": {
+          "_T": 24,
+          "V": [
+            {
+              "L": "Fixture text",
+              "N": "79#saM7kx--AVRak1FZO2uywu3oUOY4SsUPUWwT6R_sBMw"
+            }
+          ]
+        }
+      },
+      {
+        "L": "Fixture text",
+        "N": "46#y3Y0J8NBEa569mP4CUuBXnTA-V_AES7gQM5C5QIlE8g",
+        "G": 4,
+        "P": 321,
+        "Etablissement": {
+          "_T": 24,
+          "V": {
+            "L": "Fixture text",
+            "N": "50#hfACqLo0Ytlbm3TrcZFj7VYBWC5HpC923mmTZ0KG1RE"
+          }
+        },
+        "photoBase64": {
+          "_T": 25,
+          "V": 1
+        },
+        "avecPhoto": true,
+        "classeDEleve": {
+          "L": "Fixture text",
+          "N": "23#zSW8Ijar7JZWARSC9HcuXhf0aEFgPiuh6mwa6D2geZs"
+        },
+        "estClasseRattachementduJour": false,
+        "listeClassesHistoriques": {
+          "_T": 24,
+          "V": [
+            {
+              "L": "Fixture text",
+              "N": "23#zSW8Ijar7JZWARSC9HcuXhf0aEFgPiuh6mwa6D2geZs",
+              "courant": true,
+              "AvecNote": false,
+              "AvecFiliere": false
+            }
+          ]
+        },
+        "listeGroupes": {
+          "_T": 24,
+          "V": [
+            {
+              "L": "Fixture text",
+              "N": "60#tcQsPCSpJwmQQp95Yngpgsw3tSAv9IwZtn7Iw0K6LSM"
+            },
+            {
+              "L": "Fixture text",
+              "N": "60#l5mKxU1a98Xy2xmEpSdPNupCNgRF7cJ1Y7J6lupMhkI"
+            },
+            {
+              "L": "Fixture text",
+              "N": "60#ZtsxmtXhTkAD1w2C-5Cj_tbU06dEy6lzmheaUl34HCQ"
+            }
+          ]
+        },
+        "listeOngletsPourPeriodes": {
+          "_T": 24,
+          "V": [
+            {
+              "G": 12,
+              "listePeriodes": {
+                "_T": 24,
+                "V": [
+                  {
+                    "L": "Fixture text",
+                    "N": "105#La4qi6k-D9L4RNvrwvBkRB1Xx2X2ZlapmJmERoLOJVE",
+                    "G": 2,
+                    "A": true,
+                    "GenreNotation": 1
+                  },
+                  {
+                    "L": "Fixture text",
+                    "N": "105#nGtz9lJeFK59VTPYw0sz6KkEE1jsFCQxRWZ-puREnIE",
+                    "G": 2,
+                    "A": true,
+                    "GenreNotation": 1
+                  },
+                  {
+                    "L": "Fixture text",
+                    "N": "105#muz6uEJaXwypcI_4J7OG5DyNeASgi9M4THAJA1vpFXI",
+                    "G": 2,
+                    "A": true,
+                    "GenreNotation": 1
+                  },
+                  {
+                    "L": "Fixture text",
+                    "N": "105#JGlyn9AujtWA4otuCjKAyEte4-WWsqRcAXCcbAp4NGo",
+                    "G": 4,
+                    "A": true,
+                    "GenreNotation": 0
+                  }
+                ]
+              },
+              "periodeParDefaut": {
+                "_T": 24,
+                "V": {
+                  "L": "Fixture text",
+                  "N": "105#La4qi6k-D9L4RNvrwvBkRB1Xx2X2ZlapmJmERoLOJVE"
+                }
+              }
+            },
+            {
+              "G": 198,
+              "listePeriodes": {
+                "_T": 24,
+                "V": [
+                  {
+                    "L": "Fixture text",
+                    "N": "105#La4qi6k-D9L4RNvrwvBkRB1Xx2X2ZlapmJmERoLOJVE",
+                    "G": 2,
+                    "A": true,
+                    "GenreNotation": 1
+                  },
+                  {
+                    "L": "Fixture text",
+                    "N": "105#nGtz9lJeFK59VTPYw0sz6KkEE1jsFCQxRWZ-puREnIE",
+                    "G": 2,
+                    "A": true,
+                    "GenreNotation": 1
+                  },
+                  {
+                    "L": "Fixture text",
+                    "N": "105#muz6uEJaXwypcI_4J7OG5DyNeASgi9M4THAJA1vpFXI",
+                    "G": 2,
+                    "A": true,
+                    "GenreNotation": 1
+                  },
+                  {
+                    "L": "Fixture text",
+                    "N": "105#JGlyn9AujtWA4otuCjKAyEte4-WWsqRcAXCcbAp4NGo",
+                    "G": 4,
+                    "A": true,
+                    "GenreNotation": 0
+                  }
+                ]
+              },
+              "periodeParDefaut": {
+                "_T": 24,
+                "V": {
+                  "L": "Fixture text",
+                  "N": "105#nGtz9lJeFK59VTPYw0sz6KkEE1jsFCQxRWZ-puREnIE"
+                }
+              }
+            },
+            {
+              "G": 13,
+              "listePeriodes": {
+                "_T": 24,
+                "V": [
+                  {
+                    "L": "Fixture text",
+                    "N": "105#La4qi6k-D9L4RNvrwvBkRB1Xx2X2ZlapmJmERoLOJVE",
+                    "G": 2,
+                    "A": true,
+                    "GenreNotation": 1
+                  },
+                  {
+                    "L": "Fixture text",
+                    "N": "105#nGtz9lJeFK59VTPYw0sz6KkEE1jsFCQxRWZ-puREnIE",
+                    "G": 2,
+                    "A": true,
+                    "GenreNotation": 1
+                  },
+                  {
+                    "L": "Fixture text",
+                    "N": "105#muz6uEJaXwypcI_4J7OG5DyNeASgi9M4THAJA1vpFXI",
+                    "G": 2,
+                    "A": true,
+                    "GenreNotation": 1
+                  },
+                  {
+                    "L": "Fixture text",
+                    "N": "105#JGlyn9AujtWA4otuCjKAyEte4-WWsqRcAXCcbAp4NGo",
+                    "G": 4,
+                    "A": true,
+                    "GenreNotation": 0
+                  }
+                ]
+              },
+              "periodeParDefaut": {
+                "_T": 24,
+                "V": {
+                  "L": "Fixture text",
+                  "N": "105#La4qi6k-D9L4RNvrwvBkRB1Xx2X2ZlapmJmERoLOJVE"
+                }
+              }
+            },
+            {
+              "G": 19,
+              "listePeriodes": {
+                "_T": 24,
+                "V": [
+                  {
+                    "G": 1,
+                    "L": "Fixture text"
+                  },
+                  {
+                    "L": "Fixture text",
+                    "N": "105#La4qi6k-D9L4RNvrwvBkRB1Xx2X2ZlapmJmERoLOJVE",
+                    "G": 2,
+                    "A": true,
+                    "GenreNotation": 1
+                  },
+                  {
+                    "L": "Fixture text",
+                    "N": "105#nGtz9lJeFK59VTPYw0sz6KkEE1jsFCQxRWZ-puREnIE",
+                    "G": 2,
+                    "A": true,
+                    "GenreNotation": 1
+                  },
+                  {
+                    "L": "Fixture text",
+                    "N": "105#muz6uEJaXwypcI_4J7OG5DyNeASgi9M4THAJA1vpFXI",
+                    "G": 2,
+                    "A": true,
+                    "GenreNotation": 1
+                  }
+                ]
+              },
+              "periodeParDefaut": {
+                "_T": 24,
+                "V": {
+                  "L": "Fixture text",
+                  "N": "105#nGtz9lJeFK59VTPYw0sz6KkEE1jsFCQxRWZ-puREnIE"
+                }
+              }
+            },
+            {
+              "G": 230,
+              "listePeriodes": {
+                "_T": 24,
+                "V": [
+                  {
+                    "L": "Fixture text",
+                    "N": "105#La4qi6k-D9L4RNvrwvBkRB1Xx2X2ZlapmJmERoLOJVE",
+                    "G": 2,
+                    "A": true,
+                    "GenreNotation": 1
+                  },
+                  {
+                    "L": "Fixture text",
+                    "N": "105#nGtz9lJeFK59VTPYw0sz6KkEE1jsFCQxRWZ-puREnIE",
+                    "G": 2,
+                    "A": true,
+                    "GenreNotation": 1
+                  },
+                  {
+                    "L": "Fixture text",
+                    "N": "105#muz6uEJaXwypcI_4J7OG5DyNeASgi9M4THAJA1vpFXI",
+                    "G": 2,
+                    "A": true,
+                    "GenreNotation": 1
+                  },
+                  {
+                    "L": "Fixture text",
+                    "N": "105#JGlyn9AujtWA4otuCjKAyEte4-WWsqRcAXCcbAp4NGo",
+                    "G": 4,
+                    "A": true,
+                    "GenreNotation": 0
+                  }
+                ]
+              },
+              "periodeParDefaut": {
+                "_T": 24,
+                "V": {
+                  "L": "Fixture text",
+                  "N": "105#La4qi6k-D9L4RNvrwvBkRB1Xx2X2ZlapmJmERoLOJVE"
+                }
+              }
+            },
+            {
+              "G": 100,
+              "listePeriodes": {
+                "_T": 24,
+                "V": [
+                  {
+                    "L": "Fixture text",
+                    "N": "105#La4qi6k-D9L4RNvrwvBkRB1Xx2X2ZlapmJmERoLOJVE",
+                    "G": 2,
+                    "A": true,
+                    "GenreNotation": 1
+                  },
+                  {
+                    "L": "Fixture text",
+                    "N": "105#nGtz9lJeFK59VTPYw0sz6KkEE1jsFCQxRWZ-puREnIE",
+                    "G": 2,
+                    "A": true,
+                    "GenreNotation": 1
+                  },
+                  {
+                    "L": "Fixture text",
+                    "N": "105#muz6uEJaXwypcI_4J7OG5DyNeASgi9M4THAJA1vpFXI",
+                    "G": 2,
+                    "A": true,
+                    "GenreNotation": 1
+                  },
+                  {
+                    "L": "Fixture text",
+                    "N": "105#JGlyn9AujtWA4otuCjKAyEte4-WWsqRcAXCcbAp4NGo",
+                    "G": 4,
+                    "A": true,
+                    "GenreNotation": 0
+                  }
+                ]
+              },
+              "periodeParDefaut": {
+                "_T": 24,
+                "V": {
+                  "L": "Fixture text",
+                  "N": "105#La4qi6k-D9L4RNvrwvBkRB1Xx2X2ZlapmJmERoLOJVE"
+                }
+              }
+            },
+            {
+              "G": 219,
+              "listePeriodes": {
+                "_T": 24,
+                "V": [
+                  {
+                    "L": "Fixture text",
+                    "N": "105#La4qi6k-D9L4RNvrwvBkRB1Xx2X2ZlapmJmERoLOJVE",
+                    "G": 2,
+                    "A": true,
+                    "GenreNotation": 1
+                  },
+                  {
+                    "L": "Fixture text",
+                    "N": "105#nGtz9lJeFK59VTPYw0sz6KkEE1jsFCQxRWZ-puREnIE",
+                    "G": 2,
+                    "A": true,
+                    "GenreNotation": 1
+                  },
+                  {
+                    "L": "Fixture text",
+                    "N": "105#muz6uEJaXwypcI_4J7OG5DyNeASgi9M4THAJA1vpFXI",
+                    "G": 2,
+                    "A": true,
+                    "GenreNotation": 1
+                  },
+                  {
+                    "L": "Fixture text",
+                    "N": "105#JGlyn9AujtWA4otuCjKAyEte4-WWsqRcAXCcbAp4NGo",
+                    "G": 4,
+                    "A": true,
+                    "GenreNotation": 0
+                  }
+                ]
+              },
+              "periodeParDefaut": {
+                "_T": 24,
+                "V": {
+                  "L": "Fixture text",
+                  "N": "105#La4qi6k-D9L4RNvrwvBkRB1Xx2X2ZlapmJmERoLOJVE"
+                }
+              }
+            },
+            {
+              "G": 216,
+              "listePeriodes": {
+                "_T": 24,
+                "V": [
+                  {
+                    "L": "Fixture text",
+                    "N": "105#La4qi6k-D9L4RNvrwvBkRB1Xx2X2ZlapmJmERoLOJVE",
+                    "G": 2,
+                    "A": true,
+                    "GenreNotation": 1
+                  },
+                  {
+                    "L": "Fixture text",
+                    "N": "105#nGtz9lJeFK59VTPYw0sz6KkEE1jsFCQxRWZ-puREnIE",
+                    "G": 2,
+                    "A": true,
+                    "GenreNotation": 1
+                  },
+                  {
+                    "L": "Fixture text",
+                    "N": "105#muz6uEJaXwypcI_4J7OG5DyNeASgi9M4THAJA1vpFXI",
+                    "G": 2,
+                    "A": true,
+                    "GenreNotation": 1
+                  },
+                  {
+                    "L": "Fixture text",
+                    "N": "105#JGlyn9AujtWA4otuCjKAyEte4-WWsqRcAXCcbAp4NGo",
+                    "G": 4,
+                    "A": true,
+                    "GenreNotation": 0
+                  }
+                ]
+              },
+              "periodeParDefaut": {
+                "_T": 24,
+                "V": {
+                  "L": "Fixture text",
+                  "N": "105#nGtz9lJeFK59VTPYw0sz6KkEE1jsFCQxRWZ-puREnIE"
+                }
+              }
+            },
+            {
+              "G": 41,
+              "listePeriodes": {
+                "_T": 24,
+                "V": [
+                  {
+                    "L": "Fixture text",
+                    "N": "105#La4qi6k-D9L4RNvrwvBkRB1Xx2X2ZlapmJmERoLOJVE",
+                    "G": 2,
+                    "A": true,
+                    "GenreNotation": 1
+                  },
+                  {
+                    "L": "Fixture text",
+                    "N": "105#nGtz9lJeFK59VTPYw0sz6KkEE1jsFCQxRWZ-puREnIE",
+                    "G": 2,
+                    "A": true,
+                    "GenreNotation": 1
+                  },
+                  {
+                    "L": "Fixture text",
+                    "N": "105#muz6uEJaXwypcI_4J7OG5DyNeASgi9M4THAJA1vpFXI",
+                    "G": 2,
+                    "A": true,
+                    "GenreNotation": 1
+                  },
+                  {
+                    "L": "Fixture text",
+                    "N": "105#JGlyn9AujtWA4otuCjKAyEte4-WWsqRcAXCcbAp4NGo",
+                    "G": 4,
+                    "A": true,
+                    "GenreNotation": 0
+                  }
+                ]
+              },
+              "periodeParDefaut": {
+                "_T": 24,
+                "V": {
+                  "L": "Fixture text",
+                  "N": "105#La4qi6k-D9L4RNvrwvBkRB1Xx2X2ZlapmJmERoLOJVE"
+                }
+              }
+            },
+            {
+              "G": 111,
+              "listePeriodes": {
+                "_T": 24,
+                "V": [
+                  {
+                    "L": "Fixture text",
+                    "N": "105#La4qi6k-D9L4RNvrwvBkRB1Xx2X2ZlapmJmERoLOJVE",
+                    "G": 2,
+                    "A": true,
+                    "GenreNotation": 1,
+                    "datePublication": {
+                      "_T": 7,
+                      "V": "22/11/2026"
+                    }
+                  },
+                  {
+                    "L": "Fixture text",
+                    "N": "105#nGtz9lJeFK59VTPYw0sz6KkEE1jsFCQxRWZ-puREnIE",
+                    "G": 2,
+                    "A": true,
+                    "GenreNotation": 1,
+                    "datePublication": {
+                      "_T": 7,
+                      "V": "28/02/2027"
+                    }
+                  },
+                  {
+                    "L": "Fixture text",
+                    "N": "105#muz6uEJaXwypcI_4J7OG5DyNeASgi9M4THAJA1vpFXI",
+                    "G": 2,
+                    "A": true,
+                    "GenreNotation": 1,
+                    "datePublication": {
+                      "_T": 7,
+                      "V": "29/08/2027"
+                    }
+                  }
+                ]
+              },
+              "periodeParDefaut": {
+                "_T": 24,
+                "V": {
+                  "L": "Fixture text",
+                  "N": "105#nGtz9lJeFK59VTPYw0sz6KkEE1jsFCQxRWZ-puREnIE"
+                }
+              }
+            },
+            {
+              "G": 99,
+              "listePeriodes": {
+                "_T": 24,
+                "V": [
+                  {
+                    "L": "Fixture text",
+                    "N": "105#La4qi6k-D9L4RNvrwvBkRB1Xx2X2ZlapmJmERoLOJVE",
+                    "G": 2,
+                    "A": true,
+                    "GenreNotation": 1
+                  },
+                  {
+                    "L": "Fixture text",
+                    "N": "105#nGtz9lJeFK59VTPYw0sz6KkEE1jsFCQxRWZ-puREnIE",
+                    "G": 2,
+                    "A": true,
+                    "GenreNotation": 1
+                  },
+                  {
+                    "L": "Fixture text",
+                    "N": "105#muz6uEJaXwypcI_4J7OG5DyNeASgi9M4THAJA1vpFXI",
+                    "G": 2,
+                    "A": true,
+                    "GenreNotation": 1
+                  }
+                ]
+              },
+              "periodeParDefaut": {
+                "_T": 24,
+                "V": {
+                  "L": "Fixture text",
+                  "N": "105#nGtz9lJeFK59VTPYw0sz6KkEE1jsFCQxRWZ-puREnIE"
+                }
+              }
+            },
+            {
+              "G": 201,
+              "listePeriodes": {
+                "_T": 24,
+                "V": [
+                  {
+                    "L": "Fixture text",
+                    "N": "105#La4qi6k-D9L4RNvrwvBkRB1Xx2X2ZlapmJmERoLOJVE",
+                    "G": 2,
+                    "A": true,
+                    "GenreNotation": 1
+                  },
+                  {
+                    "L": "Fixture text",
+                    "N": "105#nGtz9lJeFK59VTPYw0sz6KkEE1jsFCQxRWZ-puREnIE",
+                    "G": 2,
+                    "A": true,
+                    "GenreNotation": 1
+                  },
+                  {
+                    "L": "Fixture text",
+                    "N": "105#muz6uEJaXwypcI_4J7OG5DyNeASgi9M4THAJA1vpFXI",
+                    "G": 2,
+                    "A": true,
+                    "GenreNotation": 1
+                  },
+                  {
+                    "L": "Fixture text",
+                    "N": "105#JGlyn9AujtWA4otuCjKAyEte4-WWsqRcAXCcbAp4NGo",
+                    "G": 4,
+                    "A": true,
+                    "GenreNotation": 0
+                  }
+                ]
+              },
+              "periodeParDefaut": {
+                "_T": 24,
+                "V": {
+                  "L": "Fixture text",
+                  "N": "105#nGtz9lJeFK59VTPYw0sz6KkEE1jsFCQxRWZ-puREnIE"
+                }
+              }
+            },
+            {
+              "G": 277,
+              "listePeriodes": {
+                "_T": 24,
+                "V": [
+                  {
+                    "L": "Fixture text",
+                    "N": "105#La4qi6k-D9L4RNvrwvBkRB1Xx2X2ZlapmJmERoLOJVE",
+                    "G": 2,
+                    "A": true,
+                    "GenreNotation": 1
+                  },
+                  {
+                    "L": "Fixture text",
+                    "N": "105#nGtz9lJeFK59VTPYw0sz6KkEE1jsFCQxRWZ-puREnIE",
+                    "G": 2,
+                    "A": true,
+                    "GenreNotation": 1
+                  },
+                  {
+                    "L": "Fixture text",
+                    "N": "105#muz6uEJaXwypcI_4J7OG5DyNeASgi9M4THAJA1vpFXI",
+                    "G": 2,
+                    "A": true,
+                    "GenreNotation": 1
+                  },
+                  {
+                    "L": "Fixture text",
+                    "N": "105#JGlyn9AujtWA4otuCjKAyEte4-WWsqRcAXCcbAp4NGo",
+                    "G": 4,
+                    "A": true,
+                    "GenreNotation": 0
+                  }
+                ]
+              },
+              "periodeParDefaut": {
+                "_T": 24,
+                "V": {
+                  "L": "Fixture text",
+                  "N": "105#nGtz9lJeFK59VTPYw0sz6KkEE1jsFCQxRWZ-puREnIE"
+                }
+              }
+            },
+            {
+              "G": 278,
+              "listePeriodes": {
+                "_T": 24,
+                "V": [
+                  {
+                    "L": "Fixture text",
+                    "N": "105#La4qi6k-D9L4RNvrwvBkRB1Xx2X2ZlapmJmERoLOJVE",
+                    "G": 2,
+                    "A": true,
+                    "GenreNotation": 1
+                  },
+                  {
+                    "L": "Fixture text",
+                    "N": "105#nGtz9lJeFK59VTPYw0sz6KkEE1jsFCQxRWZ-puREnIE",
+                    "G": 2,
+                    "A": true,
+                    "GenreNotation": 1
+                  },
+                  {
+                    "L": "Fixture text",
+                    "N": "105#muz6uEJaXwypcI_4J7OG5DyNeASgi9M4THAJA1vpFXI",
+                    "G": 2,
+                    "A": true,
+                    "GenreNotation": 1
+                  },
+                  {
+                    "L": "Fixture text",
+                    "N": "105#JGlyn9AujtWA4otuCjKAyEte4-WWsqRcAXCcbAp4NGo",
+                    "G": 4,
+                    "A": true,
+                    "GenreNotation": 0
+                  }
+                ]
+              },
+              "periodeParDefaut": {
+                "_T": 24,
+                "V": {
+                  "L": "Fixture text",
+                  "N": "105#nGtz9lJeFK59VTPYw0sz6KkEE1jsFCQxRWZ-puREnIE"
+                }
+              }
+            }
+          ]
+        },
+        "listeOngletsPourPiliers": {
+          "_T": 24,
+          "V": [
+            {
+              "G": 45,
+              "listePaliers": {
+                "_T": 24,
+                "V": [
+                  {
+                    "L": "Fixture text",
+                    "N": "100#O1PgGxi65VrAlNLrjzOgN4CJctJmgK-tl1OpbbkWcZY",
+                    "G": 27,
+                    "listePiliers": {
+                      "_T": 24,
+                      "V": [
+                        {
+                          "L": "Fixture text",
+                          "N": "107#PELnin9hGBESwjNNrDHs4B4PeUSKx7luOtTVfd73gbs",
+                          "G": 23,
+                          "P": 1,
+                          "estPilierLVE": false,
+                          "estSocleCommun": true
+                        },
+                        {
+                          "L": "Fixture text",
+                          "N": "107#NKGc22H86Ez6T877_pKGnZa-NO-K-dKvWc-3jFxRtEs",
+                          "G": 23,
+                          "P": 2,
+                          "estPilierLVE": true,
+                          "Service": {
+                            "_T": 24,
+                            "V": {
+                              "L": "Fixture text",
+                              "N": "131#pp2keeX6Raitz4C_LKbnMZ_xlYSQhhs3MtHZQvqh5Cc"
+                            }
+                          },
+                          "estSocleCommun": true
+                        },
+                        {
+                          "L": "Fixture text",
+                          "N": "107#ISMMm219TgYwJd1DnWJFLYwbmHLHjyM00LpGt3dix5A",
+                          "G": 23,
+                          "P": 3,
+                          "estPilierLVE": false,
+                          "estSocleCommun": true
+                        },
+                        {
+                          "L": "Fixture text",
+                          "N": "107#5Oj9Rs3a0M6wdTgAnnsOL3olG5-pZ8SbepyLgyHY4To",
+                          "G": 23,
+                          "P": 4,
+                          "estPilierLVE": false,
+                          "estSocleCommun": true
+                        },
+                        {
+                          "L": "Fixture text",
+                          "N": "107#p8lOSh4qs-pS75enQrdZEeFyn9GLUF1GD55gI77YNgo",
+                          "G": 23,
+                          "P": 5,
+                          "estPilierLVE": false,
+                          "estSocleCommun": true
+                        }
+                      ]
+                    }
+                  }
+                ]
+              }
+            },
+            {
+              "G": 249,
+              "listePaliers": {
+                "_T": 24,
+                "V": []
+              }
+            }
+          ]
+        },
+        "listeMatieresDeclarationDispense": {
+          "_T": 24,
+          "V": []
+        }
+      }
+    ],
+    "listeClassesDelegue": {
+      "_T": 24,
+      "V": [
+        {
+          "L": "Fixture text",
+          "N": "23#zSW8Ijar7JZWARSC9HcuXhf0aEFgPiuh6mwa6D2geZs",
+          "G": 1
+        }
+      ]
+    },
+    "estDelegue": true,
+    "estMembreCA": false,
+    "avecDiscussionResponsables": false,
+    "nbMaxJoursDeclarationAbsence": 30,
+    "listeNumerosUtiles": {
+      "_T": 24,
+      "V": []
+    },
+    "nbMaxJoursDeclarationDispCD": 30,
+    "nbMaxJoursDeclarationDispLD": 30
+  },
+  "listeInformationsEtablissements": {
+    "_T": 24,
+    "V": [
+      {
+        "L": "Fixture text",
+        "N": "50#hfACqLo0Ytlbm3TrcZFj7VYBWC5HpC923mmTZ0KG1RE",
+        "urlLogo": {
+          "_T": 23,
+          "V": "fixture-redacted"
+        },
+        "avecReferentsHarcelementPublie": true,
+        "listeReferentsHarcelement": {
+          "_T": 24,
+          "V": [
+            {
+              "L": "Fixture text",
+              "N": "106#EcUdEW7p-3-AAYJlcqB9PIBwKhb_PftJ4SWnlJnoX68",
+              "G": 34,
+              "strInfoComplementaire": "Assistant d'éducation",
+              "avecDiscussion": true
+            },
+            {
+              "L": "Fixture text",
+              "N": "106#v3l42nzIgEea98AZIYiZ5UdVJTO7oG11ENlMEDDAgyg",
+              "G": 34,
+              "strInfoComplementaire": "CPE",
+              "avecDiscussion": true
+            }
+          ]
+        },
+        "listeReferentsVieScolaire": {
+          "_T": 24,
+          "V": [
+            {
+              "L": "Fixture text",
+              "N": "106#DmLvwcZ-vfnTFvpbgUspSj8s1gmfh8xrOMh2zQMHNAY",
+              "G": 34,
+              "strInfoComplementaire": "CPE",
+              "avecDiscussion": true
+            },
+            {
+              "L": "Fixture text",
+              "N": "106#zIC7M-mee3SS7AjTdJBASvR-5YYS7TLNmqLKlKKIlRQ",
+              "G": 34,
+              "avecDiscussion": true
+            },
+            {
+              "L": "Fixture text",
+              "N": "106#Be5GY7yO_nEVM347YckdbE8pAbrtih8HRBU85dGpm5Q",
+              "G": 34,
+              "strInfoComplementaire": "CPE",
+              "avecDiscussion": true
+            },
+            {
+              "L": "Fixture text",
+              "N": "106#v3l42nzIgEea98AZIYiZ5UdVJTO7oG11ENlMEDDAgyg",
+              "G": 34,
+              "strInfoComplementaire": "CPE",
+              "avecDiscussion": true
+            }
+          ]
+        },
+        "Coordonnees": {
+          "Adresse1": "Fixture text",
+          "Adresse2": "",
+          "Adresse3": "",
+          "Adresse4": "",
+          "CodePostal": "Fixture text",
+          "LibellePostal": "",
+          "LibelleVille": "Marseille",
+          "Province": "",
+          "Pays": "",
+          "SiteInternet": ""
+        },
+        "avecInformations": true
+      }
+    ]
+  },
+  "listeMotifsAbsences": {
+    "_T": 24,
+    "V": [
+      {
+        "L": "Fixture text",
+        "N": "89#unngwYt16Vn0lNq0065gN3U7lMrWvVNEM8igbxyIWE4"
+      },
+      {
+        "L": "Fixture text",
+        "N": "89#kle2ye8cGcaDOn-TWHHiEVRVyg0id6kuLEwtfh46uSs"
+      },
+      {
+        "L": "Fixture text",
+        "N": "89#WhpydVb4VWxDYQlvHBM_B9yZOXcZK5qO9MwLUccbsiU"
+      },
+      {
+        "L": "Fixture text",
+        "N": "89#HUUgkP476_o-CxhFErZk6DXDFvPMNMC8DkZaNyMaW-k"
+      }
+    ]
+  },
+  "listeMotifsRetards": {
+    "_T": 24,
+    "V": [
+      {
+        "L": "Fixture text",
+        "N": "90#eEUjqmEDupqkcHQ8dxio_jR_S5gWuH2UYtcVxxguyNo"
+      },
+      {
+        "L": "Fixture text",
+        "N": "90#SADeTm8dZLeKkfqwhAvvLPBgEDDPJiLU1PSpQQby4q0"
+      },
+      {
+        "L": "Fixture text",
+        "N": "90#R4AeIuqDAYYzhwXzX5mgEj6pMY2lkOfI_sBsiuLdk90"
+      }
+    ]
+  },
+  "parametresUtilisateur": {
+    "version": 1,
+    "EDT": {
+      "afficherCoursAnnules": true,
+      "axeInverseEDT": false,
+      "axeInversePlanningHebdo": true,
+      "axeInversePlanningJour": false,
+      "axeInversePlanningJour2": false,
+      "nbJours": 0,
+      "nbRessources": 0,
+      "nbJoursEDT": 0,
+      "nbSequences": 0
+    },
+    "Communication": {
+      "DiscussionNonLues": false
+    }
+  },
+  "autorisationsSession": {
+    "fonctionnalites": {
+      "gestionTwitter": true,
+      "attestationEtendue": false,
+      "gestionARBulletins": true
+    }
+  },
+  "autorisations": {
+    "AvecDiscussion": true,
+    "AvecDiscussionPersonnels": true,
+    "AvecDiscussionProfesseurs": true,
+    "AvecDiscussionParents": true,
+    "AvecDeclarerUneAbsence": true,
+    "avecJustificationAbsence": true,
+    "avecJustificationRetard": true,
+    "AvecDeclarerDispensePonctuelle": true,
+    "AvecDeclarerDispenseLongue": true,
+    "accesDecrochage": true,
+    "incidents": {},
+    "intendance": {},
+    "services": {},
+    "avecDroitDeconnexionMessagerie": true,
+    "cours": {
+      "domaineConsultationEDT": {
+        "_T": 8,
+        "V": "[1..62]"
+      },
+      "domaineModificationCours": {
+        "_T": 8,
+        "V": "[]"
+      },
+      "masquerPartiesDeClasse": true
+    },
+    "avecFonctionnalitesOptionnellesCasier": true,
+    "tailleMaxDocJointEtablissement": 5242880.0,
+    "tailleTravailAFaire": 1000,
+    "tailleCirconstance": 10000,
+    "tailleCommentaire": 1000,
+    "compte": {
+      "avecInformationsPersonnelles": true,
+      "avecSaisieInfosPersoCoordonnees": true,
+      "avecSaisieInfosPersoAutorisations": true
+    },
+    "autoriserImpressionBulletinReleveBrevet": true
+  },
+  "infosDroitDeconnexion": {
+    "notes": {
+      "heurePublicationNote": 7,
+      "nombreJoursDecalagePublicationNote": 1
+    },
+    "taf": {
+      "heureDebutDesactivationPublication": 20,
+      "heureFinDesactivationPublication": 7
+    },
+    "messagerie": {
+      "listeJoursOuvresDeconnexion": [
+        "lundi",
+        "mardi",
+        "mercredi",
+        "jeudi",
+        "vendredi"
+      ],
+      "listeJoursNonOuvresDeconnexion": [
+        "samedi",
+        "dimanche"
+      ],
+      "avecJourFerieDeconnexion": true,
+      "heureAvantDeconnexion": 7,
+      "heureApresDeconnexion": 20
+    }
+  },
+  "autorisationKiosque": true,
+  "tabEtablissementsModeleGrille": [],
+  "listeOnglets": [
+    {
+      "G": 7
+    },
+    {
+      "G": 16
+    },
+    {
+      "G": 61,
+      "Onglet": [
+        {
+          "G": 89
+        },
+        {
+          "G": 88
+        },
+        {
+          "G": 275
+        },
+        {
+          "G": 250
+        }
+      ]
+    },
+    {
+      "G": 5,
+      "Onglet": [
+        {
+          "G": 37
+        },
+        {
+          "G": 19
+        }
+      ]
+    },
+    {
+      "G": 3,
+      "Onglet": [
+        {
+          "G": 198
+        },
+        {
+          "G": 12
+        },
+        {
+          "G": 13
+        },
+        {
+          "G": 41
+        },
+        {
+          "G": 227
+        }
+      ]
+    },
+    {
+      "G": 55,
+      "Onglet": [
+        {
+          "G": 201
+        },
+        {
+          "G": 100
+        },
+        {
+          "G": 228
+        }
+      ]
+    },
+    {
+      "G": 90
+    },
+    {
+      "G": 52,
+      "Onglet": [
+        {
+          "G": 288
+        },
+        {
+          "G": 42
+        },
+        {
+          "G": 101
+        }
+      ]
+    },
+    {
+      "G": 40,
+      "Onglet": [
+        {
+          "G": 15
+        }
+      ]
+    },
+    {
+      "G": 2,
+      "Onglet": [
+        {
+          "G": 131
+        },
+        {
+          "G": 8
+        },
+        {
+          "G": 284
+        },
+        {
+          "G": 9
+        },
+        {
+          "G": 10
+        }
+      ]
+    },
+    {
+      "G": 6,
+      "Onglet": [
+        {
+          "G": 49
+        },
+        {
+          "G": 22
+        },
+        {
+          "G": 148
+        }
+      ]
+    }
+  ],
+  "listeOngletsInvisibles": [
+    227,
+    228,
+    250
+  ],
+  "listeOngletsNotification": [
+    131,
+    148,
+    8,
+    275
+  ]
+}

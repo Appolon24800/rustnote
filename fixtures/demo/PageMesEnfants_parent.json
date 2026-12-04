@@ -1,0 +1,118 @@
+{
+  "mangeALaCantine": true,
+  "droitImage": {
+    "autoriser": false
+  },
+  "numeroINE": "fixture-redacted",
+  "informationsCompte": {
+    "_T": 24,
+    "V": {
+      "Identifiant": "31CEA2E718258CFBEBC72C39780CFECB",
+      "MotDePasse": "3452FEF71E35FC73F5125530ED88649C"
+    }
+  },
+  "infosMedicales": {
+    "_T": 24,
+    "V": {
+      "estConsultable": false,
+      "autoriseHospitalisation": false,
+      "autoriseConsultationAllergies": false,
+      "medecin": {}
+    }
+  },
+  "allergies": {
+    "_T": 24,
+    "V": {
+      "autoriseConsultationAllergies": false,
+      "listeAllergenes": {
+        "_T": 24,
+        "V": [
+          {
+            "L": "Fixture text",
+            "N": "62#H_NVvRE62pPrmE6uYB0XpFclaQ_9ZQEFI0yZRC1vMrE",
+            "Actif": false,
+            "estAlimentaire": false
+          },
+          {
+            "L": "Fixture text",
+            "N": "62#bqCLIxUEeAlWm5ila8T-bzbeWmuQKaRbV7lBi9TkORg",
+            "Actif": false,
+            "estAlimentaire": true
+          },
+          {
+            "L": "Fixture text",
+            "N": "62#RLK90MxuejDoahSxNUypfBhK5sGR_2u9SZCZgT6nBgg",
+            "Actif": false,
+            "estAlimentaire": false
+          },
+          {
+            "L": "Fixture text",
+            "N": "62#OexK1qErajIvY5xSp8ckFbiAO2QQSUwrf_aUlLMOVCY",
+            "Actif": false,
+            "estAlimentaire": false
+          },
+          {
+            "L": "Fixture text",
+            "N": "62#mYkyx8K9aLx4X02iPVTGXOqeOqsoZpNuquJsluZyQ1w",
+            "Actif": false,
+            "estAlimentaire": false
+          }
+        ]
+      }
+    }
+  },
+  "allergiesModifiables": true,
+  "autorisationSortie": {
+    "_T": 24,
+    "V": {
+      "listeAutorisationsSortie": {
+        "_T": 24,
+        "V": [
+          {
+            "L": "Fixture text",
+            "N": "15#PJrRH9mWJY_pIxZRlE0jeuKOZN2yTASBfDteShtjk20",
+            "descriptif": "Fixture text",
+            "listeDetailHoraires": [
+              "Ouverture à 08h00",
+              "Fermeture à 18h00"
+            ]
+          },
+          {
+            "L": "Fixture text",
+            "N": "15#mNdIzf18Phz0beuTBeGL6nzUe8BwVF6h52Sf3Z9mm4k",
+            "descriptif": "Fixture text",
+            "listeDetailHoraires": []
+          },
+          {
+            "L": "Fixture text",
+            "N": "15#Uds0TiZ4x3vvE5e0doF2_lc9Xce5P30lEcyDhr51dfk",
+            "descriptif": "Fixture text",
+            "listeDetailHoraires": []
+          }
+        ]
+      },
+      "avecSaisie": false,
+      "selectionEleve": {
+        "_T": 24,
+        "V": {
+          "N": "15#PJrRH9mWJY_pIxZRlE0jeuKOZN2yTASBfDteShtjk20"
+        }
+      }
+    }
+  },
+  "listeProjets": {
+    "_T": 24,
+    "V": []
+  },
+  "restrictionsAlimentaires": {
+    "_T": 24,
+    "V": [
+      {
+        "L": "Fixture text",
+        "N": "62#TecYACARTTn5si8ndXmCqynfyrrOvQ8nLloUXRi5xGc",
+        "Actif": false
+      }
+    ]
+  },
+  "regimesAlimentairesModifiables": true
+}

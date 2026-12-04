@@ -1,0 +1,367 @@
+{
+  "nbMaxJoursDeclarationAbsence": 30,
+  "autorisations": {
+    "absence": true,
+    "saisieMotifAbsence": false,
+    "retard": true,
+    "saisieMotifRetard": false,
+    "dispense": true,
+    "punition": true,
+    "exclusion": true,
+    "sanction": true,
+    "mesureConservatoire": true,
+    "infirmerie": true,
+    "absenceRepas": true,
+    "absenceInternat": true,
+    "retardInternat": true,
+    "observation": true,
+    "incident": true,
+    "totalHeuresManquees": true
+  },
+  "listeAbsences": {
+    "_T": 24,
+    "V": [
+      {
+        "N": "1#98IHCGmh0CCDmU58UcOQ9nx_y7VEaZzuChQOuYkGrAU",
+        "G": 13,
+        "dateDebut": {
+          "_T": 7,
+          "V": "08/09/2026 08:00:00"
+        },
+        "dateFin": {
+          "_T": 7,
+          "V": "14/09/2026 18:00:00"
+        },
+        "ouverte": false,
+        "reglee": false,
+        "estMotifNonEncoreConnu": false,
+        "justifie": true,
+        "aJustifierParParents": false,
+        "etatJustification": 0,
+        "NbrHeures": "25h00",
+        "NbrJours": 9.0,
+        "listeMotifs": {
+          "_T": 24,
+          "V": [
+            {
+              "L": "Fixture text",
+              "N": "89#2x-fx7oqr3UeGQV551eVv3hN9CQ62ohtZYw7s0eiRPk"
+            }
+          ]
+        },
+        "page": {
+          "Onglet": 19,
+          "membre": {
+            "_T": 24,
+            "V": {
+              "L": "Fixture text",
+              "N": "46#s7ynpkYeIfS9OdfpXqQpM4E0VIivK-zRuoUvk2E9ug4",
+              "P": 320
+            }
+          },
+          "Absence": 13,
+          "message": ""
+        }
+      },
+      {
+        "N": "127#A_dffUpEhWlcDBfsCASBRTg-6ynChUc5CApc_MvpMxM",
+        "G": 14,
+        "date": {
+          "_T": 7,
+          "V": "22/10/2026 08:00:00"
+        },
+        "reglee": true,
+        "duree": 5,
+        "estMotifNonEncoreConnu": false,
+        "justifie": true,
+        "aJustifierParParents": false,
+        "justification": "",
+        "etatJustification": 0,
+        "listeMotifs": {
+          "_T": 24,
+          "V": [
+            {
+              "L": "Fixture text",
+              "N": "90#xETUG8ETzTgZsdmWlLzAqJI0xBB9jwG-Di0gCRl9-MA"
+            }
+          ]
+        },
+        "page": {
+          "Onglet": 19,
+          "membre": {
+            "_T": 24,
+            "V": {
+              "L": "Fixture text",
+              "N": "46#s7ynpkYeIfS9OdfpXqQpM4E0VIivK-zRuoUvk2E9ug4",
+              "P": 320
+            }
+          },
+          "Absence": 14,
+          "message": ""
+        }
+      },
+      {
+        "N": "35#148LXkTbLOysZEgvaBRJ7LnYuA4YMBpm6fOOiGiPu60",
+        "G": 40,
+        "matiere": {
+          "_T": 24,
+          "V": {
+            "L": "Fixture text",
+            "N": "79#aPZR5vj8dUMoCUFOW1kUXxU-2GVnfGDKDdpr6iY9W3k"
+          }
+        },
+        "dateDebut": {
+          "_T": 7,
+          "V": "02/12/2026 08:00:00"
+        },
+        "dateFin": {
+          "_T": 7,
+          "V": "04/12/2026 08:30:00"
+        },
+        "strGenreDispense": "Dispense sur une matière",
+        "justifie": true
+      },
+      {
+        "N": "130#0j9pwehTQ20MiB8RxT7-6CHp4zVtQEEagkob7rE4dL4",
+        "G": 42,
+        "estLieAUnIncident": false,
+        "dateDemande": {
+          "_T": 7,
+          "V": "09/09/2026 13:42:37"
+        },
+        "nature": {
+          "_T": 24,
+          "V": {
+            "L": "Fixture text",
+            "N": "99#A-rlYnZBmNNXpOnGbo-rUP_G8_3X01vrAyeMKCZ2tNI",
+            "G": 0
+          }
+        },
+        "estUneExclusion": false,
+        "listeMotifs": {
+          "_T": 24,
+          "V": [
+            {
+              "L": "Fixture text",
+              "N": "94#Lqtt9pWpMsb_qzFUNg5Uq01APFuUPmIw9Z4-zIu_P9g"
+            }
+          ]
+        },
+        "commentaire": "",
+        "circonstances": "",
+        "documentsCirconstances": {
+          "_T": 24,
+          "V": []
+        },
+        "decideur": {
+          "_T": 24,
+          "V": {
+            "N": "0",
+            "G": 2,
+            "fonction": {
+              "_T": 24,
+              "V": {
+                "N": "0"
+              }
+            }
+          }
+        },
+        "dateDebut": {
+          "_T": 7,
+          "V": "31/08/2026"
+        },
+        "dateFin": {
+          "_T": 7,
+          "V": "31/08/2026"
+        },
+        "demandeur": {
+          "_T": 24,
+          "V": {
+            "L": "Fixture text",
+            "N": "106#sdYyo0AWIyc2gQ00qnIC7itIlJZ6zThGhz4x-qEyc6A",
+            "G": 2,
+            "fonction": {
+              "_T": 24,
+              "V": {
+                "N": "0"
+              }
+            }
+          }
+        },
+        "duree": 0.0,
+        "page": {
+          "Onglet": 19,
+          "membre": {
+            "_T": 24,
+            "V": {
+              "L": "Fixture text",
+              "N": "46#s7ynpkYeIfS9OdfpXqQpM4E0VIivK-zRuoUvk2E9ug4",
+              "P": 320
+            }
+          },
+          "Absence": 42,
+          "message": ""
+        }
+      },
+      {
+        "N": "130#ES4UStD2uwgP21zX-c0rgXn6gYxtkb6cLzz8r9I9fYk",
+        "G": 71,
+        "estLieAUnIncident": false,
+        "dateDemande": {
+          "_T": 7,
+          "V": "09/09/2026 13:41:06"
+        },
+        "nature": {
+          "_T": 24,
+          "V": {
+            "L": "Fixture text",
+            "N": "99#5bWOygM0D0qTS-4r1MrbtU_jP234VfKkaO6J1CMbW_o",
+            "G": 10
+          }
+        },
+        "estUneExclusion": true,
+        "listeMotifs": {
+          "_T": 24,
+          "V": [
+            {
+              "L": "Fixture text",
+              "N": "94#Lqtt9pWpMsb_qzFUNg5Uq01APFuUPmIw9Z4-zIu_P9g"
+            }
+          ]
+        },
+        "commentaire": "",
+        "circonstances": "",
+        "documentsCirconstances": {
+          "_T": 24,
+          "V": []
+        },
+        "decideur": {
+          "_T": 24,
+          "V": {
+            "N": "0",
+            "G": 2,
+            "fonction": {
+              "_T": 24,
+              "V": {
+                "N": "0"
+              }
+            }
+          }
+        },
+        "dateDebut": {
+          "_T": 7,
+          "V": "11/11/2027 08:00:00"
+        },
+        "dateFin": {
+          "_T": 7,
+          "V": "16/11/2027 18:00:00"
+        },
+        "demandeur": {
+          "_T": 24,
+          "V": {
+            "L": "Fixture text",
+            "N": "106#sdYyo0AWIyc2gQ00qnIC7itIlJZ6zThGhz4x-qEyc6A",
+            "G": 2,
+            "fonction": {
+              "_T": 24,
+              "V": {
+                "N": "0"
+              }
+            }
+          }
+        },
+        "duree": 6.0,
+        "interditAcces": {
+          "_T": 26,
+          "V": "[1,2]"
+        }
+      }
+    ]
+  },
+  "Matieres": {
+    "_T": 24,
+    "V": [
+      {
+        "L": "Fixture text",
+        "N": "79#ddkHAXcMaJkbkWvIX6wbj-44xXP3Kx1wvIJfuN-T7sg",
+        "G": 16,
+        "P": 1,
+        "regroupement": 0,
+        "dansRegroupement": 0,
+        "suivi": 356400,
+        "absence": 75600,
+        "excluCours": 0,
+        "excluEtab": 0
+      },
+      {
+        "L": "Fixture text",
+        "N": "86#l6vcTHcqQmHKb2AXNxl52SSVeNIiUry3LYboiXraSIE",
+        "P": 12,
+        "regroupement": 1,
+        "dansRegroupement": 0,
+        "suivi": 360000,
+        "absence": 75600,
+        "excluCours": 0,
+        "excluEtab": 0
+      },
+      {
+        "L": "Fixture text",
+        "N": "79#n2XNXnry2dUGypSxDERG3oJ2jXzCwOzyxY7OVw9UQ1A",
+        "G": 16,
+        "P": 13,
+        "regroupement": 0,
+        "dansRegroupement": 1,
+        "pere": {
+          "_T": 24,
+          "V": {
+            "L": "Fixture text",
+            "N": "86#l6vcTHcqQmHKb2AXNxl52SSVeNIiUry3LYboiXraSIE"
+          }
+        },
+        "suivi": 244800,
+        "absence": 43200,
+        "excluCours": 0,
+        "excluEtab": 0
+      },
+      {
+        "L": "Fixture text",
+        "N": "79#HLINEWIp1KSWF68jrLokggE-HyNFqwQdJyKY_-JCEuY",
+        "G": 16,
+        "P": 2,
+        "regroupement": 0,
+        "dansRegroupement": 0,
+        "suivi": 115200,
+        "absence": 32400,
+        "excluCours": 0,
+        "excluEtab": 0
+      },
+      {
+        "L": "Fixture text",
+        "N": "79#aPZR5vj8dUMoCUFOW1kUXxU-2GVnfGDKDdpr6iY9W3k",
+        "G": 16,
+        "P": 3,
+        "regroupement": 0,
+        "dansRegroupement": 0,
+        "suivi": 342000,
+        "absence": 68400,
+        "excluCours": 0,
+        "excluEtab": 0
+      }
+    ]
+  },
+  "listeRecapitulatifs": {
+    "_T": 24,
+    "V": [
+      {
+        "G": 13,
+        "NombreTotal": 61.0,
+        "NbrHeures": "166h30",
+        "NombreNonJustifie": 10.0
+      }
+    ]
+  },
+  "listeSanctionUtilisateur": {
+    "_T": 24,
+    "V": []
+  }
+}

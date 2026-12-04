@@ -1,0 +1,793 @@
+{
+  "maquette": {
+    "genreJauge": 1,
+    "listeBulletins": {
+      "_T": 24,
+      "V": [
+        {
+          "G": 0,
+          "L": "Fixture text"
+        }
+      ]
+    },
+    "avecNiveauxMaitrises": true,
+    "avecNiveauxPositionnements": true,
+    "afficherNRPlusMoyenne": false,
+    "avecLigneTotal": false
+  },
+  "listeColonnes": {
+    "_T": 24,
+    "V": [
+      {
+        "G": 0,
+        "L": "Fixture text",
+        "hint": ""
+      },
+      {
+        "G": 2,
+        "L": "Fixture text",
+        "hint": ""
+      },
+      {
+        "G": 3,
+        "L": "Fixture text",
+        "hint": ""
+      },
+      {
+        "G": 8,
+        "L": "Fixture text",
+        "hint": "Fixture text"
+      },
+      {
+        "G": 14,
+        "L": "Fixture text",
+        "hint": ""
+      }
+    ]
+  },
+  "positionnementClasse": 0,
+  "positionnementSansNote": 1,
+  "avecAppreciationsSurRegroupement": false,
+  "listeLignes": {
+    "_T": 24,
+    "V": [
+      {
+        "L": "Fixture text",
+        "N": "131#cwYjT1eh_4SDSVnks6WhIDWU1XHsxnEvKSrSDVXBHm4",
+        "G": 1,
+        "P": 1,
+        "imprimable": true,
+        "strServiceEtProf": {
+          "_T": 27,
+          "V": "<p>Fixture text</p>"
+        },
+        "service": "ANGLAIS LV1",
+        "couleur": "#E0E5A4",
+        "estDansRegroupement": false,
+        "relationsESI": [
+          {
+            "N": "119#Vt34JBtNeWPMfnimYPMWZuLo7CeBwhaALEfB0hbAFGc"
+          },
+          {
+            "N": "119#AB8an2Z6xKS-4_4uA5ylg_Wn84Ok9bqE8lucNrNOkt4"
+          },
+          {
+            "N": "119#SUo-pLMqtSCj9-5YzcBUC7QbBvUO7xweLPRCWfIVgSg"
+          },
+          {
+            "N": "119#YKt1y4nNosQ6IIcbcmS2cA5V7cL7pO1Zslx1WzGBw5Y"
+          },
+          {
+            "N": "119#H5Vd_rMTgnVVuhcgOt2mwj7XiUaM-OH0TQ4GwWLsTko"
+          }
+        ],
+        "hintNiveaux": {
+          "_T": 27,
+          "V": "2 Presque maîtrisé\r\n3 Maîtrise satisfaisante\r\n1 Très bonne maîtrise"
+        },
+        "listeNiveaux": {
+          "_T": 24,
+          "V": [
+            {
+              "L": "Fixture text",
+              "N": "93#rBVYwJnNFr3vf7_7EwSjfic57t1gUE2rX86E0G9-SyY",
+              "G": 10,
+              "nbr": 0
+            },
+            {
+              "L": "Fixture text",
+              "N": "93#rEgl4NEp87znYiJ8KG6KRdf1zv3TN70ZuTevVceaWbM",
+              "G": 9,
+              "nbr": 0
+            },
+            {
+              "L": "Fixture text",
+              "N": "93#PCXcbzJBO0zBKoxCfgVcp9hxR05w-zZPIypADBS34Ro",
+              "G": 7,
+              "nbr": 0
+            },
+            {
+              "L": "Fixture text",
+              "N": "93#2eJpUBwwDXAWIK9kgHUJ9vR7jDlLF-UXB2VEJboQoBg",
+              "G": 6,
+              "nbr": 0
+            },
+            {
+              "L": "Fixture text",
+              "N": "93#5pTY-c4AyyBy0osmseWLuSXUBPlGtWCwpY54D0WrV7Y",
+              "G": 5,
+              "nbr": 0
+            },
+            {
+              "L": "Fixture text",
+              "N": "93#cNH3CTUmKNz_I5yvJOj83avqrprcz55_Az8SPFzLq28",
+              "G": 4,
+              "nbr": 0
+            },
+            {
+              "L": "Fixture text",
+              "N": "93#q3ONpCm5A9zfmQBUlfsjaVyZN1QV_g4ibL-iWS-U1Zk",
+              "G": 3,
+              "nbr": 2
+            }
+          ]
+        },
+        "posLSUNiveau": {
+          "_T": 24,
+          "V": {
+            "L": "Fixture text",
+            "N": "93#jA3lggTY0ySbaBI_Vakhc64VjEWiuVSOnM59JPHd--Y",
+            "G": 2
+          }
+        },
+        "posNiveauEditable": false,
+        "appreciationA": "Fixture text",
+        "appAEditable": false
+      },
+      {
+        "L": "Fixture text",
+        "N": "131#cwYjT1eh_4SDSVnks6WhIDWU1XHsxnEvKSrSDVXBHm4",
+        "G": 3,
+        "P": 2,
+        "imprimable": true,
+        "estDansRegroupement": false,
+        "elementCompetence": {
+          "_T": 24,
+          "V": {
+            "L": "Fixture text",
+            "N": "25#sqtRjKMqUn7n14PYcKHKm8hYchjKlLRP0DzABx-Whas",
+            "G": 25
+          }
+        },
+        "strElmtCompetence": "D1.2, D2 - Comprendre des mots familiers et des expressions très courantes",
+        "relationsESI": [
+          {
+            "N": "119#Vt34JBtNeWPMfnimYPMWZuLo7CeBwhaALEfB0hbAFGc"
+          },
+          {
+            "N": "119#YKt1y4nNosQ6IIcbcmS2cA5V7cL7pO1Zslx1WzGBw5Y"
+          }
+        ],
+        "hintNiveaux": {
+          "_T": 27,
+          "V": "2 Maîtrise satisfaisante"
+        },
+        "listeNiveaux": {
+          "_T": 24,
+          "V": [
+            {
+              "L": "Fixture text",
+              "N": "93#rBVYwJnNFr3vf7_7EwSjfic57t1gUE2rX86E0G9-SyY",
+              "G": 10,
+              "nbr": 0
+            },
+            {
+              "L": "Fixture text",
+              "N": "93#rEgl4NEp87znYiJ8KG6KRdf1zv3TN70ZuTevVceaWbM",
+              "G": 9,
+              "nbr": 0
+            },
+            {
+              "L": "Fixture text",
+              "N": "93#PCXcbzJBO0zBKoxCfgVcp9hxR05w-zZPIypADBS34Ro",
+              "G": 7,
+              "nbr": 0
+            },
+            {
+              "L": "Fixture text",
+              "N": "93#2eJpUBwwDXAWIK9kgHUJ9vR7jDlLF-UXB2VEJboQoBg",
+              "G": 6,
+              "nbr": 0
+            },
+            {
+              "L": "Fixture text",
+              "N": "93#5pTY-c4AyyBy0osmseWLuSXUBPlGtWCwpY54D0WrV7Y",
+              "G": 5,
+              "nbr": 0
+            },
+            {
+              "L": "Fixture text",
+              "N": "93#cNH3CTUmKNz_I5yvJOj83avqrprcz55_Az8SPFzLq28",
+              "G": 4,
+              "nbr": 0
+            },
+            {
+              "L": "Fixture text",
+              "N": "93#q3ONpCm5A9zfmQBUlfsjaVyZN1QV_g4ibL-iWS-U1Zk",
+              "G": 3,
+              "nbr": 0
+            }
+          ]
+        }
+      },
+      {
+        "L": "Fixture text",
+        "N": "131#oXj39ivPb5wVcC-ZOnVKvz912C8-4-dSqA12Z31xPFs",
+        "G": 2,
+        "P": 9,
+        "imprimable": true,
+        "estDansRegroupement": false,
+        "elementCompetence": {
+          "_T": 24,
+          "V": {
+            "L": "Fixture text",
+            "N": "44#iH6hsYG05jtuqxROuXwgjJIdK0YA2E8oklC3Zq-yqWo",
+            "G": 24
+          }
+        },
+        "strElmtCompetence": "D1.4 - Développer sa motricité et construire un langage du corps",
+        "relationsESI": [
+          {
+            "N": "119#iM4b2LcMXataNxfqeUQKcA9KflVgpLVI1eHeIh_trWA"
+          }
+        ],
+        "hintNiveaux": {
+          "_T": 27,
+          "V": "1 Maîtrise satisfaisante"
+        },
+        "listeNiveaux": {
+          "_T": 24,
+          "V": [
+            {
+              "L": "Fixture text",
+              "N": "93#rBVYwJnNFr3vf7_7EwSjfic57t1gUE2rX86E0G9-SyY",
+              "G": 10,
+              "nbr": 0
+            },
+            {
+              "L": "Fixture text",
+              "N": "93#rEgl4NEp87znYiJ8KG6KRdf1zv3TN70ZuTevVceaWbM",
+              "G": 9,
+              "nbr": 0
+            },
+            {
+              "L": "Fixture text",
+              "N": "93#PCXcbzJBO0zBKoxCfgVcp9hxR05w-zZPIypADBS34Ro",
+              "G": 7,
+              "nbr": 0
+            },
+            {
+              "L": "Fixture text",
+              "N": "93#2eJpUBwwDXAWIK9kgHUJ9vR7jDlLF-UXB2VEJboQoBg",
+              "G": 6,
+              "nbr": 0
+            },
+            {
+              "L": "Fixture text",
+              "N": "93#5pTY-c4AyyBy0osmseWLuSXUBPlGtWCwpY54D0WrV7Y",
+              "G": 5,
+              "nbr": 0
+            },
+            {
+              "L": "Fixture text",
+              "N": "93#cNH3CTUmKNz_I5yvJOj83avqrprcz55_Az8SPFzLq28",
+              "G": 4,
+              "nbr": 0
+            },
+            {
+              "L": "Fixture text",
+              "N": "93#q3ONpCm5A9zfmQBUlfsjaVyZN1QV_g4ibL-iWS-U1Zk",
+              "G": 3,
+              "nbr": 0
+            }
+          ]
+        }
+      },
+      {
+        "N": "0",
+        "G": 0,
+        "P": 86,
+        "imprimable": true,
+        "strServiceEtProf": {
+          "_T": 27,
+          "V": "Fixture text"
+        }
+      },
+      {
+        "L": "Fixture text",
+        "N": "131#cwYjT1eh_4SDSVnks6WhIDWU1XHsxnEvKSrSDVXBHm4",
+        "G": 3,
+        "P": 3,
+        "imprimable": true,
+        "estDansRegroupement": false,
+        "elementCompetence": {
+          "_T": 24,
+          "V": {
+            "L": "Fixture text",
+            "N": "25#OLKur7rJIIL-JHYPgzoLqTpTOtsWY-jtAKK0xeBzI34",
+            "G": 25
+          }
+        },
+        "strElmtCompetence": "D1.2, D2, D3 - Utiliser des expressions et des phrases simples pour parler de soi",
+        "relationsESI": [
+          {
+            "N": "119#AB8an2Z6xKS-4_4uA5ylg_Wn84Ok9bqE8lucNrNOkt4"
+          },
+          {
+            "N": "119#H5Vd_rMTgnVVuhcgOt2mwj7XiUaM-OH0TQ4GwWLsTko"
+          }
+        ],
+        "hintNiveaux": {
+          "_T": 27,
+          "V": "1 Presque maîtrisé\r\n1 Maîtrise satisfaisante"
+        },
+        "listeNiveaux": {
+          "_T": 24,
+          "V": [
+            {
+              "L": "Fixture text",
+              "N": "93#rBVYwJnNFr3vf7_7EwSjfic57t1gUE2rX86E0G9-SyY",
+              "G": 10,
+              "nbr": 0
+            },
+            {
+              "L": "Fixture text",
+              "N": "93#rEgl4NEp87znYiJ8KG6KRdf1zv3TN70ZuTevVceaWbM",
+              "G": 9,
+              "nbr": 0
+            },
+            {
+              "L": "Fixture text",
+              "N": "93#PCXcbzJBO0zBKoxCfgVcp9hxR05w-zZPIypADBS34Ro",
+              "G": 7,
+              "nbr": 0
+            },
+            {
+              "L": "Fixture text",
+              "N": "93#2eJpUBwwDXAWIK9kgHUJ9vR7jDlLF-UXB2VEJboQoBg",
+              "G": 6,
+              "nbr": 0
+            },
+            {
+              "L": "Fixture text",
+              "N": "93#5pTY-c4AyyBy0osmseWLuSXUBPlGtWCwpY54D0WrV7Y",
+              "G": 5,
+              "nbr": 0
+            },
+            {
+              "L": "Fixture text",
+              "N": "93#cNH3CTUmKNz_I5yvJOj83avqrprcz55_Az8SPFzLq28",
+              "G": 4,
+              "nbr": 0
+            },
+            {
+              "L": "Fixture text",
+              "N": "93#q3ONpCm5A9zfmQBUlfsjaVyZN1QV_g4ibL-iWS-U1Zk",
+              "G": 3,
+              "nbr": 1
+            }
+          ]
+        }
+      }
+    ]
+  },
+  "ListeAbsences": {
+    "_T": 24,
+    "V": {
+      "strAbsences": "Absences : 19 demi-journées",
+      "strRetards": "Retards : 2",
+      "strPunitions": "",
+      "strSanctions": ""
+    }
+  },
+  "Orientation": {
+    "_T": 24,
+    "V": {
+      "listeRubriques": {
+        "_T": 24,
+        "V": []
+      }
+    }
+  },
+  "ListeAttestations": {
+    "_T": 24,
+    "V": []
+  },
+  "listeAttestationsEleve": {
+    "_T": 24,
+    "V": []
+  },
+  "eleve": {
+    "_T": 24,
+    "V": {
+      "L": "Fixture text",
+      "N": "46#UEfMOrSY2OWJL4bld57vuPCWRGtuvExQkYoh-of5eXI",
+      "P": 320
+    }
+  },
+  "ObjetListeAppreciations": {
+    "_T": 24,
+    "V": {
+      "Editable": false,
+      "ListeAppreciations": {
+        "_T": 24,
+        "V": [
+          {
+            "L": "Fixture text",
+            "N": "10#Wdw2gq6g4-fYmgvoeQjYRxJqqbi-Oz0fcWAfhcF_R-s",
+            "G": 7,
+            "Intitule": "Appréciation CPE",
+            "cloture": false
+          },
+          {
+            "L": "Fixture text",
+            "N": "10#_E6kyZgNFUiObHiF0EXyJjoohC4x22SZpab9Xb-6b4o",
+            "G": 3,
+            "Intitule": "Appréciation globale",
+            "cloture": false
+          }
+        ]
+      }
+    }
+  },
+  "ParcoursEducatif": {
+    "_T": 24,
+    "V": {
+      "listeParcours": {
+        "_T": 24,
+        "V": []
+      },
+      "listeGenreParcours": {
+        "_T": 24,
+        "V": [
+          {
+            "G": 0,
+            "L": "Fixture text",
+            "autorise": true
+          },
+          {
+            "G": 1,
+            "L": "Fixture text",
+            "autorise": true
+          },
+          {
+            "G": 2,
+            "L": "Fixture text",
+            "autorise": true
+          },
+          {
+            "G": 3,
+            "L": "Fixture text",
+            "autorise": true
+          }
+        ]
+      }
+    }
+  },
+  "listeEngagements": {
+    "_T": 24,
+    "V": [
+      {
+        "L": "Fixture text",
+        "N": "47#a1Wa3lsph7cdxgP8JtXog2bXsBjFSlnHxxJPoIocmNc"
+      },
+      {
+        "L": "Fixture text",
+        "N": "47#Wl2vsaX3oTR-eZ9kxz88nO4baDnm-cJrRAGhI-_mNlU"
+      }
+    ]
+  },
+  "listeMentions": {
+    "_T": 24,
+    "V": [
+      {
+        "L": "Fixture text",
+        "N": "84#SM8HH82VjXh8Kq6U1n5W5pQYll6ranhGmQ6O-KsjMuQ",
+        "P": 1,
+        "imprimee": true,
+        "valorisante": true
+      },
+      {
+        "L": "Fixture text",
+        "N": "84#bDav6un2p9UsZ279Qm6SoEiQXT8uacx_b8HeruW4JWU",
+        "P": 2,
+        "imprimee": true,
+        "valorisante": true
+      },
+      {
+        "L": "Fixture text",
+        "N": "84#3qz7e6AaKfbddOBDb6RppEdRLrkXo7cqLjC3C4CJuLk",
+        "P": 3,
+        "imprimee": true,
+        "valorisante": false
+      },
+      {
+        "L": "Fixture text",
+        "N": "84#udowa763vU-2g-bE8Htx60Mb2FKGOjG6RB1vWOp9Lec",
+        "P": 4,
+        "imprimee": true,
+        "valorisante": false
+      }
+    ]
+  },
+  "listePiliers": {
+    "_T": 24,
+    "V": [
+      {
+        "L": "Fixture text",
+        "N": "100#E3JAtbiIWwSB9bUl7irGAudRR91oxuQIHZEIJf0A5Mg",
+        "G": 27,
+        "ordrePalier": 0,
+        "ordrePilier": 0
+      },
+      {
+        "L": "Fixture text",
+        "N": "107#ZbmnDWIit-yE4pnPvjkleNWzJRE1oY4GN3CDdFhiTyc",
+        "G": 23,
+        "palier": {
+          "_T": 24,
+          "V": {
+            "L": "Fixture text",
+            "N": "100#E3JAtbiIWwSB9bUl7irGAudRR91oxuQIHZEIJf0A5Mg"
+          }
+        },
+        "estPilierLVE": false,
+        "editable": false,
+        "utilise": true,
+        "ordrePalier": 0,
+        "ordrePilier": 1,
+        "niveauDAcquisition": {
+          "_T": 24,
+          "V": {
+            "L": "Fixture text",
+            "N": "93#jA3lggTY0ySbaBI_Vakhc64VjEWiuVSOnM59JPHd--Y",
+            "G": 2
+          }
+        },
+        "scoreEleve": "",
+        "hintScoreEleve": "",
+        "jaugeUnique": {
+          "_T": 24,
+          "V": {}
+        }
+      },
+      {
+        "L": "Fixture text",
+        "N": "107#qMWw8RgYYSy-q4bTx-Vy-NBFNPFOsIstKotANxcwaBE",
+        "G": 23,
+        "palier": {
+          "_T": 24,
+          "V": {
+            "L": "Fixture text",
+            "N": "100#E3JAtbiIWwSB9bUl7irGAudRR91oxuQIHZEIJf0A5Mg"
+          }
+        },
+        "estPilierLVE": true,
+        "editable": false,
+        "utilise": true,
+        "ordrePalier": 0,
+        "ordrePilier": 2,
+        "niveauDAcquisition": {
+          "_T": 24,
+          "V": {
+            "L": "Fixture text",
+            "N": "93#jA3lggTY0ySbaBI_Vakhc64VjEWiuVSOnM59JPHd--Y",
+            "G": 2
+          }
+        },
+        "scoreEleve": "42",
+        "hintScoreEleve": "42 (mode de calcul : Positionnement calculé à partir des évaluations affichées)",
+        "jaugeUnique": {
+          "_T": 24,
+          "V": {
+            "hintNiveaux": "3 Presque maîtrisé\n5 Maîtrise satisfaisante\n4 Très bonne maîtrise",
+            "relationsESI": [
+              {
+                "N": "119#vztnYio2r4AyV1J211tuW69EDSYuIt7-7IpNigp_hg8"
+              },
+              {
+                "N": "119#thrB2_gp0SeW4e7XOavdz3tizHnR4SHYYkr3nToOUB4"
+              },
+              {
+                "N": "119#6M5Nas0_IhXvfEFblKC1D-UHl0OyRGV2zA3ac3_PHfw"
+              },
+              {
+                "N": "119#ScIeWgGOUTW0h3NxmXceiF9BQ-XEEOwsZijJLcvlEmM"
+              },
+              {
+                "N": "119#2eShQPvqYIdACkpaesdfkt0jT3AgJMWcIfFqdN5k_eo"
+              }
+            ],
+            "listeNiveaux": {
+              "_T": 24,
+              "V": [
+                {
+                  "L": "Fixture text",
+                  "N": "93#jA3lggTY0ySbaBI_Vakhc64VjEWiuVSOnM59JPHd--Y",
+                  "G": 2,
+                  "coeff": 1
+                },
+                {
+                  "L": "Fixture text",
+                  "N": "93#U_xMFISZIvFZNIvqQEhJPS272P94CfYAFHC01nzhwVs",
+                  "G": 1,
+                  "coeff": 1
+                },
+                {
+                  "L": "Fixture text",
+                  "N": "93#q3ONpCm5A9zfmQBUlfsjaVyZN1QV_g4ibL-iWS-U1Zk",
+                  "G": 3,
+                  "coeff": 1
+                }
+              ]
+            }
+          }
+        }
+      },
+      {
+        "L": "Fixture text",
+        "N": "107#F4Gwxw0DqmrUQl9gioyecAqfl0KGSmNVx72upQPXI1U",
+        "G": 23,
+        "palier": {
+          "_T": 24,
+          "V": {
+            "L": "Fixture text",
+            "N": "100#E3JAtbiIWwSB9bUl7irGAudRR91oxuQIHZEIJf0A5Mg"
+          }
+        },
+        "estPilierLVE": false,
+        "editable": false,
+        "utilise": true,
+        "ordrePalier": 0,
+        "ordrePilier": 3,
+        "niveauDAcquisition": {
+          "_T": 24,
+          "V": {
+            "L": "Fixture text",
+            "N": "93#U_xMFISZIvFZNIvqQEhJPS272P94CfYAFHC01nzhwVs",
+            "G": 1
+          }
+        },
+        "scoreEleve": "50",
+        "hintScoreEleve": "50 (mode de calcul : Positionnement calculé à partir des évaluations affichées)",
+        "jaugeUnique": {
+          "_T": 24,
+          "V": {
+            "hintNiveaux": "3 Très bonne maîtrise",
+            "relationsESI": [
+              {
+                "N": "119#4TMa5WVxaFmcWa_ZG8sWJ4Srfmo7FrLoS9cFNohzJsM"
+              },
+              {
+                "N": "119#I_1kRaQRcQ_9fVwbOpxqmTDSQvh_nWweh7m58GDXD4E"
+              },
+              {
+                "N": "119#LGckWNykLcQRcNHey_KnIVdBdTCU_VFPGir22Mj9dA4"
+              }
+            ],
+            "listeNiveaux": {
+              "_T": 24,
+              "V": [
+                {
+                  "L": "Fixture text",
+                  "N": "93#U_xMFISZIvFZNIvqQEhJPS272P94CfYAFHC01nzhwVs",
+                  "G": 1,
+                  "coeff": 1
+                },
+                {
+                  "L": "Fixture text",
+                  "N": "93#U_xMFISZIvFZNIvqQEhJPS272P94CfYAFHC01nzhwVs",
+                  "G": 1,
+                  "coeff": 1
+                },
+                {
+                  "L": "Fixture text",
+                  "N": "93#U_xMFISZIvFZNIvqQEhJPS272P94CfYAFHC01nzhwVs",
+                  "G": 1,
+                  "coeff": 1
+                }
+              ]
+            }
+          }
+        }
+      },
+      {
+        "L": "Fixture text",
+        "N": "107#iUh7FgGjXEFOK3uo6aVElbRx8JWVt-9Dbwn3njgpfj8",
+        "G": 23,
+        "palier": {
+          "_T": 24,
+          "V": {
+            "L": "Fixture text",
+            "N": "100#E3JAtbiIWwSB9bUl7irGAudRR91oxuQIHZEIJf0A5Mg"
+          }
+        },
+        "estPilierLVE": false,
+        "editable": false,
+        "utilise": true,
+        "ordrePalier": 0,
+        "ordrePilier": 4,
+        "niveauDAcquisition": {
+          "_T": 24,
+          "V": {
+            "L": "Fixture text",
+            "N": "93#jA3lggTY0ySbaBI_Vakhc64VjEWiuVSOnM59JPHd--Y",
+            "G": 2
+          }
+        },
+        "scoreEleve": "33",
+        "hintScoreEleve": "33 (mode de calcul : Positionnement calculé à partir des évaluations affichées)",
+        "jaugeUnique": {
+          "_T": 24,
+          "V": {
+            "hintNiveaux": "1 Début de maîtrise\n2 Presque maîtrisé\n2 Maîtrise satisfaisante",
+            "relationsESI": [
+              {
+                "N": "119#79U0hHIp4kfb1Gci96rBCOw2CCvw4K6yRx04t-YwGFA"
+              },
+              {
+                "N": "119#kUCIdW_fLEOuBHgjvXRYQHYOhZW8yph5M__2nQ85RWo"
+              },
+              {
+                "N": "119#aTrTzQCbqcYV6KXUl2zd7Vo64ZW5YR6kmViqgNGwaVo"
+              },
+              {
+                "N": "119#iM4b2LcMXataNxfqeUQKcA9KflVgpLVI1eHeIh_trWA"
+              },
+              {
+                "N": "119#kFd0ldL1IHX68DfjLDoNQ94MoOxyF-IUH6gbKTkQ_sk"
+              }
+            ],
+            "listeNiveaux": {
+              "_T": 24,
+              "V": [
+                {
+                  "L": "Fixture text",
+                  "N": "93#q3ONpCm5A9zfmQBUlfsjaVyZN1QV_g4ibL-iWS-U1Zk",
+                  "G": 3,
+                  "coeff": 1
+                },
+                {
+                  "L": "Fixture text",
+                  "N": "93#jA3lggTY0ySbaBI_Vakhc64VjEWiuVSOnM59JPHd--Y",
+                  "G": 2,
+                  "coeff": 1
+                },
+                {
+                  "L": "Fixture text",
+                  "N": "93#5pTY-c4AyyBy0osmseWLuSXUBPlGtWCwpY54D0WrV7Y",
+                  "G": 5,
+                  "coeff": 1
+                },
+                {
+                  "L": "Fixture text",
+                  "N": "93#jA3lggTY0ySbaBI_Vakhc64VjEWiuVSOnM59JPHd--Y",
+                  "G": 2,
+                  "coeff": 1
+                },
+                {
+                  "L": "Fixture text",
+                  "N": "93#q3ONpCm5A9zfmQBUlfsjaVyZN1QV_g4ibL-iWS-U1Zk",
+                  "G": 3,
+                  "coeff": 1
+                }
+              ]
+            }
+          }
+        }
+      }
+    ]
+  },
+  "afficherScoreBilanFinDeCycle": true,
+  "nbAppreciationsRemplies": 0
+}
