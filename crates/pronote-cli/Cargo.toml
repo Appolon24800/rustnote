@@ -20,3 +20,8 @@ tokio = { workspace = true }
 clap = { workspace = true }
 log = { workspace = true }
 env_logger = { workspace = true }
+serde = { workspace = true }
+chrono = { workspace = true }
+url = { workspace = true }
+async-trait = { workspace = true }
+reqwest = { workspace = true }

@@ -8,3 +8,8 @@ license.workspace = true
 [dependencies]
 thiserror = { workspace = true }
 rusqlite = { workspace = true }
+log = { workspace = true }
+
+[target.'cfg(all(unix, not(target_os = "android")))'.dependencies]
+serde_json = { workspace = true }
+uuid = { workspace = true }

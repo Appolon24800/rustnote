@@ -14,4 +14,7 @@ serde_json = { workspace = true }
 tokio = { workspace = true }
 chrono = { workspace = true }
 log = { workspace = true }
-regex = { workspace = true }
+async-trait = { workspace = true }
+scraper = { workspace = true }
+url = { workspace = true }
+uuid = { workspace = true }
