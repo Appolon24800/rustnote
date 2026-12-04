@@ -1,0 +1,60 @@
+[workspace]
+resolver = "2"
+members = [
+    "crates/pronote-protocol",
+    "crates/pronote-core",
+    "crates/pronote-store",
+    "crates/pronote-i18n",
+    "crates/rustnote",
+]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2021"
+rust-version = "1.88"
+license = "GPL-3.0-or-later"
+repository = "https://github.com/Appolon24800/rustnote"
+
+[workspace.dependencies]
+anyhow = "1"
+thiserror = "2"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+tokio = { version = "1", features = ["rt-multi-thread", "macros", "time", "sync"] }
+async-trait = "0.1"
+reqwest = { version = "0.12", default-features = false, features = ["rustls-tls", "json", "cookies", "gzip"] }
+url = "2"
+chrono = { version = "0.4", default-features = false, features = ["std", "clock", "serde"] }
+md-5 = "0.10"
+sha1 = "0.10"
+sha2 = "0.10"
+aes = "0.8"
+cbc = { version = "0.1", features = ["alloc"] }
+rsa = { version = "0.9", features = ["sha2"] }
+flate2 = "1"
+regex = "1"
+scraper = "0.22"
+log = "0.4"
+env_logger = "0.11"
+rand = "0.8"
+uuid = { version = "1", features = ["v4"] }
+rusqlite = { version = "0.32", features = ["bundled"] }
+clap = { version = "4", features = ["derive"] }
+png = "0.17"
+material-colors = "0.5"
+slint = { version = "1.19.1", default-features = false }
+
+# Release settings target a small binary and a short cold start on Android.
+[profile.release]
+opt-level = 3
+lto = "thin"
+codegen-units = 1
+strip = "symbols"
+panic = "abort"
+
+[profile.dev]
+# Dependencies optimised, workspace crates fast to rebuild.
+opt-level = 0
+
+[profile.dev.package."*"]
+opt-level = 2

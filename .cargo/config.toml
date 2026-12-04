@@ -1,0 +1,7 @@
+# Several agents build in parallel on one machine. Keep each build bounded
+# and never run two cargo commands at once in the same checkout.
+[build]
+jobs = 3
+
+[term]
+color = "auto"

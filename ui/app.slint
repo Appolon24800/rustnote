@@ -1,0 +1,27 @@
+// Root window. The design system lives in ./m3, screens in ./screens.
+import "fonts/Roboto-VF.ttf";
+import { Palette, Type } from "m3/tokens.slint";
+
+// Bridge between Slint and Rust (`crates/rustnote/src/app`).
+export global Backend {
+    // Raised once the window exists. Rust loads settings and cached data here.
+    callback boot();
+    in-out property <string> app-title;
+    in-out property <string> status;
+}
+
+export component App inherits Window {
+    title: "Rustnote";
+    width: 412px;
+    height: 915px;
+    background: Palette.surface;
+
+    init => { Backend.boot(); }
+
+    Text {
+        text: Backend.status;
+        color: Palette.on-surface;
+        font-family: "Roboto";
+        font-size: Type.title-large;
+    }
+}

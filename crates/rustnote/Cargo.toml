@@ -1,0 +1,53 @@
+[package]
+name = "rustnote"
+description = "Rustnote, a native PRONOTE client for Android built with Slint"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[[bin]]
+name = "rustnote"
+path = "src/main.rs"
+doc = false
+
+[dependencies]
+pronote-protocol = { path = "../pronote-protocol" }
+pronote-core = { path = "../pronote-core" }
+pronote-store = { path = "../pronote-store" }
+pronote-i18n = { path = "../pronote-i18n" }
+anyhow = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+tokio = { workspace = true }
+log = { workspace = true }
+png = { workspace = true }
+material-colors = { workspace = true }
+chrono = { workspace = true }
+
+# Desktop: winit window with the software renderer, which needs no system
+# headers at build time. Android: android-activity backend with Skia (GL).
+#
+# `fontique` is not used directly. Slint finds system fonts through it, which
+# needs the fontconfig headers at build time on Linux. Enabling runtime loading
+# here applies to Slint's copy too. Keep the version in step with Slint's.
+[target.'cfg(not(target_os = "android"))'.dependencies]
+fontique = { version = "=0.12.0", features = ["fontconfig-dlopen"] }
+slint = { workspace = true, features = [
+    "std",
+    "backend-winit-x11",
+    "backend-winit-wayland",
+    "renderer-software",
+    "software-renderer-systemfonts",
+    "compat-1-2",
+] }
+env_logger = { workspace = true }
+
+[target.'cfg(target_os = "android")'.dependencies]
+slint = { workspace = true, features = ["backend-android-activity-06", "renderer-skia"] }
+jni = "0.22"
+
+[build-dependencies]
+slint-build = "1.19.1"

@@ -1,0 +1,10 @@
+[package]
+name = "pronote-store"
+description = "Persistence traits for Rustnote: secret storage and the local cache"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+thiserror = { workspace = true }
+rusqlite = { workspace = true }

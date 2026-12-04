@@ -1,0 +1,7 @@
+* text=auto eol=lf
+*.ttf binary
+*.png binary
+*.jpg binary
+*.webp binary
+*.jar binary
+*.svg text eol=lf

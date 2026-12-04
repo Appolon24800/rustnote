@@ -1,0 +1,30 @@
+# Rust
+/target/
+**/target/
+
+# Gradle and Android build output
+**/build/
+**/.gradle/
+**/.kotlin/
+**/.cxx/
+*.apk
+*.aab
+*.ap_
+*.dex
+*.class
+*.iml
+local.properties
+keystore.properties
+*.jks
+*.keystore
+android/app/src/main/jniLibs/
+
+# Screenshots and local captures
+*.png.tmp
+/captures/
+
+# Editor and OS
+.idea/
+.vscode/
+.DS_Store
+*.log
