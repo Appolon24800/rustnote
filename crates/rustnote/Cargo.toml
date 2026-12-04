@@ -46,8 +46,17 @@ slint = { workspace = true, features = [
 env_logger = { workspace = true }
 
 [target.'cfg(target_os = "android")'.dependencies]
-slint = { workspace = true, features = ["backend-android-activity-06", "renderer-skia"] }
+# `renderer-software` is for `preview.rs`, which the library compiles on
+# every target. `compat-1-2` is mandatory: Slint refuses to compile without it.
+slint = { workspace = true, features = [
+    "backend-android-activity-06",
+    "renderer-skia",
+    "renderer-software",
+    "compat-1-2",
+] }
 jni = "0.22"
+# Sends the `log` records to logcat. Without a filter syntax, so no regex.
+android_logger = { version = "0.15", default-features = false }
 
 [build-dependencies]
 slint-build = "1.19.1"

@@ -1,0 +1,32 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Toolbar with the page title and a close button, a progress line, then the
+     page itself. -->
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_height="match_parent"
+    android:layout_width="match_parent"
+    android:orientation="vertical">
+
+    <android.widget.Toolbar
+        android:id="@+id/toolbar"
+        android:background="?android:attr/colorPrimary"
+        android:layout_height="?android:attr/actionBarSize"
+        android:layout_width="match_parent"
+        android:navigationContentDescription="@string/browser_close"
+        android:navigationIcon="@drawable/ic_close"
+        android:theme="@style/ThemeOverlay.Rustnote.BrowserToolbar"
+        android:title="@string/browser_title"
+        android:titleTextAppearance="@android:style/TextAppearance.Material.Widget.Toolbar.Title" />
+
+    <ProgressBar
+        android:id="@+id/progress"
+        android:layout_height="3dp"
+        android:layout_width="match_parent"
+        android:max="100"
+        style="?android:attr/progressBarStyleHorizontal" />
+
+    <WebView
+        android:id="@+id/web_view"
+        android:layout_height="0dp"
+        android:layout_weight="1"
+        android:layout_width="match_parent" />
+</LinearLayout>

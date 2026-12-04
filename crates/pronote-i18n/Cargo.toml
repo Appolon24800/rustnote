@@ -6,6 +6,11 @@ edition.workspace = true
 license.workspace = true
 
 [dependencies]
+# Same version as fluent-templates uses, for the argument values of lookups.
+fluent-bundle = "0.16"
 fluent-templates = "0.15"
 unic-langid = "0.9"
-once_cell = "1"
+
+[dev-dependencies]
+# Parses the shipped catalogues for the key parity test.
+fluent-syntax = "0.12"

@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Default resources are French, like the fallback of the Fluent catalogues. -->
+<resources>
+    <string name="app_name" translatable="false">Rustnote</string>
+
+    <string name="channel_grades">Notes</string>
+    <string name="channel_homework">Travail à faire</string>
+    <string name="channel_absence">Absences</string>
+    <string name="channel_news">Actualités et informations</string>
+    <string name="channel_messages">Messages</string>
+    <string name="channel_sync">Synchronisation en arrière-plan</string>
+
+    <string name="share_title">Partager</string>
+    <string name="qr_prompt">Pointez la caméra vers le code QR</string>
+    <string name="browser_title">Connexion</string>
+    <string name="browser_close">Fermer</string>
+</resources>

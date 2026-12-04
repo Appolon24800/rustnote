@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Status bar icon: the page in silhouette, with the check mark as a hole. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:height="24dp"
+    android:viewportHeight="24"
+    android:viewportWidth="24"
+    android:width="24dp">
+    <path
+        android:fillColor="#FFFFFFFF"
+        android:fillType="evenOdd"
+        android:pathData="M7,2 H13 L21,10 V20 A2,2 0 0 1 19,22 H7 A2,2 0 0 1 5,20 V4 A2,2 0 0 1 7,2 Z M7.65,13.85 L10.15,16.35 L16.88,11.02 L15.13,9.38 L10.13,14.68 L11.85,14.65 L9.35,12.15 Z" />
+</vector>

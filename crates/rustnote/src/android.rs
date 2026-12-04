@@ -1,12 +1,125 @@
-//! Entry point loaded by `android.app.NativeActivity`.
+//! Entry points the JVM loads from `librustnote.so`.
 //!
-//! Slint owns the activity's event loop. Everything else is shared with the
-//! desktop build through [`crate::launch`].
+//! [`android_main`] is the application: Slint owns the activity's event loop
+//! and the rest is shared with the desktop build through [`crate::launch`].
+//!
+//! The other functions are the `external` methods of Kotlin's `NativeBridge`
+//! object. They run on the thread Kotlin calls them from, mostly the Java
+//! main thread, and only forward to [`crate::platform::android`]. A failure
+//! there is logged and gives Kotlin the default value, so that a lost report
+//! never takes the interface down.
 
+use jni::errors::LogErrorAndDefault;
+use jni::objects::{JObject, JString};
+use jni::sys::{jboolean, jint};
+use jni::EnvUnowned;
+
+use crate::platform::android::{self, JavaResult};
+
+// The Rust ABI is the one `android-activity` calls this entry point with.
 #[unsafe(no_mangle)]
-pub extern "C" fn android_main(app: slint::android::AndroidApp) {
+pub fn android_main(app: slint::android::AndroidApp) {
+    android::start(app.clone());
     slint::android::init(app).expect("Slint Android initialisation");
     if let Err(e) = crate::launch() {
         log::error!("rustnote stopped: {e:#}");
     }
+    android::stop();
+}
+
+/// Kotlin calls it once per process with the application context, before any
+/// other native method.
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_dev_appolon_rustnote_NativeBridge_attach<'caller>(
+    mut unowned: EnvUnowned<'caller>,
+    _this: JObject<'caller>,
+    context: JObject<'caller>,
+) {
+    unowned
+        .with_env(|env| android::attach(env, &context))
+        .resolve::<LogErrorAndDefault>();
+}
+
+/// One background sync, started by WorkManager.
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_dev_appolon_rustnote_NativeBridge_nativeSync<'caller>(
+    mut unowned: EnvUnowned<'caller>,
+    _this: JObject<'caller>,
+) -> jboolean {
+    unowned
+        .with_env(|_| -> JavaResult<bool> { Ok(android::background_sync().is_ok()) })
+        .resolve::<LogErrorAndDefault>()
+}
+
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_dev_appolon_rustnote_NativeBridge_onQrResult<'caller>(
+    mut unowned: EnvUnowned<'caller>,
+    _this: JObject<'caller>,
+    id: jint,
+    content: JString<'caller>,
+) {
+    unowned
+        .with_env(|env| -> JavaResult<()> {
+            android::qr_result(id, text(env, &content)?);
+            Ok(())
+        })
+        .resolve::<LogErrorAndDefault>();
+}
+
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_dev_appolon_rustnote_NativeBridge_onBrowserResult<'caller>(
+    mut unowned: EnvUnowned<'caller>,
+    _this: JObject<'caller>,
+    id: jint,
+    url: JString<'caller>,
+    cookies: JString<'caller>,
+) {
+    unowned
+        .with_env(|env| -> JavaResult<()> {
+            android::browser_result(id, text(env, &url)?, text(env, &cookies)?);
+            Ok(())
+        })
+        .resolve::<LogErrorAndDefault>();
+}
+
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_dev_appolon_rustnote_NativeBridge_onDeepLink<'caller>(
+    mut unowned: EnvUnowned<'caller>,
+    _this: JObject<'caller>,
+    url: JString<'caller>,
+) {
+    unowned
+        .with_env(|env| -> JavaResult<()> {
+            if let Some(url) = text(env, &url)? {
+                android::deep_link(url);
+            }
+            Ok(())
+        })
+        .resolve::<LogErrorAndDefault>();
+}
+
+/// Runs a service probe of a debug build. See `platform::android::probe`.
+#[cfg(debug_assertions)]
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_dev_appolon_rustnote_NativeBridge_probe<'caller>(
+    mut unowned: EnvUnowned<'caller>,
+    _this: JObject<'caller>,
+    spec: JString<'caller>,
+) -> JString<'caller> {
+    unowned
+        .with_env(|env| -> JavaResult<JString<'caller>> {
+            let Some(spec) = text(env, &spec)? else {
+                return Ok(JString::null());
+            };
+            Ok(env.new_string(android::start_probe(spec))?)
+        })
+        .resolve::<LogErrorAndDefault>()
+}
+
+/// Reads a Java string that may be `null`.
+fn text(env: &jni::Env<'_>, value: &JString<'_>) -> JavaResult<Option<String>> {
+    if value.as_raw().is_null() {
+        return Ok(None);
+    }
+    Ok(Some(value.try_to_string(env)?))
 }

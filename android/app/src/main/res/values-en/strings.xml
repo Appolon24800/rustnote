@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="channel_grades">Grades</string>
+    <string name="channel_homework">Homework</string>
+    <string name="channel_absence">Absences</string>
+    <string name="channel_news">News and information</string>
+    <string name="channel_messages">Messages</string>
+    <string name="channel_sync">Background sync</string>
+
+    <string name="share_title">Share</string>
+    <string name="qr_prompt">Point the camera at the QR code</string>
+    <string name="browser_title">Sign in</string>
+    <string name="browser_close">Close</string>
+</resources>

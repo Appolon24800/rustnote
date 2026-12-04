@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- A note page with a folded corner, text lines and a check mark. Everything
+     sits inside the 66 dp circle that launchers keep visible. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:height="108dp"
+    android:viewportHeight="108"
+    android:viewportWidth="108"
+    android:width="108dp">
+    <path
+        android:fillColor="#FFFFFFFF"
+        android:pathData="M44,26 H59 L70,37 V68 A6,6 0 0 1 64,74 H44 A6,6 0 0 1 38,68 V32 A6,6 0 0 1 44,26 Z" />
+    <path
+        android:fillColor="#FFC5CAE9"
+        android:pathData="M59,26 L59,37 L70,37 Z" />
+    <path
+        android:fillColor="#FFC5CAE9"
+        android:pathData="M44,38 h20 a1.5,1.5 0 0 1 0,3 h-20 a1.5,1.5 0 0 1 0,-3 Z M44,46 h20 a1.5,1.5 0 0 1 0,3 h-20 a1.5,1.5 0 0 1 0,-3 Z M44,54 h10 a1.5,1.5 0 0 1 0,3 h-10 a1.5,1.5 0 0 1 0,-3 Z" />
+    <path
+        android:pathData="M45,61 L51,67 L62,55"
+        android:strokeColor="#FF43A047"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round"
+        android:strokeWidth="4.5" />
+</vector>
