@@ -4244,8 +4244,9 @@ dependencies = [
 name = "pronote-i18n"
 version = "0.1.0"
 dependencies = [
+ "fluent-bundle",
+ "fluent-syntax",
  "fluent-templates",
- "once_cell",
  "unic-langid",
 ]
 
