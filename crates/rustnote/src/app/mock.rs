@@ -104,6 +104,7 @@ fn account(parent: bool) -> ClientInfo {
         }
         .into(),
         establishment: "Lycée Jean Moulin".into(),
+        login: None,
         parent,
         children,
     }
@@ -724,8 +725,17 @@ impl DataProvider for MockProvider {
             if credentials.username.trim().is_empty() || credentials.password != "rustnote" {
                 return Err(ProviderError::WrongCredentials);
             }
+            let username = credentials.username.trim();
+            let mut profile = account(credentials.parent);
+            profile.id = format!(
+                "{}/{}@{}",
+                profile.id,
+                username,
+                credentials.address.trim_end_matches('/')
+            );
+            profile.login = Some(username.into());
             Ok(Resource {
-                data: account(credentials.parent),
+                data: profile,
                 freshness: Freshness::Fresh,
             })
         })

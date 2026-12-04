@@ -1,0 +1,23 @@
+// The software renderer's bitmap font pass scans literal glyphs and sizes.
+// These samples cover the interface's Latin text and its 1x and 2x captures.
+// The app never draws this component.
+export component BitmapFontCoverage inherits Rectangle {
+    visible: false;
+    width: 0px;
+    height: 0px;
+    Text {
+        text: "ÀÁÂÄÆÇÈÉÊËÌÍÎÏÑÒÓÔÖŒÙÚÛÜŸàáâäæçèéêëìíîïñòóôöœùúûüÿß¡¿ºª·×€«»’–…";
+        font-size: 11px;
+    }
+    Text { font-size: 12px; font-weight: 500; }
+    Text { font-size: 14px; font-weight: 600; }
+    Text { font-size: 16px; font-weight: 700; }
+    Text { font-size: 22px; }
+    Text { font-size: 24px; }
+    Text { font-size: 28px; }
+    Text { font-size: 32px; }
+    Text { font-size: 36px; }
+    Text { font-size: 44px; }
+    Text { font-size: 64px; }
+    Text { font-size: 72px; }
+}

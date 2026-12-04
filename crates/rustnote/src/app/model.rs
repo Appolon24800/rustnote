@@ -9,6 +9,7 @@ pub struct ClientInfo {
     pub id: String,
     pub name: String,
     pub establishment: String,
+    pub login: Option<String>,
     pub parent: bool,
     pub children: Vec<Student>,
 }

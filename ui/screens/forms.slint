@@ -1,0 +1,212 @@
+import { Backend, Session, Tr } from "../viewmodels.slint";
+import { Palette, Shape, Spacing, Type, Motion } from "../m3/tokens.slint";
+import { ActionArea, Button, CheckBox, EmptyState, IconButton, Intro, Label, RecordRow, Symbol } from "../m3/components.slint";
+
+export component Field inherits Rectangle {
+    in property <string> hint;
+    in property <InputType> mode: InputType.text;
+    in property <bool> multiline;
+    in property <bool> secret;
+    in property <bool> read-only;
+    in-out property <bool> reveal;
+    in-out property <string> text <=> editor.text;
+    callback changed(string);
+    callback submitted(string);
+    forward-focus: editor;
+    min-width: 100px;
+    height: multiline ? 148px : 56px;
+    border-radius: Shape.small;
+    border-width: editor.has-focus ? 2px : 1px;
+    border-color: editor.has-focus ? Palette.primary : Palette.outline;
+    background: Palette.surface-container-lowest;
+    accessible-label: hint;
+    Label {
+        x: 14px; y: 0;
+        width: parent.width - 32px;
+        height: root.multiline ? 46px : parent.height;
+        text: root.hint;
+        visible: root.text == "";
+        color: Palette.on-surface-variant;
+        font-size: Type.body-large;
+    }
+    editor := TextInput {
+        x: 14px; y: root.multiline ? 12px : 0px;
+        width: parent.width - (root.secret ? 62px : 28px);
+        height: parent.height - (root.multiline ? 24px : 0px);
+        color: Palette.on-surface;
+        selection-background-color: Palette.primary-container;
+        selection-foreground-color: Palette.on-primary-container;
+        font-size: Type.body-large;
+        font-family: Type.family;
+        single-line: !root.multiline;
+        read-only: root.read-only;
+        wrap: root.multiline ? word-wrap : no-wrap;
+        vertical-alignment: root.multiline ? top : center;
+        input-type: root.secret && !root.reveal ? password : root.mode;
+        edited => { root.changed(self.text); }
+        accepted => { root.submitted(self.text); }
+    }
+    if secret: IconButton {
+        x: parent.width - self.width - 4px; y: 4px;
+        glyph: @image-url("../icons/eye.svg");
+        description: Tr.text(root.reveal ? "hide-password" : "show-password");
+        tonal: root.reveal;
+        activated => { root.reveal = !root.reveal; }
+    }
+}
+
+component FormAlert inherits Rectangle {
+    in property <string> text;
+    height: 64px;
+    border-radius: Shape.medium;
+    background: Palette.error-container;
+    Label {
+        x: 12px; width: parent.width - 24px; height: parent.height;
+        text: root.text; wrap: word-wrap; color: Palette.on-error-container;
+        font-weight: 600;
+    }
+}
+
+export component Setup inherits Flickable {
+    mouse-drag-pan-enabled: true;
+    content-width: self.width;
+    content-height: max(self.height, page.preferred-height);
+    page := VerticalLayout {
+        x: 0; y: 0; width: root.width; height: self.preferred-height;
+        padding: Spacing.xl; spacing: 12px;
+        if Session.setup == "welcome": Rectangle {
+            height: 128px;
+            border-radius: Shape.extra-large;
+            background: @linear-gradient(120deg, Palette.primary 0%, Palette.tertiary 100%);
+            clip: true;
+            Rectangle {
+                x: parent.width - 96px; y: -34px; width: 184px; height: 184px;
+                border-radius: Shape.full; border-width: 1px; border-color: Palette.on-primary.with-alpha(0.35);
+            }
+            Rectangle {
+                x: parent.width - 66px; y: -14px; width: 146px; height: 146px;
+                border-radius: Shape.full; border-width: 1px; border-color: Palette.on-primary.with-alpha(0.35);
+            }
+            Rectangle {
+                x: 20px; y: 28px; width: 72px; height: 72px;
+                border-radius: Shape.extra-large; background: Palette.on-primary.with-alpha(0.16);
+                Symbol { width: 40px; height: 40px; x: 16px; y: 16px; glyph: @image-url("../icons/school.svg"); ink: Palette.on-primary; }
+            }
+        }
+        Intro {
+            kicker: Tr.text("account-setup");
+            title: Tr.text(Session.setup == "welcome" ? "welcome-title" : "setup-" + Session.setup);
+            description: Tr.text(Session.setup == "welcome" ? "welcome-description" : "setup-hint-" + Session.setup);
+        }
+        if Session.setup-error != "": FormAlert { text: Session.setup-error; }
+        if Session.setup == "welcome": VerticalLayout {
+            spacing: 6px;
+            RecordRow {
+                item: { title: Tr.text("setup-qr"), subtitle: Tr.text("choice-qr"), icon: @image-url("../icons/qr.svg"), tint: Palette.primary };
+                opened(id) => { Backend.action("setup", "qr"); }
+            }
+            RecordRow {
+                item: { title: Tr.text("setup-search"), subtitle: Tr.text("choice-search"), icon: @image-url("../icons/pin.svg"), tint: Palette.tertiary };
+                opened(id) => { Backend.action("setup", "search"); }
+            }
+            RecordRow {
+                item: { title: Tr.text("setup-address"), subtitle: Tr.text("choice-address"), icon: @image-url("../icons/link.svg"), tint: Palette.secondary };
+                opened(id) => { Backend.action("setup", "address"); }
+            }
+            Button { label: Tr.text("open-demo"); style: 2; activated => { Backend.action("setup", "demo"); } }
+        }
+        if Session.setup == "search": VerticalLayout {
+            spacing: 8px;
+            Field { hint: Tr.text("search-school"); text: Session.query; changed(text) => { Backend.edit("school-query", text); } }
+            Label { text: Tr.text("mock-location"); color: Palette.primary; font-size: Type.label-large; font-weight: 700; min-height: 40px; }
+            for item in Session.establishments: RecordRow {
+                item: item;
+                opened(id) => { Backend.action("establishment", id); }
+            }
+            if Session.searching || Session.establishments.length == 0: Label { text: Tr.text(Session.searching ? "searching-schools" : "school-no-results"); color: Palette.on-surface-variant; wrap: word-wrap; min-height: 44px; }
+        }
+        if Session.setup == "address": VerticalLayout {
+            spacing: 12px;
+            Field { hint: Tr.text("url-example"); text: Session.address; changed(text) => { Backend.edit("address", text); } submitted(text) => { Backend.action("submit-address", ""); } }
+            Button { label: Tr.text("continue"); activated => { Backend.action("submit-address", ""); } }
+        }
+        if Session.setup == "space": VerticalLayout {
+            spacing: 8px;
+            RecordRow {
+                item: { title: Tr.text("student"), subtitle: Tr.text("student-space-hint"), icon: @image-url("../icons/person.svg"), tint: Palette.primary };
+                opened(id) => { Backend.action("space", "student"); }
+            }
+            RecordRow {
+                item: { title: Tr.text("parent"), subtitle: Tr.text("parent-space-hint"), icon: @image-url("../icons/people.svg"), tint: Palette.tertiary };
+                opened(id) => { Backend.action("space", "parent"); }
+            }
+        }
+        if Session.setup == "credentials" || Session.setup == "connecting": credentials := VerticalLayout {
+            spacing: 10px;
+            private property <bool> remember: true;
+            Field { hint: Tr.text("username"); changed(text) => { Backend.edit("username", text); } }
+            Field {
+                hint: Tr.text("password"); secret: true;
+                changed(text) => { Backend.edit("password", text); }
+                submitted(text) => { Backend.action("connect", ""); }
+            }
+            HorizontalLayout {
+                CheckBox {
+                    description: Tr.text("remember"); checked: credentials.remember;
+                    activated => {
+                        credentials.remember = !credentials.remember;
+                        Backend.edit("remember", credentials.remember ? "yes" : "no");
+                    }
+                }
+                Label { text: Tr.text("remember"); horizontal-stretch: 1; }
+            }
+            Button {
+                label: Tr.text(Session.setup == "connecting" ? "connecting" : "sign-in");
+                interactive: Session.setup == "credentials";
+                activated => { Backend.action("connect", ""); }
+            }
+        }
+        if Session.setup == "success": Button {
+            label: Tr.text("tab-home"); activated => { Backend.action("setup", "finish"); }
+        }
+    }
+}
+
+export component Scanner inherits VerticalLayout {
+    spacing: 10px;
+    Rectangle {
+        height: 220px;
+        border-radius: Shape.extra-large;
+        background: Palette.inverse-surface;
+        Rectangle {
+            x: (parent.width - self.width)/2; y: (parent.height - self.height)/2;
+            width: 152px; height: 152px; border-width: 2px;
+            border-radius: Shape.large; border-color: Palette.inverse-primary;
+            Symbol {
+                x: (parent.width - self.width)/2; y: (parent.height - self.height)/2; width: 50px; height: 50px;
+                glyph: @image-url("../icons/qr.svg"); ink: Palette.inverse-on-surface;
+            }
+        }
+    }
+    Field { hint: Tr.text("four-digit-code"); mode: InputType.number; changed(text) => { Backend.edit("qr-code", text); } submitted(text) => { Backend.action("submit-qr", ""); } }
+    Button { label: Tr.text("continue"); activated => { Backend.action("submit-qr", ""); } }
+}
+
+export component Compose inherits Flickable {
+    mouse-drag-pan-enabled: true;
+    content-width: self.width;
+    content-height: max(self.height, page.preferred-height);
+    page := VerticalLayout {
+        x: 0; y: 0; width: root.width; height: self.preferred-height; padding: 16px; spacing: 12px;
+        Intro { kicker: Tr.text("tab-messages"); title: Tr.text("new-message"); }
+        RecordRow {
+            item: { title: Session.recipient == "" ? Tr.text("choose-recipient") : Session.recipient, subtitle: Tr.text("recipient"), icon: @image-url("../icons/people.svg"), tint: Palette.primary };
+            interactive: !Session.replying;
+            opened(id) => { Backend.action("pick-recipient", ""); }
+        }
+        Field { hint: Tr.text("subject"); text: Session.subject; read-only: Session.replying; changed(text) => { Backend.edit("subject", text); } }
+        Field { hint: Tr.text("message"); text: Session.message; multiline: true; changed(text) => { Backend.edit("message", text); } }
+        if Session.setup-error != "": FormAlert { text: Session.setup-error; }
+        Button { label: Tr.text("send"); has-icon: true; glyph: @image-url("../icons/send.svg"); activated => { Backend.action("send", ""); } }
+    }
+}

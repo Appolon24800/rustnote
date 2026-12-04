@@ -1,27 +1,269 @@
-// Root window. The design system lives in ./m3, screens in ./screens.
 import "fonts/Roboto-VF.ttf";
-import { Palette, Type } from "m3/tokens.slint";
+import { BitmapFontCoverage } from "fonts/coverage.slint";
+import { ListView } from "std-widgets.slint";
+import { Palette, Scheme, Shape, Spacing, Type, Motion } from "m3/tokens.slint";
+import { ActionArea, Badge, EmptyState, IconButton, Intro, Label, RecordRow, Symbol } from "m3/components.slint";
+import { Backend, Tr, Session, HomeData, WeekData, PageData, Choice, Day, Entry, Slot, Point, Detail } from "viewmodels.slint";
+import { Home } from "screens/home.slint";
+import { Timetable } from "screens/timetable.slint";
+import { Records } from "screens/records.slint";
+import { Compose, Scanner, Setup } from "screens/forms.slint";
+import { Details } from "screens/details.slint";
+export { Backend, Tr, Session, HomeData, WeekData, PageData, Choice, Day, Entry, Slot, Point, Detail, Palette, Scheme, Motion }
 
-// Bridge between Slint and Rust (`crates/rustnote/src/app`).
-export global Backend {
-    // Raised once the window exists. Rust loads settings and cached data here.
-    callback boot();
-    in-out property <string> app-title;
-    in-out property <string> status;
+component Skeleton inherits VerticalLayout {
+    padding: 16px; spacing: 12px;
+    Rectangle { height: 32px; width: 150px; border-radius: Shape.small; background: Palette.surface-container-high; }
+    Rectangle { height: 160px; border-radius: Shape.extra-large; background: Palette.primary-container; }
+    Rectangle { height: 24px; width: 100px; border-radius: Shape.small; background: Palette.surface-container-high; }
+    for i in 5: Rectangle {
+        height: 66px;
+        border-radius: Shape.large;
+        background: Palette.surface-container;
+        Rectangle { x: 12px; y: 13px; width: 40px; height: 40px; border-radius: Shape.medium; background: Palette.surface-container-highest; }
+        Rectangle { x: 64px; y: 16px; width: parent.width * (0.25 + 0.05 * i); height: 12px; border-radius: Shape.small; background: Palette.surface-container-highest; }
+        Rectangle { x: 64px; y: 37px; width: 96px; height: 8px; border-radius: Shape.small; background: Palette.surface-container-highest; }
+    }
+}
+
+component NavBar inherits Rectangle {
+    height: Spacing.nav-bar-height;
+    background: Palette.surface-container;
+    property <length> item-width: self.width / 4;
+    Rectangle { height: 1px; background: Palette.outline-variant.with-alpha(0.45); }
+    Rectangle {
+        y: 10px; height: 32px;
+        x: max(0, Session.active-tab) * root.item-width + (root.item-width - self.width)/2;
+        width: 64px;
+        opacity: Session.active-tab < 0 ? 0 : 1;
+        border-radius: Shape.full;
+        background: Palette.secondary-container;
+        animate x, opacity { duration: Motion.reduced ? 0ms : Motion.medium-2; easing: cubic-bezier(0.2,0,0,1); }
+    }
+    for tab[i] in Session.tabs: ActionArea {
+        height: parent.height;
+        width: root.item-width;
+        x: root.item-width * i;
+        description: tab.label;
+        selected: i == Session.active-tab;
+        Symbol {
+            x: (parent.width - self.width)/2; y: 14px;
+            glyph: tab.icon;
+            ink: i == Session.active-tab ? Palette.on-secondary-container : Palette.on-surface-variant;
+        }
+        Label {
+            text: tab.label; x: 3px; width: parent.width - 6px; height: 24px; y: 45px;
+            horizontal-alignment: center; font-size: Type.label-small;
+            font-weight: i == Session.active-tab ? 700 : 500;
+            color: i == Session.active-tab ? Palette.on-surface : Palette.on-surface-variant;
+        }
+        activated => { Backend.navigate(tab.key); }
+    }
 }
 
 export component App inherits Window {
-    title: "Rustnote";
-    width: 412px;
-    height: 915px;
+    title: Tr.text("app-name");
+    preferred-width: 412px;
+    preferred-height: 915px;
+    min-width: 320px;
+    min-height: 480px;
+    default-font-family: Type.family;
     background: Palette.surface;
-
-    init => { Backend.boot(); }
-
-    Text {
-        text: Backend.status;
-        color: Palette.on-surface;
-        font-family: "Roboto";
-        font-size: Type.title-large;
+    forward-focus: keys;
+    keys := FocusScope {
+        key-pressed(event) => {
+            if (event.text == Key.Escape || event.text == Key.Back) { Backend.back(); return accept; }
+            reject
+        }
+    }
+    BitmapFontCoverage {}
+    callback copy-link(string);
+    copy-link(value) => {
+        clipboard-field.text = value;
+        clipboard-field.select-all();
+        clipboard-field.copy();
+    }
+    clipboard-field := TextInput {
+        x: 0px; y: 0px; width: 0px; height: 0px; opacity: 0; read-only: true;
+    }
+    shell := Rectangle {
+        width: min(parent.width, 660px);
+        x: (parent.width - self.width) / 2;
+        height: parent.height;
+        background: Palette.surface;
+        clip: true;
+        VerticalLayout {
+            Rectangle {
+                height: Spacing.app-bar-height;
+                HorizontalLayout {
+                    padding-left: 8px; padding-right: 8px; spacing: 8px;
+                    VerticalLayout {
+                        width: 48px;
+                        alignment: center;
+                        IconButton {
+                            glyph: Session.setup != "" || Session.detail-page != "" ? @image-url("icons/back.svg") : @image-url("icons/menu.svg");
+                            description: Tr.text(Session.setup != "" || Session.detail-page != "" ? "back" : "open-navigation");
+                            activated => {
+                                if (Session.setup != "" || Session.detail-page != "") { Backend.back(); }
+                                else { Backend.action("drawer", ""); }
+                            }
+                        }
+                    }
+                    Label {
+                        text: Session.detail-page == "" ? Tr.text("app-name") : Session.title;
+                        font-size: Type.title-large; font-weight: 700; horizontal-stretch: 1;
+                        color: Palette.primary;
+                    }
+                    if Session.setup == "" && Session.detail-page == "": VerticalLayout {
+                        width: 48px;
+                        alignment: center;
+                        ActionArea {
+                            width: 48px; height: 48px; border-radius: Shape.full;
+                            description: Tr.text("switch-account");
+                            activated => { Backend.action("account", ""); }
+                            Rectangle {
+                                x: 6px; y: 6px; width: 36px; height: 36px; border-radius: Shape.full;
+                                background: Palette.tertiary-container;
+                                Label {
+                                    width: 100%; height: 100%; horizontal-alignment: center;
+                                    text: Session.initials; font-weight: 700; color: Palette.on-tertiary-container;
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            if Session.offline != "" && Session.setup == "": Rectangle {
+                height: 40px; background: Palette.secondary-container;
+                HorizontalLayout {
+                    padding-left: 16px; spacing: 8px;
+                    Rectangle { width: 20px; Symbol { x: 0; y: 10px; width: 20px; height: 20px; glyph: @image-url("icons/offline.svg"); } }
+                    Label { text: Session.offline; font-size: Type.label-medium; horizontal-stretch: 1; }
+                }
+            }
+            Rectangle {
+                vertical-stretch: 1;
+                clip: true;
+                if Session.setup != "": Setup {}
+                if Session.setup == "" && Session.loading: Skeleton {}
+                if Session.setup == "" && !Session.loading && Session.error != "": EmptyState {
+                    title: Tr.text("load-error"); description: Session.error;
+                    action-label: Tr.text("retry"); glyph: @image-url("icons/alert.svg");
+                    activated => { Backend.refresh(); }
+                }
+                if Session.setup == "" && !Session.loading && Session.error == "": Rectangle {
+                    property <bool> show-detail: Session.detail-page != "";
+                    Rectangle {
+                        x: parent.show-detail ? -32px : 0px;
+                        opacity: parent.show-detail || Session.changing ? 0 : 1;
+                        animate x { duration: Motion.reduced ? 0ms : Motion.medium-2; easing: cubic-bezier(0.2,0,0,1); }
+                        animate opacity { duration: Motion.reduced ? 0ms : Session.changing ? Motion.short-2 : Motion.medium-1; }
+                        if Session.destination == "home": Home {}
+                        if Session.destination == "timetable": Timetable {}
+                        if Session.destination != "home" && Session.destination != "timetable": Records {}
+                    }
+                    Rectangle {
+                        x: parent.show-detail ? 0px : parent.width;
+                        opacity: parent.show-detail ? 1 : 0;
+                        animate x, opacity { duration: Motion.reduced ? 0ms : Motion.medium-2; easing: cubic-bezier(0.2,0,0,1); }
+                        if Session.detail-page == "compose": Compose {}
+                        if Session.detail-page != "" && Session.detail-page != "compose": Details { info: Session.detail; }
+                    }
+                }
+            }
+            if Session.setup == "" && Session.detail-page == "": NavBar {}
+        }
+        if Session.drawer || Session.sheet.kind != "": ActionArea {
+            description: Tr.text("close"); background: Palette.scrim.with-alpha(0.44);
+            ink: Palette.scrim;
+            activated => { Backend.back(); }
+        }
+        drawer := Rectangle {
+            x: Session.drawer ? 0px : -self.width;
+            width: min(332px, parent.width - 36px);
+            height: parent.height;
+            border-top-right-radius: Shape.extra-large;
+            border-bottom-right-radius: Shape.extra-large;
+            background: Palette.surface-container-low;
+            animate x { duration: Motion.reduced ? 0ms : Motion.medium-2; easing: cubic-bezier(0.2,0,0,1); }
+            if Session.drawer: VerticalLayout {
+                padding: 14px; spacing: 8px;
+                HorizontalLayout {
+                    padding-left: 10px; spacing: 8px;
+                    Symbol { glyph: @image-url("icons/school.svg"); ink: Palette.primary; y: 12px; }
+                    Label { text: Tr.text("app-name"); color: Palette.primary; font-size: Type.title-large; font-weight: 700; horizontal-stretch: 1; }
+                    IconButton { glyph: @image-url("icons/close.svg"); description: Tr.text("close"); activated => { Backend.back(); } }
+                }
+                Rectangle { height: 1px; background: Palette.outline-variant; }
+                Label { text: Tr.text("school-space"); height: 32px; font-size: Type.label-large; font-weight: 700; color: Palette.on-surface-variant; }
+                ListView {
+                    vertical-stretch: 1;
+                    vertical-scrollbar-policy: always-off;
+                    for item in Session.destinations: ActionArea {
+                        height: 56px;
+                        border-radius: Shape.full;
+                        description: item.label;
+                        background: Session.destination == item.key ? Palette.secondary-container : transparent;
+                        activated => { Backend.navigate(item.key); }
+                        HorizontalLayout {
+                            padding-left: 12px; padding-right: 12px; spacing: 12px;
+                            Rectangle { width: 24px; Symbol { x: 0; y: 16px; glyph: item.icon; ink: Palette.primary; } }
+                            Label { text: item.label; font-size: Type.title-small; font-weight: 600; horizontal-stretch: 1; }
+                            if item.badge != "": VerticalLayout { alignment: center; Badge { label: item.badge; } }
+                        }
+                    }
+                }
+                RecordRow {
+                    item: { title: Session.name, subtitle: Session.establishment, icon: @image-url("icons/person.svg"), tint: Palette.tertiary };
+                    opened(id) => { Backend.action("account", ""); }
+                }
+            }
+        }
+        sheet := Rectangle {
+            y: Session.sheet.kind != "" ? parent.height - self.height : parent.height;
+            height: min(parent.height * 0.80, 650px);
+            x: Session.sheet.kind != "" ? 0px : 16px;
+            width: parent.width - self.x * 2;
+            border-top-left-radius: Shape.extra-large;
+            border-top-right-radius: Shape.extra-large;
+            background: Palette.surface-container-low;
+            clip: true;
+            animate x, y { duration: Motion.reduced ? 0ms : Motion.medium-2; easing: cubic-bezier(0.05,0.7,0.1,1); }
+            if Session.sheet.kind != "": VerticalLayout {
+                spacing: 0px;
+                Rectangle {
+                    height: 48px;
+                    Rectangle { x: (parent.width - self.width)/2; y: 14px; width: 32px; height: 4px; border-radius: Shape.full; background: Palette.outline; }
+                    IconButton {
+                        x: parent.width - 56px; y: 0px; glyph: @image-url("icons/close.svg");
+                        description: Tr.text("close"); activated => { Backend.back(); }
+                    }
+                }
+                if Session.sheet.kind == "scanner": scanner-scroll := Flickable {
+                    vertical-stretch: 1;
+                    content-width: self.width;
+                    content-height: max(self.height, scanner-layout.preferred-height);
+                    scanner-layout := VerticalLayout {
+                        x: 0; y: 0; width: scanner-scroll.width; height: self.preferred-height;
+                        padding: 16px; spacing: 12px;
+                        Intro { kicker: Tr.text("account-setup"); title: Tr.text("setup-qr"); description: Tr.text("setup-hint-qr"); }
+                        if Session.setup-error != "": Label { text: Session.setup-error; color: Palette.error; wrap: word-wrap; }
+                        Scanner {}
+                    }
+                }
+                if Session.sheet.kind != "scanner": Details { info: Session.sheet; vertical-stretch: 1; }
+            }
+        }
+        if Session.snackbar != "": Rectangle {
+            x: 16px; y: parent.height - (Session.setup == "" && Session.detail-page == "" ? 148px : 68px);
+            width: parent.width - 32px; height: 52px;
+            border-radius: Shape.medium;
+            background: Palette.inverse-surface;
+            HorizontalLayout {
+                padding-left: 14px; padding-right: 4px;
+                Label { text: Session.snackbar; color: Palette.inverse-on-surface; horizontal-stretch: 1; }
+                IconButton { glyph: @image-url("icons/close.svg"); description: Tr.text("close"); ink: Palette.inverse-on-surface; activated => { Backend.action("dismiss", ""); } }
+            }
+        }
     }
 }
