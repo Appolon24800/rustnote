@@ -1,0 +1,5041 @@
+{
+  "schema_version": 1,
+  "sources": {
+    "athena": {
+      "url": "https://moncollege-valdoise.fr/index.php/numerique",
+      "repository": null,
+      "licence": null,
+      "checked_on": "2026-12-04"
+    },
+    "athena-oidc-link": {
+      "url": "https://clg-vinci-bouffemont.ac-versailles.fr/spip.php?site2",
+      "repository": null,
+      "licence": null,
+      "checked_on": "2026-12-04"
+    },
+    "atrium-report": {
+      "url": "https://github.com/bain3/pronotepy/issues/336",
+      "repository": "https://github.com/bain3/pronotepy",
+      "licence": null,
+      "checked_on": "2026-12-04"
+    },
+    "aucollege84-school": {
+      "url": "https://www.site.ac-aix-marseille.fr/clg-voltaire/spip/Comment-acceder-a-l-ENT-et-a-Pronote.html",
+      "repository": null,
+      "licence": null,
+      "checked_on": "2026-12-04"
+    },
+    "bourgogne": {
+      "url": "https://lesbases.anct.gouv.fr/ressources/acceder-a-l-espace-numerique-de-travail-d-un-etablissement-scolaire",
+      "repository": null,
+      "licence": "Licence Ouverte 2.0 or CC BY-SA (as listed by the source)",
+      "checked_on": "2026-12-04"
+    },
+    "calvados": {
+      "url": "https://sacoche.sesamath.net/index.php?page=documentation__support_administrateur__gestion_mode_identification__itslearning_calvados_catho",
+      "repository": null,
+      "licence": null,
+      "checked_on": "2026-12-04"
+    },
+    "cher": {
+      "url": "https://clg-edouard-vaillant-vierzon.tice.ac-orleans-tours.fr/eva/spip.php?article454",
+      "repository": null,
+      "licence": null,
+      "checked_on": "2026-12-04"
+    },
+    "colibri": {
+      "url": "https://site.ac-martinique.fr/clg-emmanuelsaldes?page_id=4364",
+      "repository": null,
+      "licence": null,
+      "checked_on": "2026-12-04"
+    },
+    "cozy": {
+      "url": "https://github.com/konnectors/pronote/blob/8821c9909a2dfa4a0735633b06bce7d2166e8a53/src/fetch/ENT.js",
+      "repository": "https://github.com/konnectors/pronote",
+      "licence": "AGPL-3.0",
+      "checked_on": "2026-12-04",
+      "licence_url": "https://github.com/konnectors/pronote/blob/8821c9909a2dfa4a0735633b06bce7d2166e8a53/LICENSE"
+    },
+    "cozy-help": {
+      "url": "https://support.cozy.io/connecteur-pronote-trouver-lurl-de-votre-etablissement-scolaire",
+      "repository": null,
+      "licence": null,
+      "checked_on": "2026-12-04"
+    },
+    "e-lyco-migration": {
+      "url": "https://www.e-lyco.fr/decouvrir-e-lyco",
+      "repository": null,
+      "licence": null,
+      "checked_on": "2026-12-04"
+    },
+    "edifice-connector": {
+      "url": "https://help.edifice.io/hc/fr/articles/14545756568092-%C3%89tape-1-Cr%C3%A9ation-et-configuration-du-connecteur-Pronote",
+      "repository": null,
+      "licence": null,
+      "checked_on": "2026-12-04"
+    },
+    "edifice-login": {
+      "url": "https://edifice.io/connexion",
+      "repository": null,
+      "licence": null,
+      "checked_on": "2026-12-04"
+    },
+    "edifice-server": {
+      "url": "https://help.edifice.io/hc/fr/articles/14546071161116-%C3%89tape-2-Param%C3%A9trage-du-serveur-Pronote-net",
+      "repository": null,
+      "licence": null,
+      "checked_on": "2026-12-04"
+    },
+    "educonnect-ministry": {
+      "url": "https://www.education.gouv.fr/educonnect-un-compte-unique-pour-suivre-et-accompagner-la-scolarite-de-mon-enfant-455196",
+      "repository": null,
+      "licence": null,
+      "checked_on": "2026-12-04"
+    },
+    "eduprovence": {
+      "url": "https://www.site.ac-aix-marseille.fr/clg-darbaud-salon/spip/ENT13-Eduprovence-Se-Connecter.html",
+      "repository": null,
+      "licence": null,
+      "checked_on": "2026-12-04"
+    },
+    "eduprovence-current": {
+      "url": "https://www.site.ac-aix-marseille.fr/clg-daudet-istres/spip/Important-Connexion-a-Pronote-avec-les-identifiants-Educonnect-Fin-annoncee-de.html",
+      "repository": null,
+      "licence": null,
+      "checked_on": "2026-12-04"
+    },
+    "empty-service": {
+      "url": "https://github.com/bain3/pronotepy/issues/318",
+      "repository": "https://github.com/bain3/pronotepy",
+      "licence": null,
+      "checked_on": "2026-12-04"
+    },
+    "ent04-school": {
+      "url": "https://www.site.ac-aix-marseille.fr/clg-ailhaud/spip/Utiliser-l-ENT-et-PRONOTE.html",
+      "repository": null,
+      "licence": null,
+      "checked_on": "2026-12-04"
+    },
+    "ent05-school": {
+      "url": "https://www.site.ac-aix-marseille.fr/clg-vauban/spip/Parents-comment-acceder-aux-services-numeriques-du-college-ENT-NEO-dont-Pronote.html",
+      "repository": null,
+      "licence": null,
+      "checked_on": "2026-12-04"
+    },
+    "ent77-change": {
+      "url": "https://github.com/bain3/pronotepy/issues/307",
+      "repository": "https://github.com/bain3/pronotepy",
+      "licence": null,
+      "checked_on": "2026-12-04"
+    },
+    "essonne": {
+      "url": "https://moncollege.essonne.fr/ent",
+      "repository": null,
+      "licence": null,
+      "checked_on": "2026-12-04"
+    },
+    "eure-et-loir": {
+      "url": "https://mesdemarches.eurelien.fr/colleges/je-souhaite-suivre-la-scolarite-de-mon-e",
+      "repository": null,
+      "licence": null,
+      "checked_on": "2026-12-04"
+    },
+    "haute-garonne-service": {
+      "url": "https://github.com/bain3/pronotepy/issues/249",
+      "repository": "https://github.com/bain3/pronotepy",
+      "licence": null,
+      "checked_on": "2026-12-04"
+    },
+    "hdf-authie": {
+      "url": "https://lpo-de-lauthie-doullens.80.ac-amiens.fr/ent-environnement-numerique-de-travail",
+      "repository": null,
+      "licence": null,
+      "checked_on": "2026-12-04"
+    },
+    "index-ent-list": {
+      "url": "https://www.index-education.com/fr/pronote-info1351-ent.php",
+      "repository": null,
+      "licence": null,
+      "checked_on": "2026-12-04"
+    },
+    "index-non-cas": {
+      "url": "https://docs.index-education.com/docs_fr/fr-pronote-support-fiche-371-2120-notre-ent-utilise-un-protocole-different-du-protocole-cas--.php",
+      "repository": null,
+      "licence": null,
+      "checked_on": "2026-12-04"
+    },
+    "indre": {
+      "url": "https://e-college.indre.fr/",
+      "repository": null,
+      "licence": null,
+      "checked_on": "2026-12-04"
+    },
+    "isere": {
+      "url": "https://isere.ent.auvergnerhonealpes.fr/actualites/actualite-ent/accedez-au-portail-ent-de-votre-college-4548.htm",
+      "repository": null,
+      "licence": null,
+      "checked_on": "2026-12-04"
+    },
+    "karukera": {
+      "url": "https://generaldegaulle.clg.ac-guadeloupe.fr/le-nom-de-votre-ent-change-a-la-rentree-2026",
+      "repository": null,
+      "licence": null,
+      "checked_on": "2026-12-04"
+    },
+    "l-educ-agriculture": {
+      "url": "https://educagri27.fr/index.php/tout-savoir-sur-l-ent",
+      "repository": null,
+      "licence": null,
+      "checked_on": "2026-12-04"
+    },
+    "laperouse": {
+      "url": "https://weblaperouse.ac-noumea.nc/spip.php?article722",
+      "repository": null,
+      "licence": null,
+      "checked_on": "2026-12-04"
+    },
+    "lea-normandie": {
+      "url": "https://sms-bse-bgb.ac-normandie.fr/Lea-l-ENT-de-Haute-Normandie",
+      "repository": null,
+      "licence": null,
+      "checked_on": "2026-12-04"
+    },
+    "lea-pronote": {
+      "url": "https://porte-normandie.lycee.ac-normandie.fr/spip.php?article616",
+      "repository": null,
+      "licence": null,
+      "checked_on": "2026-12-04"
+    },
+    "legacy-node": {
+      "url": "https://github.com/Merlode11/pronote-api/tree/e610c191a8831d74f320fe4e10fe6dec754ed2be/src/cas",
+      "repository": "https://github.com/Merlode11/pronote-api",
+      "licence": "MIT",
+      "checked_on": "2026-12-04",
+      "licence_url": "https://github.com/Merlode11/pronote-api/blob/e610c191a8831d74f320fe4e10fe6dec754ed2be/LICENSE"
+    },
+    "leia": {
+      "url": "https://clg-sms-pibi.leia.corsica/2026/08/28/resoudre-les-problemes-de-connexion-a-lent",
+      "repository": null,
+      "licence": null,
+      "checked_on": "2026-12-04"
+    },
+    "leia-pronote": {
+      "url": "https://clg-arthurgiovoni.leia.corsica/vie-scolaire/acces-e-n-t-pronote",
+      "repository": null,
+      "licence": null,
+      "checked_on": "2026-12-04"
+    },
+    "loir-et-cher": {
+      "url": "https://ent.colleges41.fr/",
+      "repository": null,
+      "licence": null,
+      "checked_on": "2026-12-04"
+    },
+    "loiret": {
+      "url": "https://mon-e-college.loiret.fr/portail/f/welcome/normal/render.uP",
+      "repository": null,
+      "licence": null,
+      "checked_on": "2026-12-04"
+    },
+    "lycee-paris": {
+      "url": "https://pia.ac-paris.fr/serail/jcms/s1_3778718/fr/aide-ent",
+      "repository": null,
+      "licence": null,
+      "checked_on": "2026-12-04"
+    },
+    "metice": {
+      "url": "https://etab.ac-reunion.fr/clg-emile-hugot/comment-acceder-a-pronote/",
+      "repository": null,
+      "licence": null,
+      "checked_on": "2026-12-04"
+    },
+    "munich-school": {
+      "url": "https://www.lycee-jean-renoir.de/pedagogie/college",
+      "repository": null,
+      "licence": null,
+      "checked_on": "2026-12-04"
+    },
+    "nati-dgee": {
+      "url": "https://www.education.pf/la-revolution-numerique-en-education-larrivee-de-lent-en-polynesie-francaise",
+      "repository": null,
+      "licence": null,
+      "checked_on": "2026-12-04"
+    },
+    "nati-educonnect": {
+      "url": "https://tuic.education.pf/educonnect",
+      "repository": null,
+      "licence": null,
+      "checked_on": "2026-12-04"
+    },
+    "nati-pronote": {
+      "url": "https://tuic.education.pf/wp-content/uploads/2025/08/ENT-Guide-1D.pdf",
+      "repository": null,
+      "licence": null,
+      "checked_on": "2026-12-04"
+    },
+    "normandie": {
+      "url": "https://www.ac-normandie.fr/espace-numerique-de-travail-ent-122563",
+      "repository": null,
+      "licence": null,
+      "checked_on": "2026-12-04"
+    },
+    "normandie-edifice": {
+      "url": "https://help.edifice.io/hc/fr/articles/30685233818908-Connexion-%C3%A0-l-ENT-L-Educ-de-Normandie",
+      "repository": null,
+      "licence": null,
+      "checked_on": "2026-12-04"
+    },
+    "nouvelle-aquitaine": {
+      "url": "https://help.edifice.io/hc/fr/articles/29856300257948-Connexion-%C3%A0-l-ENT-Nouvelle-Aquitaine",
+      "repository": null,
+      "licence": null,
+      "checked_on": "2026-12-04"
+    },
+    "occitanie-agriculture": {
+      "url": "https://www.mon-ent-occitanie.fr/colleges-et-lycees/lycees-agricoles",
+      "repository": null,
+      "licence": null,
+      "checked_on": "2026-12-04"
+    },
+    "occitanie-school": {
+      "url": "https://jaures-aucouturier.mon-ent-occitanie.fr/assistance-informatique/acces-ent-et-pronote-via-educonnect-44846.htm?URL_BLOG_FILTRE",
+      "repository": null,
+      "licence": null,
+      "checked_on": "2026-12-04"
+    },
+    "oise-ent": {
+      "url": "https://oise.fr/actions/education-jeunesse-et-citoyennete/connexion-a-lent-de-loise/faq-ent",
+      "repository": null,
+      "licence": null,
+      "checked_on": "2026-12-04"
+    },
+    "papillon": {
+      "url": "https://github.com/PapillonApp/Papillon/blob/3d983b338b8218286099db300f2cb4d61482c2e0/app/%28onboarding%29/services/pronote/browser.tsx",
+      "repository": "https://github.com/PapillonApp/Papillon",
+      "licence": "GPL-3.0",
+      "checked_on": "2026-12-04",
+      "licence_url": "https://github.com/PapillonApp/Papillon/blob/3d983b338b8218286099db300f2cb4d61482c2e0/LICENSE"
+    },
+    "paris-open-ent": {
+      "url": "https://www.parisclassenumerique.fr/lutece/jsp/site/Portal.jsp?document_id=59&portlet_id=112",
+      "repository": null,
+      "licence": null,
+      "checked_on": "2026-12-04"
+    },
+    "peo60": {
+      "url": "https://oise.fr/fileadmin/user_upload/docs/actions/education-jeunesse-citoyennete/plan_college_du_futur/Plan-college-futur-actions-numerique-educatif.pdf",
+      "repository": null,
+      "licence": null,
+      "checked_on": "2026-12-04"
+    },
+    "poitiers": {
+      "url": "https://blogpeda.ac-poitiers.fr/ent/2023/08/03/interconnexion-de-pronote-avec-un-ent",
+      "repository": null,
+      "licence": null,
+      "checked_on": "2026-12-04"
+    },
+    "pronotepy-agora-trace": {
+      "url": "https://github.com/bain3/pronotepy/issues/341",
+      "repository": "https://github.com/bain3/pronotepy",
+      "licence": null,
+      "checked_on": "2026-12-04"
+    },
+    "pronotepy-ent": {
+      "url": "https://github.com/bain3/pronotepy/blob/34e1486d0cef3517cf73cf66ecfdcd585ebcac91/pronotepy/ent/ent.py",
+      "repository": "https://github.com/bain3/pronotepy",
+      "licence": "MIT",
+      "checked_on": "2026-12-04",
+      "licence_url": "https://github.com/bain3/pronotepy/blob/34e1486d0cef3517cf73cf66ecfdcd585ebcac91/LICENSE"
+    },
+    "pronotepy-generic": {
+      "url": "https://github.com/bain3/pronotepy/blob/34e1486d0cef3517cf73cf66ecfdcd585ebcac91/pronotepy/ent/generic_func.py",
+      "repository": "https://github.com/bain3/pronotepy",
+      "licence": "MIT",
+      "checked_on": "2026-12-04",
+      "licence_url": "https://github.com/bain3/pronotepy/blob/34e1486d0cef3517cf73cf66ecfdcd585ebcac91/LICENSE"
+    },
+    "pronotepy-netocentre-report": {
+      "url": "https://github.com/bain3/pronotepy/issues/334",
+      "repository": "https://github.com/bain3/pronotepy",
+      "licence": null,
+      "checked_on": "2026-12-04"
+    },
+    "pronotepy-rennes": {
+      "url": "https://github.com/bain3/pronotepy/blob/34e1486d0cef3517cf73cf66ecfdcd585ebcac91/pronotepy/ent/complex_ent.py",
+      "repository": "https://github.com/bain3/pronotepy",
+      "licence": "MIT",
+      "checked_on": "2026-12-04",
+      "licence_url": "https://github.com/bain3/pronotepy/blob/34e1486d0cef3517cf73cf66ecfdcd585ebcac91/LICENSE"
+    },
+    "province-sud": {
+      "url": "https://webdsm.ac-noumea.nc/IMG/pdf/se_connecter_a_l_ent.pdf",
+      "repository": null,
+      "licence": null,
+      "checked_on": "2026-12-04"
+    },
+    "recia": {
+      "url": "https://www.recia.fr/e-education/ent-2nd-degre/",
+      "repository": null,
+      "licence": null,
+      "checked_on": "2026-12-04"
+    },
+    "recia-connectors": {
+      "url": "https://cds.recia.fr/xwiki/bin/view/Escolan/UserDoc/Livret-d-accueil/ENT-Environnement-Numerique-de-Travail",
+      "repository": null,
+      "licence": null,
+      "checked_on": "2026-12-04"
+    },
+    "touraine": {
+      "url": "https://www.weboscope.com/11700-touraine-e-school-ent-37",
+      "repository": null,
+      "licence": null,
+      "checked_on": "2026-12-04"
+    },
+    "valdoise-parents": {
+      "url": "https://moncollege-valdoise.fr/index.php/pronote",
+      "repository": null,
+      "licence": null,
+      "checked_on": "2026-12-04"
+    },
+    "var-edifice": {
+      "url": "https://help.edifice.io/hc/fr/articles/30668506061596-Connexion-%C3%A0-l-ENT-Mon-coll%C3%A8ge-du-Var",
+      "repository": null,
+      "licence": null,
+      "checked_on": "2026-12-04"
+    },
+    "wilapa": {
+      "url": "https://dane.ins.ac-guyane.fr/-educonnect-391-.html",
+      "repository": null,
+      "licence": null,
+      "checked_on": "2026-12-04"
+    },
+    "wilapa-cas": {
+      "url": "https://dane.ins.ac-guyane.fr/IMG/pdf/wilapa_-_configurer_le_connecteur_pronote_-_general.pdf",
+      "repository": null,
+      "licence": "All rights reserved",
+      "checked_on": "2026-12-04"
+    }
+  },
+  "providers": [
+    {
+      "id": "academie-poitiers",
+      "name": "Académie de Poitiers (dispatcher)",
+      "kind": "academie",
+      "start_url": "https://sp-ts.ac-poitiers.fr/dispatcher/index2.php",
+      "flow": "form-then-redirect",
+      "variant": "saml-educonnect",
+      "parameters": {
+        "idp": "https://educonnect.education.gouv.fr/idp",
+        "initial_saml_form": false
+      },
+      "headless": "source-only",
+      "pronotepy_names": [
+        "ac_poitiers"
+      ],
+      "other_names": [],
+      "pitfalls": [
+        "Dispatcher may need parameters from a school portal. Not the older ac-poitiers alias for Lycée Connecté in the Node client.",
+        "The source predates the EduConnect profile and local-storage form steps; follow the current forms or use a browser."
+      ],
+      "provenance": [
+        "pronotepy-ent",
+        "pronotepy-generic",
+        "poitiers"
+      ],
+      "verification": {
+        "flow_evidence": "source-derived",
+        "end_to_end": "unverified-by-rustnote",
+        "start_url_check": {
+          "checked_on": "2026-12-04",
+          "chain": [
+            {"host": "sp-ts.ac-poitiers.fr", "status": 302},
+            {"host": "educonnect.education.gouv.fr", "status": 302},
+            {"host": "educonnect.education.gouv.fr", "status": 200}
+          ],
+          "final_host": "educonnect.education.gouv.fr",
+          "hint": "saml",
+          "form": {
+            "action": "https://educonnect.education.gouv.fr/idp/profile/SAML2/Redirect/SSO",
+            "method": "post",
+            "fields": [
+              "_eventId_proceed",
+              "csrf_token",
+              "shib_idp_ls_exception.shib_idp_persistent_ss",
+              "shib_idp_ls_exception.shib_idp_session_ss",
+              "shib_idp_ls_success.shib_idp_persistent_ss",
+              "shib_idp_ls_success.shib_idp_session_ss",
+              "shib_idp_ls_supported",
+              "shib_idp_ls_value.shib_idp_persistent_ss",
+              "shib_idp_ls_value.shib_idp_session_ss"
+            ]
+          },
+          "outcome": "http-response"
+        }
+      }
+    },
+    {
+      "id": "academie-reunion",
+      "name": "Académie de La Réunion (Métice)",
+      "kind": "academie",
+      "start_url": "https://sso.ac-reunion.fr/saml/discovery/?idp_ident=https://educonnect.education.gouv.fr/idp",
+      "flow": "form-then-redirect",
+      "variant": "saml-educonnect",
+      "parameters": {
+        "idp": "https://educonnect.education.gouv.fr/idp",
+        "initial_saml_form": true,
+        "idp_ident": "https://educonnect.education.gouv.fr/idp"
+      },
+      "headless": "source-only",
+      "pronotepy_names": [
+        "ac_reunion"
+      ],
+      "other_names": [],
+      "pitfalls": [
+        "This is SAML discovery. The school may offer another Métice start entry for students.",
+        "The source predates the EduConnect profile and local-storage form steps; follow the current forms or use a browser."
+      ],
+      "provenance": [
+        "pronotepy-ent",
+        "pronotepy-generic",
+        "metice"
+      ],
+      "verification": {
+        "flow_evidence": "source-derived",
+        "end_to_end": "unverified-by-rustnote",
+        "start_url_check": {
+          "checked_on": "2026-12-04",
+          "chain": [
+            {"host": "sso.ac-reunion.fr", "status": 200}
+          ],
+          "final_host": "sso.ac-reunion.fr",
+          "hint": "saml",
+          "form": {
+            "action": "https://educonnect.education.gouv.fr/idp/profile/SAML2/POST/SSO",
+            "method": "post",
+            "fields": [
+              "SAMLRequest"
+            ]
+          },
+          "outcome": "http-response"
+        }
+      }
+    },
+    {
+      "id": "agora-06",
+      "name": "Agora 06",
+      "kind": "collectivite",
+      "start_url": "https://cas.agora06.fr/login?selection=EDU&service=",
+      "flow": "cas",
+      "variant": "cas-educonnect",
+      "parameters": {
+        "idp": "https://educonnect.education.gouv.fr/idp",
+        "initial_saml_form": true,
+        "service": {
+          "query_parameter": "service",
+          "source": "instance redirect or registered school service",
+          "anonymous_probe_value": ""
+        },
+        "selection": "EDU",
+        "account_type_field": "typeUser",
+        "sso_consumer_path": "/saml/SAMLAssertionConsumer"
+      },
+      "headless": "source-only",
+      "pronotepy_names": [
+        "cas_agora06"
+      ],
+      "other_names": [],
+      "pitfalls": [
+        "A contributor reported a parent flow with a registered PRONOTE service and a SAML response posted to /saml/SAMLAssertionConsumer in April 2026.",
+        "The source predates the EduConnect profile and local-storage form steps; follow the current forms or use a browser.",
+        "An empty service in the source is for obtaining ENT cookies. A school-specific registered service may be needed for the PRONOTE callback."
+      ],
+      "provenance": [
+        "pronotepy-ent",
+        "pronotepy-generic",
+        "pronotepy-agora-trace"
+      ],
+      "verification": {
+        "flow_evidence": "third-party-trace",
+        "end_to_end": "unverified-by-rustnote",
+        "start_url_check": {
+          "checked_on": "2026-12-04",
+          "chain": [
+            {"host": "cas.agora06.fr", "status": 302},
+            {"host": "cas.agora06.fr", "status": 302},
+            {"host": "cas.agora06.fr", "status": 200}
+          ],
+          "final_host": "cas.agora06.fr",
+          "hint": "saml",
+          "form": {
+            "action": "https://educonnect.education.gouv.fr/idp/profile/SAML2/POST/SSO",
+            "method": "post",
+            "fields": [
+              "RelayState",
+              "SAMLRequest"
+            ]
+          },
+          "outcome": "http-response"
+        }
+      }
+    },
+    {
+      "id": "arsene-76",
+      "name": "Arsène 76",
+      "kind": "collectivite",
+      "start_url": "https://cas.arsene76.fr/login?selection=ATS_parent_eleve",
+      "flow": "cas",
+      "variant": "cas-password",
+      "parameters": {
+        "service": {
+          "query_parameter": "service",
+          "source": "instance redirect or registered school service"
+        },
+        "credential_fields": [
+          "username",
+          "password"
+        ],
+        "form_selector": "form.cas__login-form",
+        "selection": "ATS_parent_eleve"
+      },
+      "headless": "source-only",
+      "pronotepy_names": [
+        "cas_arsene76"
+      ],
+      "other_names": [],
+      "pitfalls": [
+        "Legacy ATS selection, marked for removal in pronotepy."
+      ],
+      "provenance": [
+        "pronotepy-ent",
+        "pronotepy-generic",
+        "normandie"
+      ],
+      "verification": {
+        "flow_evidence": "source-derived",
+        "end_to_end": "unverified-by-rustnote",
+        "start_url_check": {
+          "checked_on": "2026-12-04",
+          "chain": [
+            {"host": "cas.arsene76.fr", "status": 200}
+          ],
+          "final_host": "cas.arsene76.fr",
+          "hint": "custom-form",
+          "form": {
+            "action": "https://cas.arsene76.fr/login",
+            "method": "get",
+            "fields": [
+              "selection",
+              "submit"
+            ]
+          },
+          "outcome": "http-response"
+        }
+      }
+    },
+    {
+      "id": "arsene-76-educonnect",
+      "name": "Arsène 76 (EduConnect)",
+      "kind": "collectivite",
+      "start_url": "https://cas.arsene76.fr/login?selection=EDU_parent_eleve&service=",
+      "flow": "cas",
+      "variant": "cas-educonnect",
+      "parameters": {
+        "idp": "https://educonnect.education.gouv.fr/idp",
+        "initial_saml_form": true,
+        "service": {
+          "query_parameter": "service",
+          "source": "instance redirect or registered school service",
+          "anonymous_probe_value": ""
+        },
+        "selection": "EDU_parent_eleve",
+        "account_type_field": "typeUser"
+      },
+      "headless": "source-only",
+      "pronotepy_names": [
+        "cas_arsene76_edu"
+      ],
+      "other_names": [],
+      "pitfalls": [
+        "The source predates the EduConnect profile and local-storage form steps; follow the current forms or use a browser.",
+        "An empty service in the source is for obtaining ENT cookies. A school-specific registered service may be needed for the PRONOTE callback."
+      ],
+      "provenance": [
+        "pronotepy-ent",
+        "pronotepy-generic",
+        "normandie"
+      ],
+      "verification": {
+        "flow_evidence": "source-derived",
+        "end_to_end": "unverified-by-rustnote",
+        "start_url_check": {
+          "checked_on": "2026-12-04",
+          "chain": [
+            {"host": "cas.arsene76.fr", "status": 302},
+            {"host": "cas.arsene76.fr", "status": 302},
+            {"host": "cas.arsene76.fr", "status": 200}
+          ],
+          "final_host": "cas.arsene76.fr",
+          "hint": "saml",
+          "form": {
+            "action": "https://educonnect.education.gouv.fr/idp/profile/SAML2/POST/SSO",
+            "method": "post",
+            "fields": [
+              "RelayState",
+              "SAMLRequest"
+            ]
+          },
+          "outcome": "http-response"
+        }
+      }
+    },
+    {
+      "id": "athena-val-doise",
+      "name": "Athéna Web (Val-d’Oise)",
+      "kind": "collectivite",
+      "start_url": "https://athena.moncollege-valdoise.fr/",
+      "flow": "oidc",
+      "variant": "oidc-keycloak",
+      "parameters": {
+        "issuer": "https://keycloak.moncollege-valdoise.fr/realms/CD95",
+        "realm": "CD95",
+        "authorization_endpoint": "https://keycloak.moncollege-valdoise.fr/realms/CD95/protocol/openid-connect/auth",
+        "client_id": "ed-valdoise",
+        "scopes": [
+          "openid",
+          "profile",
+          "email",
+          "roles"
+        ],
+        "response_type": "code",
+        "redirect_uri": "https://athena.moncollege-valdoise.fr/auth/connect-check/keycloak",
+        "state": "issued by Athéna Web",
+        "legacy_link_approval_prompt": "auto"
+      },
+      "headless": "unknown",
+      "pronotepy_names": [],
+      "other_names": [],
+      "pitfalls": [
+        "Start at Athéna to create a fresh OIDC transaction. The college’s static link is evidence for settings only. PRONOTE handoff and rollout vary by school and role."
+      ],
+      "provenance": [
+        "athena",
+        "athena-oidc-link",
+        "valdoise-parents"
+      ],
+      "verification": {
+        "flow_evidence": "public-docs-only",
+        "end_to_end": "unverified-by-rustnote",
+        "start_url_check": {
+          "checked_on": "2026-12-04",
+          "chain": [
+            {"host": "athena.moncollege-valdoise.fr", "status": 307},
+            {"host": "athena.moncollege-valdoise.fr", "status": 302},
+            {"host": "keycloak.moncollege-valdoise.fr", "status": 200}
+          ],
+          "final_host": "keycloak.moncollege-valdoise.fr",
+          "hint": "no-form",
+          "form": null,
+          "outcome": "http-response"
+        }
+      }
+    },
+    {
+      "id": "atrium-sud",
+      "name": "Atrium (Région Sud)",
+      "kind": "collectivite",
+      "start_url": "https://www.atrium-sud.fr/connexion/login",
+      "flow": "cas",
+      "variant": "atrium-form",
+      "parameters": {
+        "service": {
+          "query_parameter": "service",
+          "source": "instance redirect or registered school service"
+        },
+        "form_selector": "#fm1",
+        "credential_fields": [
+          "username",
+          "password"
+        ],
+        "observed_extra_fields": [
+          "deviceFingerprint",
+          "geolocation"
+        ]
+      },
+      "headless": "unknown",
+      "pronotepy_names": [
+        "atrium_sud"
+      ],
+      "other_names": [],
+      "pitfalls": [
+        "A 2025 report says the legacy username/password handler fails. Older implementations disagree on the initial service parameter.",
+        "The anonymous form had deviceFingerprint and geolocation fields; whether or how the server requires them is unverified."
+      ],
+      "provenance": [
+        "pronotepy-ent",
+        "pronotepy-generic",
+        "legacy-node",
+        "atrium-report"
+      ],
+      "verification": {
+        "flow_evidence": "source-derived",
+        "end_to_end": "unverified-by-rustnote",
+        "start_url_check": {
+          "checked_on": "2026-12-04",
+          "chain": [
+            {"host": "www.atrium-sud.fr", "status": 200}
+          ],
+          "final_host": "www.atrium-sud.fr",
+          "hint": "cas",
+          "form": {
+            "action": "https://www.atrium-sud.fr/connexion/login",
+            "method": "post",
+            "fields": [
+              "_eventId",
+              "deviceFingerprint",
+              "execution",
+              "geolocation",
+              "password",
+              "submitBtn",
+              "username"
+            ]
+          },
+          "outcome": "http-response"
+        }
+      }
+    },
+    {
+      "id": "au-college-84",
+      "name": "Au collège 84 (Vaucluse)",
+      "kind": "collectivite",
+      "start_url": "https://aucollege84.vaucluse.fr/",
+      "flow": "browser",
+      "variant": "interactive-portal",
+      "parameters": {
+        "idp": "EduConnect for students and parents",
+        "after_login": "PRONOTE in Applications"
+      },
+      "headless": "required",
+      "pronotepy_names": [],
+      "other_names": [],
+      "pitfalls": [
+        "Use the school-specific PRONOTE connector after signing in."
+      ],
+      "provenance": [
+        "aucollege84-school"
+      ],
+      "verification": {
+        "flow_evidence": "public-docs-only",
+        "end_to_end": "unverified-by-rustnote",
+        "start_url_check": {
+          "checked_on": "2026-12-04",
+          "chain": [
+            {"host": "aucollege84.vaucluse.fr", "status": 301},
+            {"host": "www.aucollege84.vaucluse.fr", "status": 302},
+            {"host": "www.aucollege84.vaucluse.fr", "status": 200}
+          ],
+          "final_host": "www.aucollege84.vaucluse.fr",
+          "hint": "no-form",
+          "form": null,
+          "outcome": "http-response"
+        }
+      }
+    },
+    {
+      "id": "auvergne-clermont-ats",
+      "name": "Ma classe en Auvergne-Rhône-Alpes (Clermont, ATS)",
+      "kind": "collectivite",
+      "start_url": "https://cas.ent.auvergnerhonealpes.fr/login?selection=CLERMONT-ATS_parent_eleve",
+      "flow": "cas",
+      "variant": "cas-password",
+      "parameters": {
+        "selection": "CLERMONT-ATS_parent_eleve",
+        "service": {
+          "query_parameter": "service",
+          "source": "instance redirect or registered school service"
+        },
+        "credential_fields": [
+          "username",
+          "password"
+        ]
+      },
+      "headless": "source-only",
+      "pronotepy_names": [],
+      "other_names": [
+        "ac-clermont"
+      ],
+      "pitfalls": [
+        "Historical selection from the old Node client. Start at the school portal if no matching form is returned."
+      ],
+      "provenance": [
+        "legacy-node",
+        "cozy-help"
+      ],
+      "verification": {
+        "flow_evidence": "source-derived",
+        "end_to_end": "unverified-by-rustnote",
+        "start_url_check": {
+          "checked_on": "2026-12-04",
+          "chain": [
+            {"host": "cas.ent.auvergnerhonealpes.fr", "status": 200}
+          ],
+          "final_host": "cas.ent.auvergnerhonealpes.fr",
+          "hint": "custom-form",
+          "form": {
+            "action": "https://cas.ent.auvergnerhonealpes.fr/login",
+            "method": "get",
+            "fields": [
+              "selection",
+              "submit"
+            ]
+          },
+          "outcome": "http-response"
+        }
+      }
+    },
+    {
+      "id": "auvergne-grenoble-ats",
+      "name": "Ma classe en Auvergne-Rhône-Alpes (Grenoble, ATS)",
+      "kind": "collectivite",
+      "start_url": "https://cas.ent.auvergnerhonealpes.fr/login?selection=GRE-ATS_parent_eleve",
+      "flow": "cas",
+      "variant": "cas-password",
+      "parameters": {
+        "selection": "GRE-ATS_parent_eleve",
+        "service": {
+          "query_parameter": "service",
+          "source": "instance redirect or registered school service"
+        },
+        "credential_fields": [
+          "username",
+          "password"
+        ]
+      },
+      "headless": "source-only",
+      "pronotepy_names": [],
+      "other_names": [
+        "ac-grenoble"
+      ],
+      "pitfalls": [
+        "Historical selection from the old Node client. Start at the school portal if no matching form is returned."
+      ],
+      "provenance": [
+        "legacy-node",
+        "cozy-help"
+      ],
+      "verification": {
+        "flow_evidence": "source-derived",
+        "end_to_end": "unverified-by-rustnote",
+        "start_url_check": {
+          "checked_on": "2026-12-04",
+          "chain": [
+            {"host": "cas.ent.auvergnerhonealpes.fr", "status": 200}
+          ],
+          "final_host": "cas.ent.auvergnerhonealpes.fr",
+          "hint": "custom-form",
+          "form": {
+            "action": "https://cas.ent.auvergnerhonealpes.fr/login",
+            "method": "get",
+            "fields": [
+              "selection",
+              "submit"
+            ]
+          },
+          "outcome": "http-response"
+        }
+      }
+    },
+    {
+      "id": "auvergne-lyon-ats",
+      "name": "Ma classe en Auvergne-Rhône-Alpes (Lyon, ATS)",
+      "kind": "collectivite",
+      "start_url": "https://cas.ent.auvergnerhonealpes.fr/login?selection=LYON-ATS_parent_eleve",
+      "flow": "cas",
+      "variant": "cas-password",
+      "parameters": {
+        "selection": "LYON-ATS_parent_eleve",
+        "service": {
+          "query_parameter": "service",
+          "source": "instance redirect or registered school service"
+        },
+        "credential_fields": [
+          "username",
+          "password"
+        ]
+      },
+      "headless": "source-only",
+      "pronotepy_names": [],
+      "other_names": [
+        "ac-lyon"
+      ],
+      "pitfalls": [
+        "Historical selection from the old Node client. Start at the school portal if no matching form is returned."
+      ],
+      "provenance": [
+        "legacy-node",
+        "cozy-help"
+      ],
+      "verification": {
+        "flow_evidence": "source-derived",
+        "end_to_end": "unverified-by-rustnote",
+        "start_url_check": {
+          "checked_on": "2026-12-04",
+          "chain": [
+            {"host": "cas.ent.auvergnerhonealpes.fr", "status": 200}
+          ],
+          "final_host": "cas.ent.auvergnerhonealpes.fr",
+          "hint": "custom-form",
+          "form": {
+            "action": "https://cas.ent.auvergnerhonealpes.fr/login",
+            "method": "get",
+            "fields": [
+              "selection",
+              "submit"
+            ]
+          },
+          "outcome": "http-response"
+        }
+      }
+    },
+    {
+      "id": "bordeaux-ent2d",
+      "name": "Académie de Bordeaux (ENT2D, legacy ATEN)",
+      "kind": "academie",
+      "start_url": "https://idp-fim-ts.ac-bordeaux.fr/sso/SSO?SPEntityID=https://ent2d.ac-bordeaux.fr/shibboleth",
+      "flow": "browser",
+      "variant": "aten-javascript",
+      "parameters": {
+        "SPEntityID": "https://ent2d.ac-bordeaux.fr/shibboleth",
+        "aten_host": "idp-fim-ts.ac-bordeaux.fr",
+        "credential_input_ids": [
+          "user",
+          "password"
+        ],
+        "pre_submit_hook": "creerCookie",
+        "relative_form_action_root": "/login/"
+      },
+      "headless": "required",
+      "pronotepy_names": [],
+      "other_names": [
+        "ac-bordeaux2"
+      ],
+      "pitfalls": [
+        "Historical ATEN path. The source executes a login-page script; use the browser path if the endpoint still applies."
+      ],
+      "provenance": [
+        "legacy-node",
+        "cozy"
+      ],
+      "verification": {
+        "flow_evidence": "source-derived",
+        "end_to_end": "unverified-by-rustnote",
+        "start_url_check": {
+          "checked_on": "2026-12-04",
+          "chain": [],
+          "final_host": null,
+          "hint": null,
+          "form": null,
+          "outcome": "dns-error"
+        }
+      }
+    },
+    {
+      "id": "calvados-itslearning",
+      "name": "Enseignement catholique du Calvados (itslearning, legacy)",
+      "kind": "prive",
+      "start_url": "https://fip.itslearning.com/SP/bn/login",
+      "flow": "browser",
+      "variant": "aten-javascript",
+      "parameters": {
+        "discovery_url": "https://fip.itslearning.com/ds-bn/WAYF",
+        "origin": "urn:fi:ac-caen:ts:1.0",
+        "aten_host": "teleservices.ac-caen.fr",
+        "service": {
+          "query_parameter": "service",
+          "source": "instance redirect or registered school service"
+        },
+        "credential_input_ids": [
+          "user",
+          "password"
+        ],
+        "pre_submit_hook": "creerCookie",
+        "relative_form_action_root": "/login/"
+      },
+      "headless": "required",
+      "pronotepy_names": [],
+      "other_names": [
+        "ac-caen"
+      ],
+      "pitfalls": [
+        "Historical ATEN path. The source executes a login-page script; use the browser path if the endpoint still applies."
+      ],
+      "provenance": [
+        "legacy-node",
+        "cozy",
+        "calvados",
+        "index-ent-list"
+      ],
+      "verification": {
+        "flow_evidence": "source-derived",
+        "end_to_end": "unverified-by-rustnote",
+        "start_url_check": {
+          "checked_on": "2026-12-04",
+          "chain": [
+            {"host": "fip.itslearning.com", "status": 530}
+          ],
+          "final_host": "fip.itslearning.com",
+          "hint": null,
+          "form": null,
+          "outcome": "http-response"
+        }
+      }
+    },
+    {
+      "id": "chercan",
+      "name": "CherCaN (Cher)",
+      "kind": "collectivite",
+      "start_url": "https://www.chercan.fr/",
+      "flow": "browser",
+      "variant": "interactive-portal",
+      "parameters": {},
+      "headless": "required",
+      "pronotepy_names": [],
+      "other_names": [],
+      "pitfalls": [
+        "Open the school’s configured PRONOTE tile after signing in. The post-login connector target is school-specific."
+      ],
+      "provenance": [
+        "recia",
+        "cher"
+      ],
+      "verification": {
+        "flow_evidence": "public-docs-only",
+        "end_to_end": "unverified-by-rustnote",
+        "start_url_check": {
+          "checked_on": "2026-12-04",
+          "chain": [
+            {"host": "www.chercan.fr", "status": 302},
+            {"host": "www.chercan.fr", "status": 302},
+            {"host": "www.chercan.fr", "status": 302},
+            {"host": "www.chercan.fr", "status": 302},
+            {"host": "www.chercan.fr", "status": 302}
+          ],
+          "final_host": "www.chercan.fr",
+          "hint": null,
+          "form": null,
+          "outcome": "redirect-loop"
+        }
+      }
+    },
+    {
+      "id": "clicecole",
+      "name": "Clicécole (Édifice)",
+      "kind": "collectivite",
+      "start_url": "https://clicecole.edifice.io/cas/login",
+      "flow": "cas",
+      "variant": "edifice-cas",
+      "parameters": {
+        "cas_base": "https://clicecole.edifice.io/cas",
+        "service": {
+          "query_parameter": "service",
+          "source": "instance redirect or registered school service"
+        }
+      },
+      "headless": "unknown",
+      "pronotepy_names": [],
+      "other_names": [],
+      "pitfalls": [
+        "Édifice lists the tenant’s CAS base for PRONOTE integration. The school must enable the connector and its identity provider is configuration-specific."
+      ],
+      "provenance": [
+        "edifice-server"
+      ],
+      "verification": {
+        "flow_evidence": "public-docs-only",
+        "end_to_end": "unverified-by-rustnote",
+        "start_url_check": {
+          "checked_on": "2026-12-04",
+          "chain": [
+            {"host": "clicecole.edifice.io", "status": 302},
+            {"host": "clicecole.edifice.io", "status": 200}
+          ],
+          "final_host": "clicecole.edifice.io",
+          "hint": "no-form",
+          "form": null,
+          "outcome": "http-response"
+        }
+      }
+    },
+    {
+      "id": "colibri-martinique",
+      "name": "Colibri (Académie de Martinique)",
+      "kind": "academie",
+      "start_url": "https://colibri.ac-martinique.fr/",
+      "flow": "browser",
+      "variant": "interactive-portal",
+      "parameters": {
+        "profile": "student or legal guardian",
+        "idp": "EduConnect",
+        "after_login": "Mes Applis → Pronote → space"
+      },
+      "headless": "required",
+      "pronotepy_names": [],
+      "other_names": [],
+      "pitfalls": [
+        "Open the school’s configured PRONOTE tile after signing in. The post-login connector target is school-specific."
+      ],
+      "provenance": [
+        "colibri"
+      ],
+      "verification": {
+        "flow_evidence": "public-docs-only",
+        "end_to_end": "unverified-by-rustnote",
+        "start_url_check": {
+          "checked_on": "2026-12-04",
+          "chain": [
+            {"host": "colibri.ac-martinique.fr", "status": 302},
+            {"host": "colibri.ac-martinique.fr", "status": 200}
+          ],
+          "final_host": "colibri.ac-martinique.fr",
+          "hint": "no-form",
+          "form": null,
+          "outcome": "http-response"
+        }
+      }
+    },
+    {
+      "id": "colleges-41",
+      "name": "Collèges41 (Loir-et-Cher)",
+      "kind": "collectivite",
+      "start_url": "https://ent.colleges41.fr/",
+      "flow": "browser",
+      "variant": "interactive-portal",
+      "parameters": {},
+      "headless": "required",
+      "pronotepy_names": [],
+      "other_names": [],
+      "pitfalls": [
+        "Open the school’s configured PRONOTE tile after signing in. The post-login connector target is school-specific."
+      ],
+      "provenance": [
+        "recia",
+        "recia-connectors",
+        "loir-et-cher"
+      ],
+      "verification": {
+        "flow_evidence": "public-docs-only",
+        "end_to_end": "unverified-by-rustnote",
+        "start_url_check": {
+          "checked_on": "2026-12-04",
+          "chain": [
+            {"host": "ent.colleges41.fr", "status": 302}
+          ],
+          "final_host": "ent.colleges41.fr",
+          "hint": null,
+          "form": null,
+          "outcome": "redirect-not-https"
+        }
+      }
+    },
+    {
+      "id": "colleges-eureliens",
+      "name": "Collèges Euréliens (Eure-et-Loir)",
+      "kind": "collectivite",
+      "start_url": "https://www.colleges-eureliens.fr/",
+      "flow": "browser",
+      "variant": "interactive-portal",
+      "parameters": {},
+      "headless": "required",
+      "pronotepy_names": [],
+      "other_names": [],
+      "pitfalls": [
+        "Open the school’s configured PRONOTE tile after signing in. The post-login connector target is school-specific."
+      ],
+      "provenance": [
+        "recia",
+        "eure-et-loir"
+      ],
+      "verification": {
+        "flow_evidence": "public-docs-only",
+        "end_to_end": "unverified-by-rustnote",
+        "start_url_check": {
+          "checked_on": "2026-12-04",
+          "chain": [
+            {"host": "www.colleges-eureliens.fr", "status": 302},
+            {"host": "www.colleges-eureliens.fr", "status": 302},
+            {"host": "www.colleges-eureliens.fr", "status": 302},
+            {"host": "www.colleges-eureliens.fr", "status": 302},
+            {"host": "www.colleges-eureliens.fr", "status": 302}
+          ],
+          "final_host": "www.colleges-eureliens.fr",
+          "hint": null,
+          "form": null,
+          "outcome": "redirect-loop"
+        }
+      }
+    },
+    {
+      "id": "cybercolleges-42",
+      "name": "Cybercollèges42 (EduConnect)",
+      "kind": "collectivite",
+      "start_url": "https://cas.cybercolleges42.fr/login?selection=EDU_parent_eleve&service=",
+      "flow": "cas",
+      "variant": "cas-educonnect",
+      "parameters": {
+        "idp": "https://educonnect.education.gouv.fr/idp",
+        "initial_saml_form": true,
+        "service": {
+          "query_parameter": "service",
+          "source": "instance redirect or registered school service",
+          "anonymous_probe_value": ""
+        },
+        "selection": "EDU_parent_eleve",
+        "account_type_field": "typeUser"
+      },
+      "headless": "source-only",
+      "pronotepy_names": [
+        "cas_cybercolleges42_edu"
+      ],
+      "other_names": [],
+      "pitfalls": [
+        "The source predates the EduConnect profile and local-storage form steps; follow the current forms or use a browser.",
+        "An empty service in the source is for obtaining ENT cookies. A school-specific registered service may be needed for the PRONOTE callback."
+      ],
+      "provenance": [
+        "pronotepy-ent",
+        "pronotepy-generic"
+      ],
+      "verification": {
+        "flow_evidence": "source-derived",
+        "end_to_end": "unverified-by-rustnote",
+        "start_url_check": {
+          "checked_on": "2026-12-04",
+          "chain": [],
+          "final_host": null,
+          "hint": null,
+          "form": null,
+          "outcome": "tls-error"
+        }
+      }
+    },
+    {
+      "id": "cybercolleges-42-ats",
+      "name": "Cybercollèges42 (legacy ATS)",
+      "kind": "collectivite",
+      "start_url": "https://cas.cybercolleges42.fr/login?selection=ATS_parent_eleve",
+      "flow": "cas",
+      "variant": "cas-password",
+      "parameters": {
+        "selection": "ATS_parent_eleve",
+        "service": {
+          "query_parameter": "service",
+          "source": "instance redirect or registered school service"
+        },
+        "credential_fields": [
+          "username",
+          "password"
+        ]
+      },
+      "headless": "source-only",
+      "pronotepy_names": [],
+      "other_names": [
+        "cybercolleges42"
+      ],
+      "pitfalls": [
+        "Historical selection from the old Node client. Start at the school portal if no matching form is returned."
+      ],
+      "provenance": [
+        "legacy-node",
+        "cozy-help"
+      ],
+      "verification": {
+        "flow_evidence": "source-derived",
+        "end_to_end": "unverified-by-rustnote",
+        "start_url_check": {
+          "checked_on": "2026-12-04",
+          "chain": [],
+          "final_host": null,
+          "hint": null,
+          "form": null,
+          "outcome": "tls-error"
+        }
+      }
+    },
+    {
+      "id": "e-lyco",
+      "name": "e-lyco (Pays de la Loire, EduConnect)",
+      "kind": "collectivite",
+      "start_url": "https://cas3.e-lyco.fr/discovery/WAYF?entityID=https%3A%2F%2Fcas3.e-lyco.fr%2Fshibboleth&returnX=https%3A%2F%2Fcas3.e-lyco.fr%2FShibboleth.sso%2FLogin&returnIDParam=entityID&action=selection&origin=https%3A%2F%2Feduconnect.education.gouv.fr%2Fidp",
+      "flow": "form-then-redirect",
+      "variant": "wayf-educonnect",
+      "parameters": {
+        "entityID": "https://cas3.e-lyco.fr/shibboleth",
+        "returnX": "https://cas3.e-lyco.fr/Shibboleth.sso/Login",
+        "returnIDParam": "entityID",
+        "action": "selection",
+        "origin": "https://educonnect.education.gouv.fr/idp",
+        "initial_saml_form": false
+      },
+      "headless": "source-only",
+      "pronotepy_names": [
+        "ent_elyco"
+      ],
+      "other_names": [],
+      "pitfalls": [
+        "The source predates the EduConnect profile and local-storage form steps; follow the current forms or use a browser.",
+        "Use e-lyco-portal for the current school route. Both old discovery starts ended at a 404 after redirecting to www.e-lyco.fr."
+      ],
+      "provenance": [
+        "pronotepy-ent",
+        "pronotepy-generic",
+        "e-lyco-migration"
+      ],
+      "verification": {
+        "flow_evidence": "source-derived",
+        "end_to_end": "unverified-by-rustnote",
+        "start_url_check": {
+          "checked_on": "2026-12-04",
+          "chain": [
+            {"host": "cas3.e-lyco.fr", "status": 301},
+            {"host": "www.e-lyco.fr", "status": 404}
+          ],
+          "final_host": "www.e-lyco.fr",
+          "hint": "custom-form",
+          "form": {
+            "action": "https://www.e-lyco.fr/",
+            "method": "get",
+            "fields": [
+              "s"
+            ]
+          },
+          "outcome": "http-response"
+        }
+      }
+    },
+    {
+      "id": "e-lyco-aten",
+      "name": "e-lyco (Nantes, ATEN, legacy)",
+      "kind": "collectivite",
+      "start_url": "https://cas3.e-lyco.fr/access/login",
+      "flow": "browser",
+      "variant": "aten-javascript",
+      "parameters": {
+        "discovery_url": "https://cas3.e-lyco.fr/discovery/WAYF",
+        "origin": "https://ats-idp.ac-nantes.fr/SAML/FIM",
+        "action": "selection",
+        "aten_host": "ats-idp.ac-nantes.fr",
+        "service": {
+          "query_parameter": "service",
+          "source": "instance redirect or registered school service"
+        },
+        "credential_input_ids": [
+          "user",
+          "password"
+        ],
+        "pre_submit_hook": "creerCookie",
+        "relative_form_action_root": "/login/"
+      },
+      "headless": "required",
+      "pronotepy_names": [],
+      "other_names": [
+        "ac-nantes"
+      ],
+      "pitfalls": [
+        "Historical ATEN path. The source executes a login-page script; use the browser path if the endpoint still applies.",
+        "See e-lyco-portal for the current school route."
+      ],
+      "provenance": [
+        "legacy-node",
+        "cozy",
+        "e-lyco-migration"
+      ],
+      "verification": {
+        "flow_evidence": "source-derived",
+        "end_to_end": "unverified-by-rustnote",
+        "start_url_check": {
+          "checked_on": "2026-12-04",
+          "chain": [
+            {"host": "cas3.e-lyco.fr", "status": 301},
+            {"host": "www.e-lyco.fr", "status": 404}
+          ],
+          "final_host": "www.e-lyco.fr",
+          "hint": "custom-form",
+          "form": {
+            "action": "https://www.e-lyco.fr/",
+            "method": "get",
+            "fields": [
+              "s"
+            ]
+          },
+          "outcome": "http-response"
+        }
+      }
+    },
+    {
+      "id": "e-lyco-portal",
+      "name": "e-lyco (current profile selector)",
+      "kind": "collectivite",
+      "start_url": "https://ent.e-lyco.fr/portail/auth",
+      "flow": "form-then-redirect",
+      "variant": "wayf-form",
+      "parameters": {
+        "profile": "student or legal guardian",
+        "discovery_path": "/portail/auth",
+        "form_action_path": "/wayf/Ctrl",
+        "form_fields": [
+          "_saml_idp",
+          "entityID",
+          "return"
+        ]
+      },
+      "headless": "unknown",
+      "pronotepy_names": [],
+      "other_names": [],
+      "pitfalls": [
+        "The platform changed in 2024. The current selector worked anonymously; start from the school link to carry the correct service and open the PRONOTE tile."
+      ],
+      "provenance": [
+        "e-lyco-migration",
+        "index-ent-list"
+      ],
+      "verification": {
+        "flow_evidence": "public-docs-only",
+        "end_to_end": "unverified-by-rustnote",
+        "start_url_check": {
+          "checked_on": "2026-12-04",
+          "chain": [
+            {"host": "ent.e-lyco.fr", "status": 302},
+            {"host": "ent.e-lyco.fr", "status": 302},
+            {"host": "ent.e-lyco.fr", "status": 302},
+            {"host": "ent.e-lyco.fr", "status": 302},
+            {"host": "ent.e-lyco.fr", "status": 200}
+          ],
+          "final_host": "ent.e-lyco.fr",
+          "hint": "custom-form",
+          "form": {
+            "action": "https://ent.e-lyco.fr/wayf/Ctrl",
+            "method": "post",
+            "fields": [
+              "_saml_idp",
+              "entityID",
+              "return"
+            ]
+          },
+          "outcome": "http-response"
+        }
+      }
+    },
+    {
+      "id": "eclat-besancon-aten",
+      "name": "ÉCLAT-BFC (Besançon, ATEN)",
+      "kind": "collectivite",
+      "start_url": "https://cas.eclat-bfc.fr/login?selection=BESANC-ATS_parent_eleve_2D",
+      "flow": "browser",
+      "variant": "aten-javascript",
+      "parameters": {
+        "selection": "BESANC-ATS_parent_eleve_2D",
+        "service": {
+          "query_parameter": "service",
+          "source": "instance redirect or registered school service"
+        },
+        "aten_host": "teleservices.ac-besancon.fr",
+        "credential_input_ids": [
+          "user",
+          "password"
+        ],
+        "pre_submit_hook": "creerCookie",
+        "relative_form_action_root": "/login/"
+      },
+      "headless": "required",
+      "pronotepy_names": [],
+      "other_names": [
+        "ac-besancon"
+      ],
+      "pitfalls": [
+        "Historical ATEN path. The source executes a login-page script; use the browser path if the endpoint still applies."
+      ],
+      "provenance": [
+        "legacy-node",
+        "cozy-help"
+      ],
+      "verification": {
+        "flow_evidence": "source-derived",
+        "end_to_end": "unverified-by-rustnote",
+        "start_url_check": {
+          "checked_on": "2026-12-04",
+          "chain": [
+            {"host": "cas.eclat-bfc.fr", "status": 200}
+          ],
+          "final_host": "cas.eclat-bfc.fr",
+          "hint": "custom-form",
+          "form": {
+            "action": "https://cas.eclat-bfc.fr/login",
+            "method": "get",
+            "fields": [
+              "selection",
+              "submit"
+            ]
+          },
+          "outcome": "http-response"
+        }
+      }
+    },
+    {
+      "id": "eclat-bfc",
+      "name": "ÉCLAT-BFC",
+      "kind": "collectivite",
+      "start_url": "https://cas.eclat-bfc.fr/login?selection=EDU&service=",
+      "flow": "cas",
+      "variant": "cas-educonnect",
+      "parameters": {
+        "idp": "https://educonnect.education.gouv.fr/idp",
+        "initial_saml_form": true,
+        "service": {
+          "query_parameter": "service",
+          "source": "instance redirect or registered school service",
+          "anonymous_probe_value": ""
+        },
+        "selection": "EDU",
+        "account_type_field": "typeUser"
+      },
+      "headless": "source-only",
+      "pronotepy_names": [
+        "eclat_bfc"
+      ],
+      "other_names": [],
+      "pitfalls": [
+        "The source predates the EduConnect profile and local-storage form steps; follow the current forms or use a browser.",
+        "An empty service in the source is for obtaining ENT cookies. A school-specific registered service may be needed for the PRONOTE callback."
+      ],
+      "provenance": [
+        "pronotepy-ent",
+        "pronotepy-generic",
+        "bourgogne",
+        "empty-service"
+      ],
+      "verification": {
+        "flow_evidence": "source-derived",
+        "end_to_end": "unverified-by-rustnote",
+        "start_url_check": {
+          "checked_on": "2026-12-04",
+          "chain": [
+            {"host": "cas.eclat-bfc.fr", "status": 302},
+            {"host": "cas.eclat-bfc.fr", "status": 302},
+            {"host": "cas.eclat-bfc.fr", "status": 200}
+          ],
+          "final_host": "cas.eclat-bfc.fr",
+          "hint": "saml",
+          "form": {
+            "action": "https://educonnect.education.gouv.fr/idp/profile/SAML2/POST/SSO",
+            "method": "post",
+            "fields": [
+              "RelayState",
+              "SAMLRequest"
+            ]
+          },
+          "outcome": "http-response"
+        }
+      }
+    },
+    {
+      "id": "eclat-dijon-aten",
+      "name": "ÉCLAT-BFC (Dijon, ATEN)",
+      "kind": "collectivite",
+      "start_url": "https://cas.eclat-bfc.fr/login?selection=DIJON-ATS_parent_eleve_2D",
+      "flow": "browser",
+      "variant": "aten-javascript",
+      "parameters": {
+        "selection": "DIJON-ATS_parent_eleve_2D",
+        "service": {
+          "query_parameter": "service",
+          "source": "instance redirect or registered school service"
+        },
+        "aten_host": "teleservices.ac-dijon.fr",
+        "credential_input_ids": [
+          "user",
+          "password"
+        ],
+        "pre_submit_hook": "creerCookie",
+        "relative_form_action_root": "/login/"
+      },
+      "headless": "required",
+      "pronotepy_names": [],
+      "other_names": [
+        "ac-dijon"
+      ],
+      "pitfalls": [
+        "Historical ATEN path. The source executes a login-page script; use the browser path if the endpoint still applies."
+      ],
+      "provenance": [
+        "legacy-node",
+        "cozy-help"
+      ],
+      "verification": {
+        "flow_evidence": "source-derived",
+        "end_to_end": "unverified-by-rustnote",
+        "start_url_check": {
+          "checked_on": "2026-12-04",
+          "chain": [
+            {"host": "cas.eclat-bfc.fr", "status": 200}
+          ],
+          "final_host": "cas.eclat-bfc.fr",
+          "hint": "custom-form",
+          "form": {
+            "action": "https://cas.eclat-bfc.fr/login",
+            "method": "get",
+            "fields": [
+              "selection",
+              "submit"
+            ]
+          },
+          "outcome": "http-response"
+        }
+      }
+    },
+    {
+      "id": "ecollege-78",
+      "name": "eCollège78 (Yvelines)",
+      "kind": "collectivite",
+      "start_url": "https://ent.ecollege78.fr/auth/login",
+      "flow": "form-then-redirect",
+      "variant": "open-ent-ng",
+      "parameters": {
+        "post_path": "/auth/login",
+        "credential_fields": [
+          "email",
+          "password"
+        ],
+        "next": "PRONOTE space or school connector, in the same session"
+      },
+      "headless": "source-only",
+      "pronotepy_names": [
+        "ent_ecollege78"
+      ],
+      "other_names": [],
+      "pitfalls": [],
+      "provenance": [
+        "pronotepy-ent",
+        "pronotepy-generic"
+      ],
+      "verification": {
+        "flow_evidence": "source-derived",
+        "end_to_end": "unverified-by-rustnote",
+        "start_url_check": {
+          "checked_on": "2026-12-04",
+          "chain": [
+            {"host": "ent.ecollege78.fr", "status": 200}
+          ],
+          "final_host": "ent.ecollege78.fr",
+          "hint": "no-form",
+          "form": null,
+          "outcome": "http-response"
+        }
+      }
+    },
+    {
+      "id": "ecollege-haute-garonne",
+      "name": "eCollège31 (Haute-Garonne)",
+      "kind": "collectivite",
+      "start_url": "https://cas.ecollege.haute-garonne.fr/login?selection=EDU_parent_eleve&service=",
+      "flow": "cas",
+      "variant": "cas-educonnect",
+      "parameters": {
+        "idp": "https://educonnect.education.gouv.fr/idp",
+        "initial_saml_form": true,
+        "service": {
+          "query_parameter": "service",
+          "source": "instance redirect or registered school service",
+          "anonymous_probe_value": ""
+        },
+        "selection": "EDU_parent_eleve",
+        "school_service_example": "https://marcel-doret.ecollege.haute-garonne.fr/sg.do?PROC=IDENTIFICATION_FRONT&ACTION=VALIDER",
+        "account_type_field": "typeUser"
+      },
+      "headless": "source-only",
+      "pronotepy_names": [
+        "ecollege_haute_garonne_edu"
+      ],
+      "other_names": [],
+      "pitfalls": [
+        "The historical issue reports a school-specific registered service; a made-up service is rejected.",
+        "The source predates the EduConnect profile and local-storage form steps; follow the current forms or use a browser.",
+        "An empty service in the source is for obtaining ENT cookies. A school-specific registered service may be needed for the PRONOTE callback."
+      ],
+      "provenance": [
+        "pronotepy-ent",
+        "pronotepy-generic",
+        "haute-garonne-service"
+      ],
+      "verification": {
+        "flow_evidence": "source-derived",
+        "end_to_end": "unverified-by-rustnote",
+        "start_url_check": {
+          "checked_on": "2026-12-04",
+          "chain": [
+            {"host": "cas.ecollege.haute-garonne.fr", "status": 302},
+            {"host": "cas.ecollege.haute-garonne.fr", "status": 302},
+            {"host": "cas.ecollege.haute-garonne.fr", "status": 200}
+          ],
+          "final_host": "cas.ecollege.haute-garonne.fr",
+          "hint": "saml",
+          "form": {
+            "action": "https://educonnect.education.gouv.fr/idp/profile/SAML2/POST/SSO",
+            "method": "post",
+            "fields": [
+              "RelayState",
+              "SAMLRequest"
+            ]
+          },
+          "outcome": "http-response"
+        }
+      }
+    },
+    {
+      "id": "ecollege-haute-garonne-ats",
+      "name": "eCollège31 (legacy ATS)",
+      "kind": "collectivite",
+      "start_url": "https://cas.ecollege.haute-garonne.fr/login?selection=ATS_parent_eleve",
+      "flow": "cas",
+      "variant": "cas-password",
+      "parameters": {
+        "selection": "ATS_parent_eleve",
+        "service": {
+          "query_parameter": "service",
+          "source": "instance redirect or registered school service"
+        },
+        "credential_fields": [
+          "username",
+          "password"
+        ]
+      },
+      "headless": "source-only",
+      "pronotepy_names": [],
+      "other_names": [
+        "haute-garonne"
+      ],
+      "pitfalls": [
+        "Historical selection from the old Node client. Start at the school portal if no matching form is returned."
+      ],
+      "provenance": [
+        "legacy-node",
+        "cozy-help"
+      ],
+      "verification": {
+        "flow_evidence": "source-derived",
+        "end_to_end": "unverified-by-rustnote",
+        "start_url_check": {
+          "checked_on": "2026-12-04",
+          "chain": [
+            {"host": "cas.ecollege.haute-garonne.fr", "status": 200}
+          ],
+          "final_host": "cas.ecollege.haute-garonne.fr",
+          "hint": "custom-form",
+          "form": {
+            "action": "https://cas.ecollege.haute-garonne.fr/login",
+            "method": "get",
+            "fields": [
+              "selection",
+              "submit"
+            ]
+          },
+          "outcome": "http-response"
+        }
+      }
+    },
+    {
+      "id": "educdenormandie-agriculture",
+      "name": "L’Éduc de Normandie (agricultural profile)",
+      "kind": "collectivite",
+      "start_url": "https://connexion.l-educdenormandie.fr/",
+      "flow": "browser",
+      "variant": "interactive-portal",
+      "parameters": {
+        "profile": "Enseignement Agricole",
+        "after_login": "PRONOTE external application in the ENT"
+      },
+      "headless": "required",
+      "pronotepy_names": [],
+      "other_names": [],
+      "pitfalls": [
+        "Open the school’s configured PRONOTE tile after signing in. The post-login connector target is school-specific."
+      ],
+      "provenance": [
+        "l-educ-agriculture",
+        "normandie-edifice"
+      ],
+      "verification": {
+        "flow_evidence": "public-docs-only",
+        "end_to_end": "unverified-by-rustnote",
+        "start_url_check": {
+          "checked_on": "2026-12-04",
+          "chain": [
+            {"host": "connexion.l-educdenormandie.fr", "status": 301},
+            {"host": "ent.l-educdenormandie.fr", "status": 200}
+          ],
+          "final_host": "ent.l-educdenormandie.fr",
+          "hint": "no-form",
+          "form": null,
+          "outcome": "http-response"
+        }
+      }
+    },
+    {
+      "id": "educonnect",
+      "name": "ÉduConnect (national identity provider)",
+      "kind": "academie",
+      "start_url": "https://educonnect.education.gouv.fr/",
+      "flow": "browser",
+      "variant": "educonnect-saml",
+      "parameters": {
+        "idp_entity_id": "https://educonnect.education.gouv.fr/idp",
+        "credential_fields": [
+          "j_username",
+          "j_password"
+        ],
+        "account_type_field": "typeUser",
+        "student": "eleve",
+        "parent": "responsable"
+      },
+      "headless": "required",
+      "pronotepy_names": [],
+      "other_names": [],
+      "pitfalls": [
+        "A visit to the public landing page does not create an SSO transaction with a school. Start at the school portal or instance to get the SAML context. FranceConnect is an interactive option for parents."
+      ],
+      "provenance": [
+        "educonnect-ministry",
+        "pronotepy-agora-trace",
+        "index-non-cas"
+      ],
+      "verification": {
+        "flow_evidence": "third-party-trace",
+        "end_to_end": "unverified-by-rustnote",
+        "start_url_check": {
+          "checked_on": "2026-12-04",
+          "chain": [
+            {"host": "educonnect.education.gouv.fr", "status": 302},
+            {"host": "teleservices.education.gouv.fr", "status": 302},
+            {"host": "teleservices.education.gouv.fr", "status": 302},
+            {"host": "teleservices.education.gouv.fr", "status": 301},
+            {"host": "teleservices.education.gouv.fr", "status": 200}
+          ],
+          "final_host": "teleservices.education.gouv.fr",
+          "hint": "no-form",
+          "form": null,
+          "outcome": "http-response"
+        }
+      }
+    },
+    {
+      "id": "eduprovence",
+      "name": "Eduprovence (Bouches-du-Rhône)",
+      "kind": "collectivite",
+      "start_url": "https://www.eduprovence.fr/",
+      "flow": "browser",
+      "variant": "interactive-portal",
+      "parameters": {
+        "idp": "EduConnect for students and parents"
+      },
+      "headless": "required",
+      "pronotepy_names": [],
+      "other_names": [],
+      "pitfalls": [
+        "Open the school’s configured PRONOTE tile after signing in. The post-login connector target is school-specific."
+      ],
+      "provenance": [
+        "eduprovence",
+        "eduprovence-current"
+      ],
+      "verification": {
+        "flow_evidence": "public-docs-only",
+        "end_to_end": "unverified-by-rustnote",
+        "start_url_check": {
+          "checked_on": "2026-12-04",
+          "chain": [
+            {"host": "www.eduprovence.fr", "status": 302},
+            {"host": "www.eduprovence.fr", "status": 200}
+          ],
+          "final_host": "www.eduprovence.fr",
+          "hint": "no-form",
+          "form": null,
+          "outcome": "http-response"
+        }
+      }
+    },
+    {
+      "id": "enc-hauts-de-seine",
+      "name": "ENC Hauts-de-Seine (historical oZe)",
+      "kind": "collectivite",
+      "start_url": "https://enc.hauts-de-seine.fr/",
+      "flow": "keycloak",
+      "variant": "oze",
+      "parameters": {
+        "form_selector": "#kc-form-login",
+        "username_suffix": "@{ENT host}",
+        "api_host_prefix": "api-",
+        "user_path": "/v1/users/me",
+        "apps_path": "/v1/ozapps",
+        "fallback_config_path": "/v1/config/Pronote",
+        "fallback_proxy_path": "/cas/proxySSO/{autorisationId}",
+        "context_fields": [
+          "ctx_profil",
+          "ctx_etab"
+        ],
+        "client_id": null,
+        "realm": null,
+        "scopes": null
+      },
+      "headless": "unknown",
+      "pronotepy_names": [
+        "enc_hauts_de_seine (commented out)"
+      ],
+      "other_names": [],
+      "pitfalls": [
+        "The adapter is disabled in pronotepy; Keycloak and API paths refer to the historical site.",
+        "The anonymous probe found no Keycloak form. Start with the link supplied by the school."
+      ],
+      "provenance": [
+        "pronotepy-ent",
+        "pronotepy-generic",
+        "index-ent-list"
+      ],
+      "verification": {
+        "flow_evidence": "source-derived",
+        "end_to_end": "unverified-by-rustnote",
+        "start_url_check": {
+          "checked_on": "2026-12-04",
+          "chain": [
+            {"host": "enc.hauts-de-seine.fr", "status": 301},
+            {"host": "enc.hauts-de-seine.fr", "status": 200}
+          ],
+          "final_host": "enc.hauts-de-seine.fr",
+          "hint": "no-form",
+          "form": null,
+          "outcome": "http-response"
+        }
+      }
+    },
+    {
+      "id": "ent-04",
+      "name": "ENT04 NEO (Alpes-de-Haute-Provence)",
+      "kind": "collectivite",
+      "start_url": "https://ent04.fr/",
+      "flow": "browser",
+      "variant": "interactive-portal",
+      "parameters": {
+        "idp": "EduConnect for students and parents",
+        "after_login": "PRONOTE in Applications"
+      },
+      "headless": "required",
+      "pronotepy_names": [],
+      "other_names": [],
+      "pitfalls": [
+        "Use the school-specific PRONOTE connector after signing in."
+      ],
+      "provenance": [
+        "ent04-school",
+        "index-ent-list"
+      ],
+      "verification": {
+        "flow_evidence": "public-docs-only",
+        "end_to_end": "unverified-by-rustnote",
+        "start_url_check": {
+          "checked_on": "2026-12-04",
+          "chain": [
+            {"host": "ent04.fr", "status": 302},
+            {"host": "ent04.fr", "status": 200}
+          ],
+          "final_host": "ent04.fr",
+          "hint": "no-form",
+          "form": null,
+          "outcome": "http-response"
+        }
+      }
+    },
+    {
+      "id": "ent-05",
+      "name": "Collèges 05 NEO (Hautes-Alpes)",
+      "kind": "collectivite",
+      "start_url": "https://ent.colleges05.fr/",
+      "flow": "browser",
+      "variant": "interactive-portal",
+      "parameters": {
+        "idp": "EduConnect for students and parents",
+        "after_login": "PRONOTE in Applications"
+      },
+      "headless": "required",
+      "pronotepy_names": [],
+      "other_names": [],
+      "pitfalls": [
+        "Use the school-specific PRONOTE connector after signing in."
+      ],
+      "provenance": [
+        "ent05-school"
+      ],
+      "verification": {
+        "flow_evidence": "public-docs-only",
+        "end_to_end": "unverified-by-rustnote",
+        "start_url_check": {
+          "checked_on": "2026-12-04",
+          "chain": [
+            {"host": "ent.colleges05.fr", "status": 302},
+            {"host": "ent.colleges05.fr", "status": 200}
+          ],
+          "final_host": "ent.colleges05.fr",
+          "hint": "no-form",
+          "form": null,
+          "outcome": "http-response"
+        }
+      }
+    },
+    {
+      "id": "ent-27",
+      "name": "ENT 27 (Eure)",
+      "kind": "collectivite",
+      "start_url": "https://cas.ent27.fr/login?selection=ATS_parent_eleve",
+      "flow": "cas",
+      "variant": "cas-password",
+      "parameters": {
+        "service": {
+          "query_parameter": "service",
+          "source": "instance redirect or registered school service"
+        },
+        "credential_fields": [
+          "username",
+          "password"
+        ],
+        "form_selector": "form.cas__login-form",
+        "selection": "ATS_parent_eleve"
+      },
+      "headless": "source-only",
+      "pronotepy_names": [
+        "cas_ent27"
+      ],
+      "other_names": [
+        "eure-normandie"
+      ],
+      "pitfalls": [
+        "Legacy ATS selection, marked for removal in pronotepy."
+      ],
+      "provenance": [
+        "pronotepy-ent",
+        "pronotepy-generic",
+        "normandie"
+      ],
+      "verification": {
+        "flow_evidence": "source-derived",
+        "end_to_end": "unverified-by-rustnote",
+        "start_url_check": {
+          "checked_on": "2026-12-04",
+          "chain": [
+            {"host": "cas.ent27.fr", "status": 200}
+          ],
+          "final_host": "cas.ent27.fr",
+          "hint": "custom-form",
+          "form": {
+            "action": "https://cas.ent27.fr/login",
+            "method": "get",
+            "fields": [
+              "selection",
+              "submit"
+            ]
+          },
+          "outcome": "http-response"
+        }
+      }
+    },
+    {
+      "id": "ent-77",
+      "name": "ENT77 (Seine-et-Marne, legacy form)",
+      "kind": "collectivite",
+      "start_url": "https://ent77.seine-et-marne.fr/auth/login",
+      "flow": "form-then-redirect",
+      "variant": "open-ent-ng",
+      "parameters": {
+        "post_path": "/auth/login",
+        "credential_fields": [
+          "email",
+          "password"
+        ],
+        "next": "PRONOTE space or school connector, in the same session"
+      },
+      "headless": "source-only",
+      "pronotepy_names": [
+        "ent77"
+      ],
+      "other_names": [
+        "seine-et-marne"
+      ],
+      "pitfalls": [
+        "The old host was reported to redirect to ent.seine-et-marne.fr; see ent-77-portal."
+      ],
+      "provenance": [
+        "pronotepy-ent",
+        "pronotepy-generic",
+        "ent77-change",
+        "cozy"
+      ],
+      "verification": {
+        "flow_evidence": "source-derived",
+        "end_to_end": "unverified-by-rustnote",
+        "start_url_check": {
+          "checked_on": "2026-12-04",
+          "chain": [
+            {"host": "ent77.seine-et-marne.fr", "status": 301},
+            {"host": "ent.seine-et-marne.fr", "status": 200}
+          ],
+          "final_host": "ent.seine-et-marne.fr",
+          "hint": "custom-form",
+          "form": {
+            "action": "https://ent77.seine-et-marne.fr/auth/login",
+            "method": "post",
+            "fields": [
+              "email",
+              "password"
+            ]
+          },
+          "outcome": "http-response"
+        }
+      }
+    },
+    {
+      "id": "ent-77-portal",
+      "name": "ENT77 (Seine-et-Marne, portal handoff)",
+      "kind": "collectivite",
+      "start_url": "https://ent.seine-et-marne.fr/",
+      "flow": "cookies-only",
+      "variant": "interactive-cookie-handoff",
+      "parameters": {},
+      "headless": "required",
+      "pronotepy_names": [],
+      "other_names": [],
+      "pitfalls": [
+        "Open the school’s configured PRONOTE tile after signing in. The post-login connector target is school-specific.",
+        "Cookie handoff is a Rustnote fallback contract, not evidence that the site accepts a pre-set cookie at an unrelated PRONOTE host."
+      ],
+      "provenance": [
+        "ent77-change",
+        "index-ent-list",
+        "papillon",
+        "edifice-connector"
+      ],
+      "verification": {
+        "flow_evidence": "public-docs-only",
+        "end_to_end": "unverified-by-rustnote",
+        "start_url_check": {
+          "checked_on": "2026-12-04",
+          "chain": [
+            {"host": "ent.seine-et-marne.fr", "status": 200}
+          ],
+          "final_host": "ent.seine-et-marne.fr",
+          "hint": "custom-form",
+          "form": {
+            "action": "https://ent77.seine-et-marne.fr/auth/login",
+            "method": "post",
+            "fields": [
+              "email",
+              "password"
+            ]
+          },
+          "outcome": "http-response"
+        }
+      }
+    },
+    {
+      "id": "ent-94",
+      "name": "ENT94 (ODE entity)",
+      "kind": "collectivite",
+      "start_url": "https://educonnect.education.gouv.fr/idp/profile/SAML2/Unsolicited/SSO?providerId=urn%3Afi%3Aent%3Aprod-cd94-edu%3A1.0",
+      "flow": "form-then-redirect",
+      "variant": "open-ent-ng-educonnect",
+      "parameters": {
+        "providerId": "urn:fi:ent:prod-cd94-edu:1.0",
+        "ent_origin": "https://ent94.opendigitaleducation.com",
+        "legacy_local_login_url": "https://ent94.opendigitaleducation.com/auth/login",
+        "callback": "SAML form action from EduConnect"
+      },
+      "headless": "source-only",
+      "pronotepy_names": [
+        "ent_94"
+      ],
+      "other_names": [],
+      "pitfalls": [
+        "Distinct from the Skolengo Val-de-Marne CAS route. Confirm the school still uses this entity.",
+        "The source predates the EduConnect profile and local-storage form steps; follow the current forms or use a browser."
+      ],
+      "provenance": [
+        "pronotepy-ent",
+        "pronotepy-generic"
+      ],
+      "verification": {
+        "flow_evidence": "source-derived",
+        "end_to_end": "unverified-by-rustnote",
+        "start_url_check": {
+          "checked_on": "2026-12-04",
+          "chain": [
+            {"host": "educonnect.education.gouv.fr", "status": 302},
+            {"host": "educonnect.education.gouv.fr", "status": 200}
+          ],
+          "final_host": "educonnect.education.gouv.fr",
+          "hint": "saml",
+          "form": {
+            "action": "https://educonnect.education.gouv.fr/idp/profile/SAML2/Unsolicited/SSO",
+            "method": "post",
+            "fields": [
+              "_eventId_proceed",
+              "csrf_token",
+              "shib_idp_ls_exception.shib_idp_persistent_ss",
+              "shib_idp_ls_exception.shib_idp_session_ss",
+              "shib_idp_ls_success.shib_idp_persistent_ss",
+              "shib_idp_ls_success.shib_idp_session_ss",
+              "shib_idp_ls_supported",
+              "shib_idp_ls_value.shib_idp_persistent_ss",
+              "shib_idp_ls_value.shib_idp_session_ss"
+            ]
+          },
+          "outcome": "http-response"
+        }
+      }
+    },
+    {
+      "id": "ent-auvergne-rhone-alpes",
+      "name": "Ma classe en Auvergne-Rhône-Alpes",
+      "kind": "collectivite",
+      "start_url": "https://cas.ent.auvergnerhonealpes.fr/login?selection=EDU&service=",
+      "flow": "cas",
+      "variant": "cas-educonnect",
+      "parameters": {
+        "idp": "https://educonnect.education.gouv.fr/idp",
+        "initial_saml_form": true,
+        "service": {
+          "query_parameter": "service",
+          "source": "instance redirect or registered school service",
+          "anonymous_probe_value": ""
+        },
+        "selection": "EDU",
+        "account_type_field": "typeUser"
+      },
+      "headless": "source-only",
+      "pronotepy_names": [
+        "ent_auvergnerhonealpe"
+      ],
+      "other_names": [
+        "ENT Isère"
+      ],
+      "pitfalls": [
+        "The source predates the EduConnect profile and local-storage form steps; follow the current forms or use a browser.",
+        "An empty service in the source is for obtaining ENT cookies. A school-specific registered service may be needed for the PRONOTE callback."
+      ],
+      "provenance": [
+        "pronotepy-ent",
+        "pronotepy-generic",
+        "isere",
+        "bourgogne"
+      ],
+      "verification": {
+        "flow_evidence": "source-derived",
+        "end_to_end": "unverified-by-rustnote",
+        "start_url_check": {
+          "checked_on": "2026-12-04",
+          "chain": [
+            {"host": "cas.ent.auvergnerhonealpes.fr", "status": 302},
+            {"host": "cas.ent.auvergnerhonealpes.fr", "status": 302},
+            {"host": "cas.ent.auvergnerhonealpes.fr", "status": 200}
+          ],
+          "final_host": "cas.ent.auvergnerhonealpes.fr",
+          "hint": "saml",
+          "form": {
+            "action": "https://educonnect.education.gouv.fr/idp/profile/SAML2/POST/SSO",
+            "method": "post",
+            "fields": [
+              "RelayState",
+              "SAMLRequest"
+            ]
+          },
+          "outcome": "http-response"
+        }
+      }
+    },
+    {
+      "id": "ent-creuse",
+      "name": "ENT Creuse",
+      "kind": "collectivite",
+      "start_url": "https://cas.entcreuse.fr/login?selection=ATS_parent_eleve",
+      "flow": "cas",
+      "variant": "cas-password",
+      "parameters": {
+        "service": {
+          "query_parameter": "service",
+          "source": "instance redirect or registered school service"
+        },
+        "credential_fields": [
+          "username",
+          "password"
+        ],
+        "form_selector": "form.cas__login-form",
+        "selection": "ATS_parent_eleve"
+      },
+      "headless": "source-only",
+      "pronotepy_names": [
+        "ent_creuse"
+      ],
+      "other_names": [],
+      "pitfalls": [
+        "Legacy ATS selection; see ent-creuse-educonnect."
+      ],
+      "provenance": [
+        "pronotepy-ent",
+        "pronotepy-generic"
+      ],
+      "verification": {
+        "flow_evidence": "source-derived",
+        "end_to_end": "unverified-by-rustnote",
+        "start_url_check": {
+          "checked_on": "2026-12-04",
+          "chain": [
+            {"host": "cas.entcreuse.fr", "status": 200}
+          ],
+          "final_host": "cas.entcreuse.fr",
+          "hint": "custom-form",
+          "form": {
+            "action": "https://cas.entcreuse.fr/login",
+            "method": "get",
+            "fields": [
+              "selection",
+              "submit"
+            ]
+          },
+          "outcome": "http-response"
+        }
+      }
+    },
+    {
+      "id": "ent-creuse-educonnect",
+      "name": "ENT Creuse (EduConnect)",
+      "kind": "collectivite",
+      "start_url": "https://cas.entcreuse.fr/login?selection=EDU",
+      "flow": "cas",
+      "variant": "cas-educonnect",
+      "parameters": {
+        "idp": "https://educonnect.education.gouv.fr/idp",
+        "initial_saml_form": true,
+        "service": {
+          "query_parameter": "service",
+          "source": "instance redirect or registered school service"
+        },
+        "selection": "EDU",
+        "account_type_field": "typeUser"
+      },
+      "headless": "source-only",
+      "pronotepy_names": [
+        "ent_creuse_educonnect"
+      ],
+      "other_names": [],
+      "pitfalls": [
+        "The source predates the EduConnect profile and local-storage form steps; follow the current forms or use a browser."
+      ],
+      "provenance": [
+        "pronotepy-ent",
+        "pronotepy-generic"
+      ],
+      "verification": {
+        "flow_evidence": "source-derived",
+        "end_to_end": "unverified-by-rustnote",
+        "start_url_check": {
+          "checked_on": "2026-12-04",
+          "chain": [
+            {"host": "cas.entcreuse.fr", "status": 302},
+            {"host": "cas.entcreuse.fr", "status": 302},
+            {"host": "cas.entcreuse.fr", "status": 200}
+          ],
+          "final_host": "cas.entcreuse.fr",
+          "hint": "saml",
+          "form": {
+            "action": "https://educonnect.education.gouv.fr/idp/profile/SAML2/POST/SSO",
+            "method": "post",
+            "fields": [
+              "RelayState",
+              "SAMLRequest"
+            ]
+          },
+          "outcome": "http-response"
+        }
+      }
+    },
+    {
+      "id": "ent-hdf",
+      "name": "ENT Hauts-de-France (NEO)",
+      "kind": "collectivite",
+      "start_url": "https://educonnect.education.gouv.fr/idp/profile/SAML2/Unsolicited/SSO?providerId=https%3A%2F%2Fenthdf.fr%2Fauth%2Fsaml%2Fmetadata%2Fidp.xml",
+      "flow": "form-then-redirect",
+      "variant": "open-ent-ng-educonnect",
+      "parameters": {
+        "providerId": "https://enthdf.fr/auth/saml/metadata/idp.xml",
+        "ent_origin": "https://enthdf.fr",
+        "legacy_local_login_url": "https://enthdf.fr/auth/login",
+        "callback": "SAML form action from EduConnect",
+        "public_portal": "https://connexion.enthdf.fr/"
+      },
+      "headless": "source-only",
+      "pronotepy_names": [
+        "ent_hdf",
+        "ent_somme"
+      ],
+      "other_names": [
+        "Léo (historical southern Hauts-de-France brand)"
+      ],
+      "pitfalls": [
+        "ent_somme is an alias in pronotepy; the historic Somme portal and county extranet are separate entries.",
+        "The source predates the EduConnect profile and local-storage form steps; follow the current forms or use a browser."
+      ],
+      "provenance": [
+        "pronotepy-ent",
+        "pronotepy-generic",
+        "hdf-authie",
+        "paris-open-ent"
+      ],
+      "verification": {
+        "flow_evidence": "source-derived",
+        "end_to_end": "unverified-by-rustnote",
+        "start_url_check": {
+          "checked_on": "2026-12-04",
+          "chain": [
+            {"host": "educonnect.education.gouv.fr", "status": 302},
+            {"host": "educonnect.education.gouv.fr", "status": 200}
+          ],
+          "final_host": "educonnect.education.gouv.fr",
+          "hint": "saml",
+          "form": {
+            "action": "https://educonnect.education.gouv.fr/idp/profile/SAML2/Unsolicited/SSO",
+            "method": "post",
+            "fields": [
+              "_eventId_proceed",
+              "csrf_token",
+              "shib_idp_ls_exception.shib_idp_persistent_ss",
+              "shib_idp_ls_exception.shib_idp_session_ss",
+              "shib_idp_ls_success.shib_idp_persistent_ss",
+              "shib_idp_ls_success.shib_idp_session_ss",
+              "shib_idp_ls_supported",
+              "shib_idp_ls_value.shib_idp_persistent_ss",
+              "shib_idp_ls_value.shib_idp_session_ss"
+            ]
+          },
+          "outcome": "http-response"
+        }
+      }
+    },
+    {
+      "id": "ent-hdf-portal",
+      "name": "ENT Hauts-de-France (public profile selector)",
+      "kind": "collectivite",
+      "start_url": "https://connexion.enthdf.fr/",
+      "flow": "browser",
+      "variant": "interactive-portal",
+      "parameters": {},
+      "headless": "required",
+      "pronotepy_names": [],
+      "other_names": [],
+      "pitfalls": [
+        "Open the school’s configured PRONOTE tile after signing in. The post-login connector target is school-specific."
+      ],
+      "provenance": [
+        "hdf-authie",
+        "paris-open-ent"
+      ],
+      "verification": {
+        "flow_evidence": "public-docs-only",
+        "end_to_end": "unverified-by-rustnote",
+        "start_url_check": {
+          "checked_on": "2026-12-04",
+          "chain": [
+            {"host": "connexion.enthdf.fr", "status": 301},
+            {"host": "enthdf.fr", "status": 200}
+          ],
+          "final_host": "enthdf.fr",
+          "hint": "no-form",
+          "form": null,
+          "outcome": "http-response"
+        }
+      }
+    },
+    {
+      "id": "ent-isere",
+      "name": "ENT des collèges de l’Isère",
+      "kind": "collectivite",
+      "start_url": "https://isere.ent.auvergnerhonealpes.fr/",
+      "flow": "browser",
+      "variant": "interactive-portal",
+      "parameters": {},
+      "headless": "required",
+      "pronotepy_names": [],
+      "other_names": [],
+      "pitfalls": [
+        "Open the school’s configured PRONOTE tile after signing in. The post-login connector target is school-specific."
+      ],
+      "provenance": [
+        "isere",
+        "index-ent-list"
+      ],
+      "verification": {
+        "flow_evidence": "public-docs-only",
+        "end_to_end": "unverified-by-rustnote",
+        "start_url_check": {
+          "checked_on": "2026-12-04",
+          "chain": [
+            {"host": "isere.ent.auvergnerhonealpes.fr", "status": 200}
+          ],
+          "final_host": "isere.ent.auvergnerhonealpes.fr",
+          "hint": "no-form",
+          "form": null,
+          "outcome": "http-response"
+        }
+      }
+    },
+    {
+      "id": "ent-mayotte",
+      "name": "ENT Mayotte (NEO)",
+      "kind": "academie",
+      "start_url": "https://mayotte.opendigitaleducation.com/auth/login",
+      "flow": "form-then-redirect",
+      "variant": "open-ent-ng",
+      "parameters": {
+        "post_path": "/auth/login",
+        "credential_fields": [
+          "email",
+          "password"
+        ],
+        "next": "PRONOTE space or school connector, in the same session",
+        "current_cas_base": "https://mayotte.edifice.io/cas"
+      },
+      "headless": "source-only",
+      "pronotepy_names": [
+        "ent_mayotte"
+      ],
+      "other_names": [],
+      "pitfalls": [
+        "The old host redirected to mayotte.edifice.io with no HTML form visible to the probe."
+      ],
+      "provenance": [
+        "pronotepy-ent",
+        "pronotepy-generic",
+        "paris-open-ent",
+        "edifice-server"
+      ],
+      "verification": {
+        "flow_evidence": "source-derived",
+        "end_to_end": "unverified-by-rustnote",
+        "start_url_check": {
+          "checked_on": "2026-12-04",
+          "chain": [
+            {"host": "mayotte.opendigitaleducation.com", "status": 301},
+            {"host": "mayotte.edifice.io", "status": 200}
+          ],
+          "final_host": "mayotte.edifice.io",
+          "hint": "no-form",
+          "form": null,
+          "outcome": "http-response"
+        }
+      }
+    },
+    {
+      "id": "ent-oise",
+      "name": "ENT des collèges de l’Oise",
+      "kind": "collectivite",
+      "start_url": "https://www.oise.fr/connexion-ent",
+      "flow": "browser",
+      "variant": "interactive-portal",
+      "parameters": {},
+      "headless": "required",
+      "pronotepy_names": [],
+      "other_names": [
+        "Péo60 (historical portal name)"
+      ],
+      "pitfalls": [
+        "The current department guide leads to the Hauts-de-France NEO network. Péo60 was a public portal giving access to the ENT."
+      ],
+      "provenance": [
+        "oise-ent",
+        "peo60",
+        "index-ent-list",
+        "hdf-authie"
+      ],
+      "verification": {
+        "flow_evidence": "public-docs-only",
+        "end_to_end": "unverified-by-rustnote",
+        "start_url_check": {
+          "checked_on": "2026-12-04",
+          "chain": [
+            {"host": "www.oise.fr", "status": 403}
+          ],
+          "final_host": "www.oise.fr",
+          "hint": "no-form",
+          "form": null,
+          "outcome": "http-response"
+        }
+      }
+    },
+    {
+      "id": "envole-laperouse",
+      "name": "Envole (Lycée Lapérouse, Nouméa)",
+      "kind": "etablissement",
+      "start_url": "https://laperouse.ac-noumea.nc/ninegate",
+      "flow": "browser",
+      "variant": "interactive-portal",
+      "parameters": {
+        "account": "school PEDAGO account",
+        "after_login": "PRONOTE in the ENT"
+      },
+      "headless": "required",
+      "pronotepy_names": [],
+      "other_names": [],
+      "pitfalls": [
+        "Open the school’s configured PRONOTE tile after signing in. The post-login connector target is school-specific."
+      ],
+      "provenance": [
+        "laperouse"
+      ],
+      "verification": {
+        "flow_evidence": "public-docs-only",
+        "end_to_end": "unverified-by-rustnote",
+        "start_url_check": {
+          "checked_on": "2026-12-04",
+          "chain": [
+            {"host": "laperouse.ac-noumea.nc", "status": 301},
+            {"host": "laperouse.ac-noumea.nc", "status": 302},
+            {"host": "laperouse.ac-noumea.nc", "status": 303},
+            {"host": "laperouse.ac-noumea.nc", "status": 200}
+          ],
+          "final_host": "laperouse.ac-noumea.nc",
+          "hint": "no-form",
+          "form": null,
+          "outcome": "http-response"
+        }
+      }
+    },
+    {
+      "id": "essonne-educonnect",
+      "name": "MonCollège Essonne (EduConnect portal)",
+      "kind": "collectivite",
+      "start_url": "https://moncollege.essonne.fr/ent",
+      "flow": "browser",
+      "variant": "interactive-portal",
+      "parameters": {},
+      "headless": "required",
+      "pronotepy_names": [],
+      "other_names": [],
+      "pitfalls": [
+        "Open the school’s configured PRONOTE tile after signing in. The post-login connector target is school-specific."
+      ],
+      "provenance": [
+        "essonne",
+        "edifice-connector"
+      ],
+      "verification": {
+        "flow_evidence": "public-docs-only",
+        "end_to_end": "unverified-by-rustnote",
+        "start_url_check": {
+          "checked_on": "2026-12-04",
+          "chain": [
+            {"host": "moncollege.essonne.fr", "status": 301},
+            {"host": "moncollege.essonne.fr", "status": 200}
+          ],
+          "final_host": "moncollege.essonne.fr",
+          "hint": "custom-form",
+          "form": {
+            "action": "https://moncollege.essonne.fr/",
+            "method": "get",
+            "fields": [
+              "s"
+            ]
+          },
+          "outcome": "http-response"
+        }
+      }
+    },
+    {
+      "id": "extranet-colleges-somme",
+      "name": "Extranet des collèges de la Somme (legacy)",
+      "kind": "collectivite",
+      "start_url": "http://www.colleges.cg80.fr/identification/identification.php",
+      "flow": "form-then-redirect",
+      "variant": "simple-form",
+      "parameters": {
+        "credential_fields": [
+          "username",
+          "password"
+        ],
+        "observed_credential_fields": [
+          "login",
+          "password"
+        ]
+      },
+      "headless": "unknown",
+      "pronotepy_names": [
+        "extranet_colleges_somme"
+      ],
+      "other_names": [],
+      "pitfalls": [
+        "Historical endpoint uses HTTP. Availability probe only; use a school-supplied HTTPS starting point for credentials.",
+        "The live form names the username field login, while the source fills username."
+      ],
+      "provenance": [
+        "pronotepy-ent",
+        "pronotepy-generic"
+      ],
+      "verification": {
+        "flow_evidence": "source-derived",
+        "end_to_end": "unverified-by-rustnote",
+        "start_url_check": {
+          "checked_on": "2026-12-04",
+          "chain": [
+            {"host": "www.colleges.cg80.fr", "status": 200}
+          ],
+          "final_host": "www.colleges.cg80.fr",
+          "hint": "custom-form",
+          "form": {
+            "action": "http://www.colleges.cg80.fr/identification/identification.php",
+            "method": "post",
+            "fields": [
+              "Submit",
+              "login",
+              "password"
+            ]
+          },
+          "outcome": "http-response"
+        }
+      }
+    },
+    {
+      "id": "hub-educonnect",
+      "name": "Index Éducation HubEduConnect",
+      "kind": "prive",
+      "start_url": "https://hubeduconnect.index-education.net/EduConnect/cas/login",
+      "flow": "cas",
+      "variant": "cas-educonnect",
+      "parameters": {
+        "service": {
+          "query_parameter": "service",
+          "source": "registered PRONOTE espace URL",
+          "required": true
+        },
+        "initial_saml_form": true,
+        "idp": "https://educonnect.education.gouv.fr/idp",
+        "account_type_field": "typeUser"
+      },
+      "headless": "source-only",
+      "pronotepy_names": [
+        "bordeaux"
+      ],
+      "other_names": [],
+      "pitfalls": [
+        "A missing or untrusted service can produce an error page with HTTP success. The name bordeaux in pronotepy does not make this hub the regional Lycée Connecté portal.",
+        "The source predates the EduConnect profile and local-storage form steps; follow the current forms or use a browser."
+      ],
+      "provenance": [
+        "pronotepy-ent",
+        "pronotepy-generic",
+        "index-non-cas"
+      ],
+      "verification": {
+        "flow_evidence": "source-derived",
+        "end_to_end": "unverified-by-rustnote",
+        "start_url_check": {
+          "checked_on": "2026-12-04",
+          "chain": [
+            {"host": "hubeduconnect.index-education.net", "status": 500}
+          ],
+          "final_host": "hubeduconnect.index-education.net",
+          "hint": "no-form",
+          "form": null,
+          "outcome": "http-response"
+        }
+      }
+    },
+    {
+      "id": "karukera-guadeloupe",
+      "name": "Karukera by NEO (Guadeloupe)",
+      "kind": "academie",
+      "start_url": "https://karukera.ac-guadeloupe.fr/",
+      "flow": "browser",
+      "variant": "interactive-portal",
+      "parameters": {},
+      "headless": "required",
+      "pronotepy_names": [],
+      "other_names": [],
+      "pitfalls": [
+        "Open the school’s configured PRONOTE tile after signing in. The post-login connector target is school-specific."
+      ],
+      "provenance": [
+        "karukera",
+        "edifice-connector"
+      ],
+      "verification": {
+        "flow_evidence": "public-docs-only",
+        "end_to_end": "unverified-by-rustnote",
+        "start_url_check": {
+          "checked_on": "2026-12-04",
+          "chain": [
+            {"host": "karukera.ac-guadeloupe.fr", "status": 302},
+            {"host": "karukera.ac-guadeloupe.fr", "status": 200}
+          ],
+          "final_host": "karukera.ac-guadeloupe.fr",
+          "hint": "no-form",
+          "form": null,
+          "outcome": "http-response"
+        }
+      }
+    },
+    {
+      "id": "kosmos",
+      "name": "Kosmos / Skolengo CAS",
+      "kind": "prive",
+      "start_url": "https://cas.kosmoseducation.com/login",
+      "flow": "cas",
+      "variant": "cas-password",
+      "parameters": {
+        "service": {
+          "query_parameter": "service",
+          "source": "instance redirect or registered school service"
+        },
+        "credential_fields": [
+          "username",
+          "password"
+        ],
+        "form_selector": "form.cas__login-form"
+      },
+      "headless": "source-only",
+      "pronotepy_names": [
+        "cas_kosmos"
+      ],
+      "other_names": [],
+      "pitfalls": [
+        "Tenant or institution selection may be needed; see the separate Jean Renoir entry."
+      ],
+      "provenance": [
+        "pronotepy-ent",
+        "pronotepy-generic",
+        "index-ent-list"
+      ],
+      "verification": {
+        "flow_evidence": "source-derived",
+        "end_to_end": "unverified-by-rustnote",
+        "start_url_check": {
+          "checked_on": "2026-12-04",
+          "chain": [
+            {"host": "cas.kosmoseducation.com", "status": 301},
+            {"host": "cas.skolengo.com", "status": 503}
+          ],
+          "final_host": "cas.skolengo.com",
+          "hint": "no-form",
+          "form": null,
+          "outcome": "http-response"
+        }
+      }
+    },
+    {
+      "id": "l-educ-normandie",
+      "name": "L’Éduc de Normandie",
+      "kind": "collectivite",
+      "start_url": "https://educonnect.education.gouv.fr/idp/profile/SAML2/Unsolicited/SSO?providerId=https%3A%2F%2Fent.l-educdenormandie.fr%2Fauth%2Fsaml%2Fmetadata%2Fidp.xml",
+      "flow": "form-then-redirect",
+      "variant": "open-ent-ng-educonnect",
+      "parameters": {
+        "providerId": "https://ent.l-educdenormandie.fr/auth/saml/metadata/idp.xml",
+        "ent_origin": "https://ent.l-educdenormandie.fr",
+        "legacy_local_login_url": "https://ent.l-educdenormandie.fr/auth/login",
+        "callback": "SAML form action from EduConnect"
+      },
+      "headless": "source-only",
+      "pronotepy_names": [
+        "l_normandie"
+      ],
+      "other_names": [],
+      "pitfalls": [
+        "Agricultural schooling can use a separate login route from the same portal.",
+        "The source predates the EduConnect profile and local-storage form steps; follow the current forms or use a browser."
+      ],
+      "provenance": [
+        "pronotepy-ent",
+        "pronotepy-generic",
+        "normandie-edifice",
+        "legacy-node"
+      ],
+      "verification": {
+        "flow_evidence": "source-derived",
+        "end_to_end": "unverified-by-rustnote",
+        "start_url_check": {
+          "checked_on": "2026-12-04",
+          "chain": [
+            {"host": "educonnect.education.gouv.fr", "status": 302},
+            {"host": "educonnect.education.gouv.fr", "status": 200}
+          ],
+          "final_host": "educonnect.education.gouv.fr",
+          "hint": "saml",
+          "form": {
+            "action": "https://educonnect.education.gouv.fr/idp/profile/SAML2/Unsolicited/SSO",
+            "method": "post",
+            "fields": [
+              "_eventId_proceed",
+              "csrf_token",
+              "shib_idp_ls_exception.shib_idp_persistent_ss",
+              "shib_idp_ls_exception.shib_idp_session_ss",
+              "shib_idp_ls_success.shib_idp_persistent_ss",
+              "shib_idp_ls_success.shib_idp_session_ss",
+              "shib_idp_ls_supported",
+              "shib_idp_ls_value.shib_idp_persistent_ss",
+              "shib_idp_ls_value.shib_idp_session_ss"
+            ]
+          },
+          "outcome": "http-response"
+        }
+      }
+    },
+    {
+      "id": "laclasse-educonnect",
+      "name": "laclasse.com (EduConnect)",
+      "kind": "collectivite",
+      "start_url": "https://www.laclasse.com/sso/educonnect",
+      "flow": "form-then-redirect",
+      "variant": "saml-educonnect",
+      "parameters": {
+        "idp": "https://educonnect.education.gouv.fr/idp",
+        "initial_saml_form": false,
+        "portal_path": "/sso/educonnect"
+      },
+      "headless": "source-only",
+      "pronotepy_names": [
+        "laclasse_educonnect"
+      ],
+      "other_names": [],
+      "pitfalls": [
+        "The source predates the EduConnect profile and local-storage form steps; follow the current forms or use a browser."
+      ],
+      "provenance": [
+        "pronotepy-ent",
+        "pronotepy-generic"
+      ],
+      "verification": {
+        "flow_evidence": "source-derived",
+        "end_to_end": "unverified-by-rustnote",
+        "start_url_check": {
+          "checked_on": "2026-12-04",
+          "chain": [
+            {"host": "www.laclasse.com", "status": 302},
+            {"host": "educonnect.education.gouv.fr", "status": 302},
+            {"host": "educonnect.education.gouv.fr", "status": 200}
+          ],
+          "final_host": "educonnect.education.gouv.fr",
+          "hint": "saml",
+          "form": {
+            "action": "https://educonnect.education.gouv.fr/idp/profile/SAML2/Redirect/SSO",
+            "method": "post",
+            "fields": [
+              "_eventId_proceed",
+              "csrf_token",
+              "shib_idp_ls_exception.shib_idp_persistent_ss",
+              "shib_idp_ls_exception.shib_idp_session_ss",
+              "shib_idp_ls_success.shib_idp_persistent_ss",
+              "shib_idp_ls_success.shib_idp_session_ss",
+              "shib_idp_ls_supported",
+              "shib_idp_ls_value.shib_idp_persistent_ss",
+              "shib_idp_ls_value.shib_idp_session_ss"
+            ]
+          },
+          "outcome": "http-response"
+        }
+      }
+    },
+    {
+      "id": "laclasse-lyon",
+      "name": "laclasse.com (Métropole de Lyon, ENT account)",
+      "kind": "collectivite",
+      "start_url": "https://www.laclasse.com/sso/login",
+      "flow": "form-then-redirect",
+      "variant": "laclasse-form",
+      "parameters": {
+        "service": {
+          "query_parameter": "service",
+          "source": "instance redirect or registered school service"
+        },
+        "state": "fresh hidden field from GET /sso/login",
+        "credential_fields": [
+          "username",
+          "password"
+        ],
+        "observed_other_fields": [
+          "device_uuid",
+          "keepconnected",
+          "ticket"
+        ]
+      },
+      "headless": "source-only",
+      "pronotepy_names": [
+        "laclasse_lyon"
+      ],
+      "other_names": [
+        "laclasse"
+      ],
+      "pitfalls": [
+        "Use the form’s current service encoding. The archived Node client encoded the inner service before serializing its POST.",
+        "The current anonymous form also advertises device_uuid, keepconnected and ticket. Their requirements were not tested."
+      ],
+      "provenance": [
+        "pronotepy-ent",
+        "pronotepy-generic",
+        "legacy-node"
+      ],
+      "verification": {
+        "flow_evidence": "source-derived",
+        "end_to_end": "unverified-by-rustnote",
+        "start_url_check": {
+          "checked_on": "2026-12-04",
+          "chain": [
+            {"host": "www.laclasse.com", "status": 200}
+          ],
+          "final_host": "www.laclasse.com",
+          "hint": "custom-form",
+          "form": {
+            "action": "https://www.laclasse.com/sso/login",
+            "method": "post",
+            "fields": [
+              "device_uuid",
+              "keepconnected",
+              "password",
+              "service",
+              "state",
+              "submit",
+              "ticket",
+              "username"
+            ]
+          },
+          "outcome": "http-response"
+        }
+      }
+    },
+    {
+      "id": "lea-haute-normandie",
+      "name": "Léa (Haute-Normandie, historical)",
+      "kind": "collectivite",
+      "start_url": "https://lea.hautenormandie.fr/",
+      "flow": "browser",
+      "variant": "interactive-portal",
+      "parameters": {
+        "successor": "l-educ-normandie"
+      },
+      "headless": "required",
+      "pronotepy_names": [],
+      "other_names": [],
+      "pitfalls": [
+        "Historical regional portal documented in 2015. The school now directs families to L’Éduc de Normandie."
+      ],
+      "provenance": [
+        "lea-normandie",
+        "lea-pronote",
+        "index-ent-list",
+        "normandie"
+      ],
+      "verification": {
+        "flow_evidence": "public-docs-only",
+        "end_to_end": "unverified-by-rustnote",
+        "start_url_check": {
+          "checked_on": "2026-12-04",
+          "chain": [],
+          "final_host": null,
+          "hint": null,
+          "form": null,
+          "outcome": "dns-error"
+        }
+      }
+    },
+    {
+      "id": "leia-corse",
+      "name": "LEIA NEO (Corse)",
+      "kind": "collectivite",
+      "start_url": "https://ent.leia.corsica/",
+      "flow": "browser",
+      "variant": "interactive-portal",
+      "parameters": {},
+      "headless": "required",
+      "pronotepy_names": [],
+      "other_names": [],
+      "pitfalls": [
+        "Open the school’s configured PRONOTE tile after signing in. The post-login connector target is school-specific."
+      ],
+      "provenance": [
+        "index-ent-list",
+        "leia",
+        "leia-pronote"
+      ],
+      "verification": {
+        "flow_evidence": "public-docs-only",
+        "end_to_end": "unverified-by-rustnote",
+        "start_url_check": {
+          "checked_on": "2026-12-04",
+          "chain": [
+            {"host": "ent.leia.corsica", "status": 302},
+            {"host": "ent.leia.corsica", "status": 200}
+          ],
+          "final_host": "ent.leia.corsica",
+          "hint": "no-form",
+          "form": null,
+          "outcome": "http-response"
+        }
+      }
+    },
+    {
+      "id": "lycee-connecte",
+      "name": "Lycée Connecté (Nouvelle-Aquitaine, ENT account)",
+      "kind": "collectivite",
+      "start_url": "https://mon.lyceeconnecte.fr/auth/login",
+      "flow": "form-then-redirect",
+      "variant": "open-ent-ng",
+      "parameters": {
+        "post_path": "/auth/login",
+        "credential_fields": [
+          "email",
+          "password"
+        ],
+        "next": "PRONOTE space or school connector, in the same session"
+      },
+      "headless": "source-only",
+      "pronotepy_names": [
+        "lyceeconnecte_aquitaine"
+      ],
+      "other_names": [
+        "ac-bordeaux",
+        "ac-limoges",
+        "ac-poitiers (Node alias)",
+        "lyceeconnecte",
+        "Lycée On Line (LOL)"
+      ],
+      "pitfalls": [],
+      "provenance": [
+        "pronotepy-ent",
+        "pronotepy-generic",
+        "nouvelle-aquitaine",
+        "cozy",
+        "paris-open-ent"
+      ],
+      "verification": {
+        "flow_evidence": "source-derived",
+        "end_to_end": "unverified-by-rustnote",
+        "start_url_check": {
+          "checked_on": "2026-12-04",
+          "chain": [
+            {"host": "mon.lyceeconnecte.fr", "status": 200}
+          ],
+          "final_host": "mon.lyceeconnecte.fr",
+          "hint": "no-form",
+          "form": null,
+          "outcome": "http-response"
+        }
+      }
+    },
+    {
+      "id": "lycee-connecte-educonnect",
+      "name": "Lycée Connecté (Nouvelle-Aquitaine, EduConnect)",
+      "kind": "collectivite",
+      "start_url": "https://educonnect.education.gouv.fr/idp/profile/SAML2/Unsolicited/SSO?providerId=https%3A%2F%2Fmon.lyceeconnecte.fr%2Fauth%2Fsaml%2Fmetadata%2Fidp.xml",
+      "flow": "form-then-redirect",
+      "variant": "open-ent-ng-educonnect",
+      "parameters": {
+        "providerId": "https://mon.lyceeconnecte.fr/auth/saml/metadata/idp.xml",
+        "ent_origin": "https://mon.lyceeconnecte.fr",
+        "legacy_local_login_url": "https://mon.lyceeconnecte.fr/auth/login",
+        "callback": "SAML form action from EduConnect"
+      },
+      "headless": "source-only",
+      "pronotepy_names": [
+        "lyceeconnecte_edu"
+      ],
+      "other_names": [],
+      "pitfalls": [
+        "The source predates the EduConnect profile and local-storage form steps; follow the current forms or use a browser."
+      ],
+      "provenance": [
+        "pronotepy-ent",
+        "pronotepy-generic",
+        "nouvelle-aquitaine"
+      ],
+      "verification": {
+        "flow_evidence": "source-derived",
+        "end_to_end": "unverified-by-rustnote",
+        "start_url_check": {
+          "checked_on": "2026-12-04",
+          "chain": [
+            {"host": "educonnect.education.gouv.fr", "status": 302},
+            {"host": "educonnect.education.gouv.fr", "status": 200}
+          ],
+          "final_host": "educonnect.education.gouv.fr",
+          "hint": "saml",
+          "form": {
+            "action": "https://educonnect.education.gouv.fr/idp/profile/SAML2/Unsolicited/SSO",
+            "method": "post",
+            "fields": [
+              "_eventId_proceed",
+              "csrf_token",
+              "shib_idp_ls_exception.shib_idp_persistent_ss",
+              "shib_idp_ls_exception.shib_idp_session_ss",
+              "shib_idp_ls_success.shib_idp_persistent_ss",
+              "shib_idp_ls_success.shib_idp_session_ss",
+              "shib_idp_ls_supported",
+              "shib_idp_ls_value.shib_idp_persistent_ss",
+              "shib_idp_ls_value.shib_idp_session_ss"
+            ]
+          },
+          "outcome": "http-response"
+        }
+      }
+    },
+    {
+      "id": "lycee-jean-renoir-munich",
+      "name": "Lycée Jean Renoir (Munich)",
+      "kind": "etablissement",
+      "start_url": "https://cas.kosmoseducation.com/login?selection=MUNICH-SKO_parent_eleve",
+      "flow": "cas",
+      "variant": "cas-password",
+      "parameters": {
+        "selection": "MUNICH-SKO_parent_eleve",
+        "service": {
+          "query_parameter": "service",
+          "source": "instance redirect or registered school service"
+        },
+        "credential_fields": [
+          "username",
+          "password"
+        ]
+      },
+      "headless": "source-only",
+      "pronotepy_names": [],
+      "other_names": [
+        "ljr-munich"
+      ],
+      "pitfalls": [
+        "Historical selection from the old Node client. Start at the school portal if no matching form is returned."
+      ],
+      "provenance": [
+        "legacy-node",
+        "cozy-help",
+        "munich-school"
+      ],
+      "verification": {
+        "flow_evidence": "source-derived",
+        "end_to_end": "unverified-by-rustnote",
+        "start_url_check": {
+          "checked_on": "2026-12-04",
+          "chain": [
+            {"host": "cas.kosmoseducation.com", "status": 301},
+            {"host": "cas.skolengo.com", "status": 503}
+          ],
+          "final_host": "cas.skolengo.com",
+          "hint": "no-form",
+          "form": null,
+          "outcome": "http-response"
+        }
+      }
+    },
+    {
+      "id": "mbn-nancy-metz-aten",
+      "name": "Mon Bureau Numérique (Nancy-Metz, ATEN)",
+      "kind": "collectivite",
+      "start_url": "https://cas.monbureaunumerique.fr/login?selection=NAN-ME-ATS_parent_eleve",
+      "flow": "browser",
+      "variant": "aten-javascript",
+      "parameters": {
+        "selection": "NAN-ME-ATS_parent_eleve",
+        "service": {
+          "query_parameter": "service",
+          "source": "instance redirect or registered school service"
+        },
+        "aten_host": "teleservices.ac-nancy-metz.fr",
+        "credential_input_ids": [
+          "user",
+          "password"
+        ],
+        "pre_submit_hook": "creerCookie",
+        "relative_form_action_root": "/login/"
+      },
+      "headless": "required",
+      "pronotepy_names": [],
+      "other_names": [
+        "ac-nancy-metz"
+      ],
+      "pitfalls": [
+        "Historical ATEN path. The source executes a login-page script; use the browser path if the endpoint still applies."
+      ],
+      "provenance": [
+        "legacy-node",
+        "cozy-help"
+      ],
+      "verification": {
+        "flow_evidence": "source-derived",
+        "end_to_end": "unverified-by-rustnote",
+        "start_url_check": {
+          "checked_on": "2026-12-04",
+          "chain": [
+            {"host": "cas.monbureaunumerique.fr", "status": 200}
+          ],
+          "final_host": "cas.monbureaunumerique.fr",
+          "hint": "custom-form",
+          "form": {
+            "action": "https://cas.monbureaunumerique.fr/login",
+            "method": "get",
+            "fields": [
+              "selection",
+              "submit"
+            ]
+          },
+          "outcome": "http-response"
+        }
+      }
+    },
+    {
+      "id": "mbn-strasbourg-aten",
+      "name": "Mon Bureau Numérique (Strasbourg, ATEN)",
+      "kind": "collectivite",
+      "start_url": "https://cas.monbureaunumerique.fr/login?selection=STRAS-ATS_parent_eleve",
+      "flow": "browser",
+      "variant": "aten-javascript",
+      "parameters": {
+        "selection": "STRAS-ATS_parent_eleve",
+        "service": {
+          "query_parameter": "service",
+          "source": "instance redirect or registered school service"
+        },
+        "aten_host": "teleservices.ac-strasbourg.fr",
+        "credential_input_ids": [
+          "user",
+          "password"
+        ],
+        "pre_submit_hook": "creerCookie",
+        "relative_form_action_root": "/login/"
+      },
+      "headless": "required",
+      "pronotepy_names": [],
+      "other_names": [
+        "ac-strasbourg"
+      ],
+      "pitfalls": [
+        "Historical ATEN path. The source executes a login-page script; use the browser path if the endpoint still applies."
+      ],
+      "provenance": [
+        "legacy-node",
+        "cozy-help"
+      ],
+      "verification": {
+        "flow_evidence": "source-derived",
+        "end_to_end": "unverified-by-rustnote",
+        "start_url_check": {
+          "checked_on": "2026-12-04",
+          "chain": [
+            {"host": "cas.monbureaunumerique.fr", "status": 200}
+          ],
+          "final_host": "cas.monbureaunumerique.fr",
+          "hint": "custom-form",
+          "form": {
+            "action": "https://cas.monbureaunumerique.fr/login",
+            "method": "get",
+            "fields": [
+              "selection",
+              "submit"
+            ]
+          },
+          "outcome": "http-response"
+        }
+      }
+    },
+    {
+      "id": "mon-bureau-numerique",
+      "name": "Mon Bureau Numérique",
+      "kind": "collectivite",
+      "start_url": "https://cas.monbureaunumerique.fr/login?selection=EDU&service=",
+      "flow": "cas",
+      "variant": "cas-educonnect",
+      "parameters": {
+        "idp": "https://educonnect.education.gouv.fr/idp",
+        "initial_saml_form": true,
+        "service": {
+          "query_parameter": "service",
+          "source": "instance redirect or registered school service",
+          "anonymous_probe_value": ""
+        },
+        "selection": "EDU",
+        "account_type_field": "typeUser"
+      },
+      "headless": "source-only",
+      "pronotepy_names": [
+        "monbureaunumerique",
+        "ac_reims"
+      ],
+      "other_names": [
+        "monbureaunumerique-educonnect"
+      ],
+      "pitfalls": [
+        "The source predates the EduConnect profile and local-storage form steps; follow the current forms or use a browser.",
+        "An empty service in the source is for obtaining ENT cookies. A school-specific registered service may be needed for the PRONOTE callback."
+      ],
+      "provenance": [
+        "pronotepy-ent",
+        "pronotepy-generic",
+        "empty-service"
+      ],
+      "verification": {
+        "flow_evidence": "source-derived",
+        "end_to_end": "unverified-by-rustnote",
+        "start_url_check": {
+          "checked_on": "2026-12-04",
+          "chain": [
+            {"host": "cas.monbureaunumerique.fr", "status": 302},
+            {"host": "cas.monbureaunumerique.fr", "status": 302},
+            {"host": "cas.monbureaunumerique.fr", "status": 200}
+          ],
+          "final_host": "cas.monbureaunumerique.fr",
+          "hint": "saml",
+          "form": {
+            "action": "https://educonnect.education.gouv.fr/idp/profile/SAML2/POST/SSO",
+            "method": "post",
+            "fields": [
+              "RelayState",
+              "SAMLRequest"
+            ]
+          },
+          "outcome": "http-response"
+        }
+      }
+    },
+    {
+      "id": "mon-e-college-indre",
+      "name": "Mon e-collège (Indre)",
+      "kind": "collectivite",
+      "start_url": "https://e-college.indre.fr/",
+      "flow": "browser",
+      "variant": "interactive-portal",
+      "parameters": {},
+      "headless": "required",
+      "pronotepy_names": [],
+      "other_names": [],
+      "pitfalls": [
+        "Open the school’s configured PRONOTE tile after signing in. The post-login connector target is school-specific."
+      ],
+      "provenance": [
+        "recia",
+        "recia-connectors",
+        "indre"
+      ],
+      "verification": {
+        "flow_evidence": "public-docs-only",
+        "end_to_end": "unverified-by-rustnote",
+        "start_url_check": {
+          "checked_on": "2026-12-04",
+          "chain": [
+            {"host": "e-college.indre.fr", "status": 302},
+            {"host": "e-college.indre.fr", "status": 302},
+            {"host": "e-college.indre.fr", "status": 302},
+            {"host": "e-college.indre.fr", "status": 302},
+            {"host": "e-college.indre.fr", "status": 302}
+          ],
+          "final_host": "e-college.indre.fr",
+          "hint": null,
+          "form": null,
+          "outcome": "redirect-loop"
+        }
+      }
+    },
+    {
+      "id": "mon-e-college-loiret",
+      "name": "Mon e-collège loirétain",
+      "kind": "collectivite",
+      "start_url": "https://mon-e-college.loiret.fr/portail/f/welcome/normal/render.uP",
+      "flow": "browser",
+      "variant": "interactive-portal",
+      "parameters": {},
+      "headless": "required",
+      "pronotepy_names": [],
+      "other_names": [],
+      "pitfalls": [
+        "Open the school’s configured PRONOTE tile after signing in. The post-login connector target is school-specific."
+      ],
+      "provenance": [
+        "recia",
+        "recia-connectors",
+        "loiret"
+      ],
+      "verification": {
+        "flow_evidence": "public-docs-only",
+        "end_to_end": "unverified-by-rustnote",
+        "start_url_check": {
+          "checked_on": "2026-12-04",
+          "chain": [
+            {"host": "mon-e-college.loiret.fr", "status": 302},
+            {"host": "mon-e-college.loiret.fr", "status": 302},
+            {"host": "mon-e-college.loiret.fr", "status": 302}
+          ],
+          "final_host": "mon-e-college.loiret.fr",
+          "hint": null,
+          "form": null,
+          "outcome": "redirect-loop"
+        }
+      }
+    },
+    {
+      "id": "moncollege-essonne",
+      "name": "MonCollège Essonne (legacy form)",
+      "kind": "collectivite",
+      "start_url": "https://www.moncollege-ent.essonne.fr/auth/login",
+      "flow": "form-then-redirect",
+      "variant": "open-ent-ng",
+      "parameters": {
+        "post_path": "/auth/login",
+        "credential_fields": [
+          "email",
+          "password"
+        ],
+        "next": "PRONOTE space or school connector, in the same session"
+      },
+      "headless": "source-only",
+      "pronotepy_names": [
+        "ent_essonne"
+      ],
+      "other_names": [
+        "moncollege-essonne"
+      ],
+      "pitfalls": [
+        "The department says that students and parents moved to EduConnect in autumn 2025; use the department portal for those accounts."
+      ],
+      "provenance": [
+        "pronotepy-ent",
+        "pronotepy-generic",
+        "essonne",
+        "cozy"
+      ],
+      "verification": {
+        "flow_evidence": "source-derived",
+        "end_to_end": "unverified-by-rustnote",
+        "start_url_check": {
+          "checked_on": "2026-12-04",
+          "chain": [
+            {"host": "www.moncollege-ent.essonne.fr", "status": 200}
+          ],
+          "final_host": "www.moncollege-ent.essonne.fr",
+          "hint": "no-form",
+          "form": null,
+          "outcome": "http-response"
+        }
+      }
+    },
+    {
+      "id": "moncollege-var",
+      "name": "Mon collège du Var",
+      "kind": "collectivite",
+      "start_url": "https://educonnect.education.gouv.fr/idp/profile/SAML2/Unsolicited/SSO?providerId=urn%3Afi%3Aent%3Aprod-cd83-edu%3A1.0",
+      "flow": "form-then-redirect",
+      "variant": "open-ent-ng-educonnect",
+      "parameters": {
+        "providerId": "urn:fi:ent:prod-cd83-edu:1.0",
+        "ent_origin": "https://moncollege-ent.var.fr",
+        "legacy_local_login_url": "https://moncollege-ent.var.fr/auth/login",
+        "callback": "SAML form action from EduConnect"
+      },
+      "headless": "source-only",
+      "pronotepy_names": [
+        "ent_var"
+      ],
+      "other_names": [],
+      "pitfalls": [
+        "The name Olympe 83 appears in Index Éducation’s list; its legacy endpoint is not established by this source.",
+        "The source predates the EduConnect profile and local-storage form steps; follow the current forms or use a browser."
+      ],
+      "provenance": [
+        "pronotepy-ent",
+        "pronotepy-generic",
+        "index-ent-list",
+        "var-edifice"
+      ],
+      "verification": {
+        "flow_evidence": "source-derived",
+        "end_to_end": "unverified-by-rustnote",
+        "start_url_check": {
+          "checked_on": "2026-12-04",
+          "chain": [
+            {"host": "educonnect.education.gouv.fr", "status": 302},
+            {"host": "educonnect.education.gouv.fr", "status": 200}
+          ],
+          "final_host": "educonnect.education.gouv.fr",
+          "hint": "saml",
+          "form": {
+            "action": "https://educonnect.education.gouv.fr/idp/profile/SAML2/Unsolicited/SSO",
+            "method": "post",
+            "fields": [
+              "_eventId_proceed",
+              "csrf_token",
+              "shib_idp_ls_exception.shib_idp_persistent_ss",
+              "shib_idp_ls_exception.shib_idp_session_ss",
+              "shib_idp_ls_success.shib_idp_persistent_ss",
+              "shib_idp_ls_success.shib_idp_session_ss",
+              "shib_idp_ls_supported",
+              "shib_idp_ls_value.shib_idp_persistent_ss",
+              "shib_idp_ls_value.shib_idp_session_ss"
+            ]
+          },
+          "outcome": "http-response"
+        }
+      }
+    },
+    {
+      "id": "monlycee-idf",
+      "name": "Monlycée.net (Île-de-France)",
+      "kind": "collectivite",
+      "start_url": "https://ent.iledefrance.fr/auth/login",
+      "flow": "form-then-redirect",
+      "variant": "open-ent-ng",
+      "parameters": {
+        "post_path": "/auth/login",
+        "credential_fields": [
+          "email",
+          "password"
+        ],
+        "next": "PRONOTE space or school connector, in the same session"
+      },
+      "headless": "source-only",
+      "pronotepy_names": [
+        "ile_de_france"
+      ],
+      "other_names": [
+        "iledefrance"
+      ],
+      "pitfalls": [
+        "The school can require opening the PRONOTE tile from the portal.",
+        "The old hostname failed DNS from the probe host. Use monlycee-idf-portal."
+      ],
+      "provenance": [
+        "pronotepy-ent",
+        "pronotepy-generic",
+        "lycee-paris",
+        "cozy"
+      ],
+      "verification": {
+        "flow_evidence": "source-derived",
+        "end_to_end": "unverified-by-rustnote",
+        "start_url_check": {
+          "checked_on": "2026-12-04",
+          "chain": [],
+          "final_host": null,
+          "hint": null,
+          "form": null,
+          "outcome": "dns-error"
+        }
+      }
+    },
+    {
+      "id": "monlycee-idf-portal",
+      "name": "Monlycée.net (public portal)",
+      "kind": "collectivite",
+      "start_url": "https://monlycee.net/",
+      "flow": "browser",
+      "variant": "interactive-portal",
+      "parameters": {},
+      "headless": "required",
+      "pronotepy_names": [],
+      "other_names": [],
+      "pitfalls": [
+        "Open the school’s configured PRONOTE tile after signing in. The post-login connector target is school-specific."
+      ],
+      "provenance": [
+        "lycee-paris",
+        "paris-open-ent"
+      ],
+      "verification": {
+        "flow_evidence": "public-docs-only",
+        "end_to_end": "unverified-by-rustnote",
+        "start_url_check": {
+          "checked_on": "2026-12-04",
+          "chain": [
+            {"host": "monlycee.net", "status": 200}
+          ],
+          "final_host": "monlycee.net",
+          "hint": "no-form",
+          "form": null,
+          "outcome": "http-response"
+        }
+      }
+    },
+    {
+      "id": "nati-polynesie",
+      "name": "Nati (Polynésie française)",
+      "kind": "collectivite",
+      "start_url": "https://nati.pf/",
+      "flow": "browser",
+      "variant": "interactive-portal",
+      "parameters": {},
+      "headless": "required",
+      "pronotepy_names": [],
+      "other_names": [],
+      "pitfalls": [
+        "NatiRua is for secondary schools and NatiTahi for primary schools. The cited PRONOTE configuration is the primary-school guide; verify the secondary connector with the school."
+      ],
+      "provenance": [
+        "nati-dgee",
+        "nati-educonnect",
+        "nati-pronote",
+        "edifice-connector"
+      ],
+      "verification": {
+        "flow_evidence": "public-docs-only",
+        "end_to_end": "unverified-by-rustnote",
+        "start_url_check": {
+          "checked_on": "2026-12-04",
+          "chain": [
+            {"host": "nati.pf", "status": 302},
+            {"host": "nati.pf", "status": 200}
+          ],
+          "final_host": "nati.pf",
+          "hint": "no-form",
+          "form": null,
+          "outcome": "http-response"
+        }
+      }
+    },
+    {
+      "id": "neo-edifice",
+      "name": "NEO (Édifice, shared secondary-school tenant)",
+      "kind": "prive",
+      "start_url": "https://neoconnect.edifice.io/cas/login",
+      "flow": "cas",
+      "variant": "edifice-cas",
+      "parameters": {
+        "cas_base": "https://neoconnect.edifice.io/cas",
+        "service": {
+          "query_parameter": "service",
+          "source": "instance redirect or registered school service"
+        }
+      },
+      "headless": "unknown",
+      "pronotepy_names": [],
+      "other_names": [],
+      "pitfalls": [
+        "Édifice lists the tenant’s CAS base for PRONOTE integration. The school must enable the connector and its identity provider is configuration-specific."
+      ],
+      "provenance": [
+        "edifice-server",
+        "edifice-login"
+      ],
+      "verification": {
+        "flow_evidence": "public-docs-only",
+        "end_to_end": "unverified-by-rustnote",
+        "start_url_check": {
+          "checked_on": "2026-12-04",
+          "chain": [
+            {"host": "neoconnect.edifice.io", "status": 302},
+            {"host": "neoconnect.edifice.io", "status": 200}
+          ],
+          "final_host": "neoconnect.edifice.io",
+          "hint": "no-form",
+          "form": null,
+          "outcome": "http-response"
+        }
+      }
+    },
+    {
+      "id": "neo-province-sud",
+      "name": "NEO (Province Sud, Nouvelle-Calédonie)",
+      "kind": "collectivite",
+      "start_url": "https://ent.province-sud.nc/",
+      "flow": "keycloak",
+      "variant": "keycloak-identifier-first",
+      "parameters": {
+        "realm": "province_sud_nc",
+        "issuer": "https://www.province-sud.nc/auth/realms/province_sud_nc",
+        "client_id": null,
+        "redirect_uri": null,
+        "scopes": null,
+        "first_form_action_path": "/auth/realms/province_sud_nc/login-actions/authenticate",
+        "first_form_fields": [
+          "login",
+          "rememberMe",
+          "username"
+        ]
+      },
+      "headless": "unknown",
+      "pronotepy_names": [],
+      "other_names": [],
+      "pitfalls": [
+        "Open the school’s configured PRONOTE tile after signing in. The post-login connector target is school-specific.",
+        "The anonymous page exposes the identifier step. The password step and PRONOTE callback are unverified."
+      ],
+      "provenance": [
+        "province-sud",
+        "edifice-connector"
+      ],
+      "verification": {
+        "flow_evidence": "public-docs-only",
+        "end_to_end": "unverified-by-rustnote",
+        "start_url_check": {
+          "checked_on": "2026-12-04",
+          "chain": [
+            {"host": "ent.province-sud.nc", "status": 302},
+            {"host": "www.province-sud.nc", "status": 200}
+          ],
+          "final_host": "www.province-sud.nc",
+          "hint": "keycloak",
+          "form": {
+            "action": "https://www.province-sud.nc/auth/realms/province_sud_nc/login-actions/authenticate",
+            "method": "post",
+            "fields": [
+              "login",
+              "rememberMe",
+              "username"
+            ]
+          },
+          "outcome": "http-response"
+        }
+      }
+    },
+    {
+      "id": "neoconnect-guadeloupe",
+      "name": "NéoConnect (Guadeloupe)",
+      "kind": "academie",
+      "start_url": "https://neoconnect.opendigitaleducation.com/auth/login",
+      "flow": "form-then-redirect",
+      "variant": "open-ent-ng",
+      "parameters": {
+        "post_path": "/auth/login",
+        "credential_fields": [
+          "email",
+          "password"
+        ],
+        "next": "PRONOTE space or school connector, in the same session"
+      },
+      "headless": "source-only",
+      "pronotepy_names": [
+        "neoconnect_guadeloupe"
+      ],
+      "other_names": [],
+      "pitfalls": [
+        "The rentrée 2026 notice says families now sign in via EduConnect at Karukera; see karukera-guadeloupe.",
+        "Édifice documents the new generic NEO CAS base separately. That does not identify the new Karukera CAS URL."
+      ],
+      "provenance": [
+        "pronotepy-ent",
+        "pronotepy-generic",
+        "karukera",
+        "edifice-server"
+      ],
+      "verification": {
+        "flow_evidence": "source-derived",
+        "end_to_end": "unverified-by-rustnote",
+        "start_url_check": {
+          "checked_on": "2026-12-04",
+          "chain": [
+            {"host": "neoconnect.opendigitaleducation.com", "status": 301},
+            {"host": "neoconnect.edifice.io", "status": 200}
+          ],
+          "final_host": "neoconnect.edifice.io",
+          "hint": "no-form",
+          "form": null,
+          "outcome": "http-response"
+        }
+      }
+    },
+    {
+      "id": "nero-rouen",
+      "name": "L’Éduc de Normandie (Rouen, legacy NERO)",
+      "kind": "academie",
+      "start_url": "https://nero.l-educdenormandie.fr/Shibboleth.sso/Login?entityID=urn:fi:ac-rouen:ts-EDUC-Normandie:1:0&target=",
+      "flow": "browser",
+      "variant": "aten-javascript",
+      "parameters": {
+        "entityID": "urn:fi:ac-rouen:ts-EDUC-Normandie:1:0",
+        "aten_host": "sso-ent.ac-rouen.fr",
+        "post_login_get": "https://nero.l-educdenormandie.fr/c/portal/nero/access",
+        "credential_input_ids": [
+          "user",
+          "password"
+        ],
+        "pre_submit_hook": "creerCookie",
+        "relative_form_action_root": "/login/"
+      },
+      "headless": "required",
+      "pronotepy_names": [],
+      "other_names": [
+        "ac-rouen"
+      ],
+      "pitfalls": [
+        "Historical ATEN path. The source executes a login-page script; use the browser path if the endpoint still applies."
+      ],
+      "provenance": [
+        "legacy-node",
+        "cozy"
+      ],
+      "verification": {
+        "flow_evidence": "source-derived",
+        "end_to_end": "unverified-by-rustnote",
+        "start_url_check": {
+          "checked_on": "2026-12-04",
+          "chain": [],
+          "final_host": null,
+          "hint": null,
+          "form": null,
+          "outcome": "timeout"
+        }
+      }
+    },
+    {
+      "id": "netocentre",
+      "name": "NetO’Centre (Centre-Val de Loire)",
+      "kind": "collectivite",
+      "start_url": "https://lycees.netocentre.fr/portail/f/welcome/normal/render.uP",
+      "flow": "browser",
+      "variant": "interactive-portal",
+      "parameters": {
+        "login_link_id": "portalCASLoginLink (legacy source)",
+        "idpId": "parentEleveEN-IdP (legacy source)"
+      },
+      "headless": "required",
+      "pronotepy_names": [],
+      "other_names": [
+        "NetO’Centre"
+      ],
+      "pitfalls": [
+        "Use the live login link and choose the school or the correct profile. The older pronotepy endpoint is separate."
+      ],
+      "provenance": [
+        "recia",
+        "recia-connectors",
+        "legacy-node",
+        "pronotepy-netocentre-report"
+      ],
+      "verification": {
+        "flow_evidence": "public-docs-only",
+        "end_to_end": "unverified-by-rustnote",
+        "start_url_check": {
+          "checked_on": "2026-12-04",
+          "chain": [
+            {"host": "lycees.netocentre.fr", "status": 302},
+            {"host": "lycees.netocentre.fr", "status": 302},
+            {"host": "lycees.netocentre.fr", "status": 302}
+          ],
+          "final_host": "lycees.netocentre.fr",
+          "hint": null,
+          "form": null,
+          "outcome": "redirect-loop"
+        }
+      }
+    },
+    {
+      "id": "netocentre-legacy",
+      "name": "NetO’Centre (Orléans-Tours, legacy entry)",
+      "kind": "academie",
+      "start_url": "https://ent.netocentre.fr/cas/login?token=ce8ae867a0accc0b7577fcc340bb99f4&idpId=parentEleveEN-IdP",
+      "flow": "cas",
+      "variant": "cas-educonnect",
+      "parameters": {
+        "idp": "https://educonnect.education.gouv.fr/idp",
+        "initial_saml_form": false,
+        "service": {
+          "query_parameter": "service",
+          "source": "instance redirect or registered school service"
+        },
+        "token": {
+          "source": "legacy public URL; current portal supplies a fresh token"
+        },
+        "idpId": "parentEleveEN-IdP",
+        "account_type_field": "typeUser"
+      },
+      "headless": "source-only",
+      "pronotepy_names": [
+        "ac_orleans_tours"
+      ],
+      "other_names": [],
+      "pitfalls": [
+        "A 2025 report says the static link stopped working. Open netocentre instead; its portal generates a current CAS link.",
+        "The source predates the EduConnect profile and local-storage form steps; follow the current forms or use a browser."
+      ],
+      "provenance": [
+        "pronotepy-ent",
+        "pronotepy-generic",
+        "pronotepy-netocentre-report",
+        "recia"
+      ],
+      "verification": {
+        "flow_evidence": "source-derived",
+        "end_to_end": "unverified-by-rustnote",
+        "start_url_check": {
+          "checked_on": "2026-12-04",
+          "chain": [
+            {"host": "ent.netocentre.fr", "status": 404}
+          ],
+          "final_host": "ent.netocentre.fr",
+          "hint": "no-form",
+          "form": null,
+          "outcome": "http-response"
+        }
+      }
+    },
+    {
+      "id": "occitanie-agriculture",
+      "name": "Mon ENT Occitanie (lycées agricoles)",
+      "kind": "collectivite",
+      "start_url": "https://www.mon-ent-occitanie.fr/colleges-et-lycees/lycees-agricoles",
+      "flow": "browser",
+      "variant": "interactive-portal",
+      "parameters": {},
+      "headless": "required",
+      "pronotepy_names": [],
+      "other_names": [],
+      "pitfalls": [
+        "Open the school’s configured PRONOTE tile after signing in. The post-login connector target is school-specific."
+      ],
+      "provenance": [
+        "index-ent-list",
+        "occitanie-agriculture"
+      ],
+      "verification": {
+        "flow_evidence": "public-docs-only",
+        "end_to_end": "unverified-by-rustnote",
+        "start_url_check": {
+          "checked_on": "2026-12-04",
+          "chain": [
+            {"host": "www.mon-ent-occitanie.fr", "status": 302},
+            {"host": "www.mon-ent-occitanie.fr", "status": 200}
+          ],
+          "final_host": "www.mon-ent-occitanie.fr",
+          "hint": "custom-form",
+          "form": {
+            "action": "https://www.mon-ent-occitanie.fr/colleges-et-lycees/lycees-agricoles/sg.do",
+            "method": "post",
+            "fields": [
+              "ACTION",
+              "ID_FICHE",
+              "PROC",
+              "SAISIE_FRONT",
+              "TYPE_FICHE",
+              "URL_PROVENANCE",
+              "URL_REDIRECT"
+            ]
+          },
+          "outcome": "http-response"
+        }
+      }
+    },
+    {
+      "id": "occitanie-montpellier",
+      "name": "Mon ENT Occitanie (Montpellier, ENT account)",
+      "kind": "collectivite",
+      "start_url": "https://cas.mon-ent-occitanie.fr/login?selection=CSES-ENT_parent_eleve",
+      "flow": "cas",
+      "variant": "cas-password",
+      "parameters": {
+        "service": {
+          "query_parameter": "service",
+          "source": "instance redirect or registered school service"
+        },
+        "credential_fields": [
+          "username",
+          "password"
+        ],
+        "form_selector": "form.cas__login-form",
+        "selection": "CSES-ENT_parent_eleve"
+      },
+      "headless": "source-only",
+      "pronotepy_names": [
+        "occitanie_montpellier"
+      ],
+      "other_names": [],
+      "pitfalls": [
+        "The selection explicitly differs from the Montpellier EduConnect selection."
+      ],
+      "provenance": [
+        "pronotepy-ent",
+        "pronotepy-generic"
+      ],
+      "verification": {
+        "flow_evidence": "source-derived",
+        "end_to_end": "unverified-by-rustnote",
+        "start_url_check": {
+          "checked_on": "2026-12-04",
+          "chain": [
+            {"host": "cas.mon-ent-occitanie.fr", "status": 200}
+          ],
+          "final_host": "cas.mon-ent-occitanie.fr",
+          "hint": "cas",
+          "form": {
+            "action": "https://cas.mon-ent-occitanie.fr/login",
+            "method": "post",
+            "fields": [
+              "_eventId",
+              "codeFournisseurIdentite",
+              "execution",
+              "geolocation",
+              "password",
+              "selection",
+              "submit",
+              "username"
+            ]
+          },
+          "outcome": "http-response"
+        }
+      }
+    },
+    {
+      "id": "occitanie-montpellier-aten",
+      "name": "Mon ENT Occitanie (Montpellier, ATEN)",
+      "kind": "collectivite",
+      "start_url": "https://cas.mon-ent-occitanie.fr/login?selection=MONTP-ATS_parent_eleve",
+      "flow": "browser",
+      "variant": "aten-javascript",
+      "parameters": {
+        "selection": "MONTP-ATS_parent_eleve",
+        "service": {
+          "query_parameter": "service",
+          "source": "instance redirect or registered school service"
+        },
+        "aten_host": "famille.ac-montpellier.fr",
+        "credential_input_ids": [
+          "user",
+          "password"
+        ],
+        "pre_submit_hook": "creerCookie",
+        "relative_form_action_root": "/login/"
+      },
+      "headless": "required",
+      "pronotepy_names": [],
+      "other_names": [
+        "ac-montpellier"
+      ],
+      "pitfalls": [
+        "Historical ATEN path. The source executes a login-page script; use the browser path if the endpoint still applies."
+      ],
+      "provenance": [
+        "legacy-node",
+        "cozy-help"
+      ],
+      "verification": {
+        "flow_evidence": "source-derived",
+        "end_to_end": "unverified-by-rustnote",
+        "start_url_check": {
+          "checked_on": "2026-12-04",
+          "chain": [
+            {"host": "cas.mon-ent-occitanie.fr", "status": 200}
+          ],
+          "final_host": "cas.mon-ent-occitanie.fr",
+          "hint": "custom-form",
+          "form": {
+            "action": "https://cas.mon-ent-occitanie.fr/login",
+            "method": "get",
+            "fields": [
+              "selection",
+              "submit"
+            ]
+          },
+          "outcome": "http-response"
+        }
+      }
+    },
+    {
+      "id": "occitanie-montpellier-educonnect",
+      "name": "Mon ENT Occitanie (Montpellier, EduConnect)",
+      "kind": "collectivite",
+      "start_url": "https://cas.mon-ent-occitanie.fr/login?selection=MONT-EDU_parent_eleve&service=",
+      "flow": "cas",
+      "variant": "cas-educonnect",
+      "parameters": {
+        "idp": "https://educonnect.education.gouv.fr/idp",
+        "initial_saml_form": true,
+        "service": {
+          "query_parameter": "service",
+          "source": "instance redirect or registered school service",
+          "anonymous_probe_value": ""
+        },
+        "selection": "MONT-EDU_parent_eleve",
+        "account_type_field": "typeUser"
+      },
+      "headless": "source-only",
+      "pronotepy_names": [
+        "occitanie_montpellier_educonnect"
+      ],
+      "other_names": [],
+      "pitfalls": [
+        "The source predates the EduConnect profile and local-storage form steps; follow the current forms or use a browser.",
+        "An empty service in the source is for obtaining ENT cookies. A school-specific registered service may be needed for the PRONOTE callback."
+      ],
+      "provenance": [
+        "pronotepy-ent",
+        "pronotepy-generic"
+      ],
+      "verification": {
+        "flow_evidence": "source-derived",
+        "end_to_end": "unverified-by-rustnote",
+        "start_url_check": {
+          "checked_on": "2026-12-04",
+          "chain": [
+            {"host": "cas.mon-ent-occitanie.fr", "status": 302},
+            {"host": "cas.mon-ent-occitanie.fr", "status": 302},
+            {"host": "cas.mon-ent-occitanie.fr", "status": 200}
+          ],
+          "final_host": "cas.mon-ent-occitanie.fr",
+          "hint": "saml",
+          "form": {
+            "action": "https://educonnect.education.gouv.fr/idp/profile/SAML2/POST/SSO",
+            "method": "post",
+            "fields": [
+              "RelayState",
+              "SAMLRequest"
+            ]
+          },
+          "outcome": "http-response"
+        }
+      }
+    },
+    {
+      "id": "occitanie-toulouse-educonnect",
+      "name": "Mon ENT Occitanie (Toulouse, EduConnect)",
+      "kind": "collectivite",
+      "start_url": "https://cas.mon-ent-occitanie.fr/login?selection=TOULO-EDU_parent_eleve&service=",
+      "flow": "cas",
+      "variant": "cas-educonnect",
+      "parameters": {
+        "idp": "https://educonnect.education.gouv.fr/idp",
+        "initial_saml_form": true,
+        "service": {
+          "query_parameter": "service",
+          "source": "instance redirect or registered school service",
+          "anonymous_probe_value": ""
+        },
+        "selection": "TOULO-EDU_parent_eleve",
+        "account_type_field": "typeUser"
+      },
+      "headless": "source-only",
+      "pronotepy_names": [
+        "occitanie_toulouse_edu"
+      ],
+      "other_names": [],
+      "pitfalls": [
+        "The source predates the EduConnect profile and local-storage form steps; follow the current forms or use a browser.",
+        "An empty service in the source is for obtaining ENT cookies. A school-specific registered service may be needed for the PRONOTE callback."
+      ],
+      "provenance": [
+        "pronotepy-ent",
+        "pronotepy-generic",
+        "occitanie-school"
+      ],
+      "verification": {
+        "flow_evidence": "source-derived",
+        "end_to_end": "unverified-by-rustnote",
+        "start_url_check": {
+          "checked_on": "2026-12-04",
+          "chain": [
+            {"host": "cas.mon-ent-occitanie.fr", "status": 302},
+            {"host": "cas.mon-ent-occitanie.fr", "status": 302},
+            {"host": "cas.mon-ent-occitanie.fr", "status": 200}
+          ],
+          "final_host": "cas.mon-ent-occitanie.fr",
+          "hint": "saml",
+          "form": {
+            "action": "https://educonnect.education.gouv.fr/idp/profile/SAML2/POST/SSO",
+            "method": "post",
+            "fields": [
+              "RelayState",
+              "SAMLRequest"
+            ]
+          },
+          "outcome": "http-response"
+        }
+      }
+    },
+    {
+      "id": "occitanie-toulouse-ent",
+      "name": "Mon ENT Occitanie (Toulouse, ENT account)",
+      "kind": "collectivite",
+      "start_url": "https://cas.mon-ent-occitanie.fr/login?selection=TOULO-ENT_parent_eleve",
+      "flow": "cas",
+      "variant": "cas-password",
+      "parameters": {
+        "selection": "TOULO-ENT_parent_eleve",
+        "service": {
+          "query_parameter": "service",
+          "source": "instance redirect or registered school service"
+        },
+        "credential_fields": [
+          "username",
+          "password"
+        ]
+      },
+      "headless": "source-only",
+      "pronotepy_names": [],
+      "other_names": [
+        "ac-toulouse"
+      ],
+      "pitfalls": [
+        "Historical selection from the old Node client. Start at the school portal if no matching form is returned."
+      ],
+      "provenance": [
+        "legacy-node",
+        "cozy-help"
+      ],
+      "verification": {
+        "flow_evidence": "source-derived",
+        "end_to_end": "unverified-by-rustnote",
+        "start_url_check": {
+          "checked_on": "2026-12-04",
+          "chain": [
+            {"host": "cas.mon-ent-occitanie.fr", "status": 200}
+          ],
+          "final_host": "cas.mon-ent-occitanie.fr",
+          "hint": "custom-form",
+          "form": {
+            "action": "https://cas.mon-ent-occitanie.fr/login",
+            "method": "get",
+            "fields": [
+              "selection",
+              "submit"
+            ]
+          },
+          "outcome": "http-response"
+        }
+      }
+    },
+    {
+      "id": "one-edifice",
+      "name": "ONE (Édifice, shared primary-school tenant)",
+      "kind": "prive",
+      "start_url": "https://oneconnect.edifice.io/cas/login",
+      "flow": "cas",
+      "variant": "edifice-cas",
+      "parameters": {
+        "cas_base": "https://oneconnect.edifice.io/cas",
+        "service": {
+          "query_parameter": "service",
+          "source": "instance redirect or registered school service"
+        }
+      },
+      "headless": "unknown",
+      "pronotepy_names": [],
+      "other_names": [],
+      "pitfalls": [
+        "Édifice lists the tenant’s CAS base for PRONOTE integration. The school must enable the connector and its identity provider is configuration-specific."
+      ],
+      "provenance": [
+        "edifice-server",
+        "edifice-login"
+      ],
+      "verification": {
+        "flow_evidence": "public-docs-only",
+        "end_to_end": "unverified-by-rustnote",
+        "start_url_check": {
+          "checked_on": "2026-12-04",
+          "chain": [
+            {"host": "oneconnect.edifice.io", "status": 302},
+            {"host": "oneconnect.edifice.io", "status": 200}
+          ],
+          "final_host": "oneconnect.edifice.io",
+          "hint": "no-form",
+          "form": null,
+          "outcome": "http-response"
+        }
+      }
+    },
+    {
+      "id": "paris-classe-numerique",
+      "name": "Paris Classe Numérique",
+      "kind": "collectivite",
+      "start_url": "https://ent.parisclassenumerique.fr/auth/login",
+      "flow": "form-then-redirect",
+      "variant": "open-ent-ng",
+      "parameters": {
+        "post_path": "/auth/login",
+        "credential_fields": [
+          "email",
+          "password"
+        ],
+        "next": "PRONOTE space or school connector, in the same session"
+      },
+      "headless": "source-only",
+      "pronotepy_names": [
+        "paris_classe_numerique"
+      ],
+      "other_names": [
+        "parisclassenumerique"
+      ],
+      "pitfalls": [],
+      "provenance": [
+        "pronotepy-ent",
+        "pronotepy-generic",
+        "cozy",
+        "paris-open-ent"
+      ],
+      "verification": {
+        "flow_evidence": "source-derived",
+        "end_to_end": "unverified-by-rustnote",
+        "start_url_check": {
+          "checked_on": "2026-12-04",
+          "chain": [
+            {"host": "ent.parisclassenumerique.fr", "status": 200}
+          ],
+          "final_host": "ent.parisclassenumerique.fr",
+          "hint": "no-form",
+          "form": null,
+          "outcome": "http-response"
+        }
+      }
+    },
+    {
+      "id": "portail-famille-orleans-tours",
+      "name": "Portail Famille (Orléans-Tours, legacy)",
+      "kind": "academie",
+      "start_url": "https://seshat.ac-orleans-tours.fr:8443/identite/discovery?idp_ident=urn:fi:ac-orleans_EXT:ts:1.0",
+      "flow": "browser",
+      "variant": "aten-javascript",
+      "parameters": {
+        "idp_ident": "urn:fi:ac-orleans_EXT:ts:1.0",
+        "aten_host": "portail-famille.ac-orleans-tours.fr",
+        "credential_input_ids": [
+          "user",
+          "password"
+        ],
+        "pre_submit_hook": "creerCookie",
+        "relative_form_action_root": "/login/"
+      },
+      "headless": "required",
+      "pronotepy_names": [],
+      "other_names": [
+        "portail-famille"
+      ],
+      "pitfalls": [
+        "Historical ATEN path. The source executes a login-page script; use the browser path if the endpoint still applies."
+      ],
+      "provenance": [
+        "legacy-node",
+        "cozy"
+      ],
+      "verification": {
+        "flow_evidence": "source-derived",
+        "end_to_end": "unverified-by-rustnote",
+        "start_url_check": {
+          "checked_on": "2026-12-04",
+          "chain": [],
+          "final_host": null,
+          "hint": null,
+          "form": null,
+          "outcome": "dns-error"
+        }
+      }
+    },
+    {
+      "id": "portivechju",
+      "name": "Portivechju (Édifice)",
+      "kind": "collectivite",
+      "start_url": "https://portivechju.edifice.io/cas/login",
+      "flow": "cas",
+      "variant": "edifice-cas",
+      "parameters": {
+        "cas_base": "https://portivechju.edifice.io/cas",
+        "service": {
+          "query_parameter": "service",
+          "source": "instance redirect or registered school service"
+        }
+      },
+      "headless": "unknown",
+      "pronotepy_names": [],
+      "other_names": [],
+      "pitfalls": [
+        "Édifice lists the tenant’s CAS base for PRONOTE integration. The school must enable the connector and its identity provider is configuration-specific."
+      ],
+      "provenance": [
+        "edifice-server"
+      ],
+      "verification": {
+        "flow_evidence": "public-docs-only",
+        "end_to_end": "unverified-by-rustnote",
+        "start_url_check": {
+          "checked_on": "2026-12-04",
+          "chain": [
+            {"host": "portivechju.edifice.io", "status": 302},
+            {"host": "portivechju.edifice.io", "status": 200}
+          ],
+          "final_host": "portivechju.edifice.io",
+          "hint": "no-form",
+          "form": null,
+          "outcome": "http-response"
+        }
+      }
+    },
+    {
+      "id": "savoirs-numeriques",
+      "name": "Savoirs Numériques 59/62 (legacy)",
+      "kind": "collectivite",
+      "start_url": "https://cas.savoirsnumeriques62.fr/login?selection=ATS_parent_eleve",
+      "flow": "browser",
+      "variant": "aten-javascript",
+      "parameters": {
+        "selection": "ATS_parent_eleve",
+        "service": {
+          "query_parameter": "service",
+          "source": "instance redirect or registered school service"
+        },
+        "aten_host": "teleservices.ac-lille.fr",
+        "credential_input_ids": [
+          "user",
+          "password"
+        ],
+        "pre_submit_hook": "creerCookie",
+        "relative_form_action_root": "/login/"
+      },
+      "headless": "required",
+      "pronotepy_names": [],
+      "other_names": [
+        "ac-lille"
+      ],
+      "pitfalls": [
+        "Historical ATEN path. The source executes a login-page script; use the browser path if the endpoint still applies."
+      ],
+      "provenance": [
+        "legacy-node",
+        "cozy-help"
+      ],
+      "verification": {
+        "flow_evidence": "source-derived",
+        "end_to_end": "unverified-by-rustnote",
+        "start_url_check": {
+          "checked_on": "2026-12-04",
+          "chain": [],
+          "final_host": null,
+          "hint": null,
+          "form": null,
+          "outcome": "tls-error"
+        }
+      }
+    },
+    {
+      "id": "sem-edifice",
+      "name": "SEM (Édifice)",
+      "kind": "collectivite",
+      "start_url": "https://sem.edifice.io/cas/login",
+      "flow": "cas",
+      "variant": "edifice-cas",
+      "parameters": {
+        "cas_base": "https://sem.edifice.io/cas",
+        "service": {
+          "query_parameter": "service",
+          "source": "instance redirect or registered school service"
+        }
+      },
+      "headless": "unknown",
+      "pronotepy_names": [],
+      "other_names": [],
+      "pitfalls": [
+        "Édifice lists the tenant’s CAS base for PRONOTE integration. The school must enable the connector and its identity provider is configuration-specific."
+      ],
+      "provenance": [
+        "edifice-server"
+      ],
+      "verification": {
+        "flow_evidence": "public-docs-only",
+        "end_to_end": "unverified-by-rustnote",
+        "start_url_check": {
+          "checked_on": "2026-12-04",
+          "chain": [
+            {"host": "sem.edifice.io", "status": 302},
+            {"host": "sem.edifice.io", "status": 200}
+          ],
+          "final_host": "sem.edifice.io",
+          "hint": "no-form",
+          "form": null,
+          "outcome": "http-response"
+        }
+      }
+    },
+    {
+      "id": "somme-numerique-legacy",
+      "name": "Somme Numérique (historic Open ENT NG)",
+      "kind": "collectivite",
+      "start_url": "https://college.entsomme.fr/auth/login",
+      "flow": "form-then-redirect",
+      "variant": "open-ent-ng",
+      "parameters": {
+        "post_path": "/auth/login",
+        "credential_fields": [
+          "email",
+          "password"
+        ],
+        "next": "PRONOTE space or school connector, in the same session"
+      },
+      "headless": "source-only",
+      "pronotepy_names": [],
+      "other_names": [
+        "somme"
+      ],
+      "pitfalls": [
+        "See ent-hdf for the pronotepy alias ent_somme."
+      ],
+      "provenance": [
+        "legacy-node",
+        "cozy",
+        "index-ent-list",
+        "hdf-authie"
+      ],
+      "verification": {
+        "flow_evidence": "source-derived",
+        "end_to_end": "unverified-by-rustnote",
+        "start_url_check": {
+          "checked_on": "2026-12-04",
+          "chain": [
+            {"host": "college.entsomme.fr", "status": 301},
+            {"host": "enthdf.fr", "status": 200}
+          ],
+          "final_host": "enthdf.fr",
+          "hint": "no-form",
+          "form": null,
+          "outcome": "http-response"
+        }
+      }
+    },
+    {
+      "id": "teleservices-lille",
+      "name": "Académie de Lille (Téléservices ATEN, legacy)",
+      "kind": "academie",
+      "start_url": "https://teleservices.ac-lille.fr/login/ct_logon_vk.jsp?CT_ORIG_URL=%2Fsso%2FSSO%3FSPEntityID%3Durn%3Afi%3Aent%3Alille-hdf-ts%3A1.0%26TARGET%3Dhttps%3A%2F%2Fwww.enthdf.fr%2F&ct_orig_uri=%2Fsso%2FSSO%3FSPEntityID%3Durn%3Afi%3Aent%3Alille-hdf-ts%3A1.0%26TARGET%3Dhttps%3A%2F%2Fwww.enthdf.fr%2F",
+      "flow": "browser",
+      "variant": "aten-javascript",
+      "parameters": {
+        "CT_ORIG_URL": "/sso/SSO?SPEntityID=urn:fi:ent:lille-hdf-ts:1.0&TARGET=https://www.enthdf.fr/",
+        "ct_orig_uri": "/sso/SSO?SPEntityID=urn:fi:ent:lille-hdf-ts:1.0&TARGET=https://www.enthdf.fr/",
+        "aten_host": "teleservices.ac-lille.fr",
+        "credential_input_ids": [
+          "user",
+          "password"
+        ],
+        "pre_submit_hook": "creerCookie",
+        "relative_form_action_root": "/login/"
+      },
+      "headless": "required",
+      "pronotepy_names": [],
+      "other_names": [
+        "ac-lille2"
+      ],
+      "pitfalls": [
+        "Historical ATEN path. The source executes a login-page script; use the browser path if the endpoint still applies."
+      ],
+      "provenance": [
+        "legacy-node",
+        "cozy"
+      ],
+      "verification": {
+        "flow_evidence": "source-derived",
+        "end_to_end": "unverified-by-rustnote",
+        "start_url_check": {
+          "checked_on": "2026-12-04",
+          "chain": [],
+          "final_host": null,
+          "hint": null,
+          "form": null,
+          "outcome": "tls-error"
+        }
+      }
+    },
+    {
+      "id": "touraine-eschool",
+      "name": "Touraine e-school (Indre-et-Loire)",
+      "kind": "collectivite",
+      "start_url": "https://touraine-eschool.fr/",
+      "flow": "browser",
+      "variant": "interactive-portal",
+      "parameters": {},
+      "headless": "required",
+      "pronotepy_names": [],
+      "other_names": [],
+      "pitfalls": [
+        "Open the school’s configured PRONOTE tile after signing in. The post-login connector target is school-specific."
+      ],
+      "provenance": [
+        "recia",
+        "recia-connectors",
+        "touraine",
+        "index-ent-list"
+      ],
+      "verification": {
+        "flow_evidence": "public-docs-only",
+        "end_to_end": "unverified-by-rustnote",
+        "start_url_check": {
+          "checked_on": "2026-12-04",
+          "chain": [
+            {"host": "touraine-eschool.fr", "status": 302},
+            {"host": "www.touraine-eschool.fr", "status": 302},
+            {"host": "www.touraine-eschool.fr", "status": 302},
+            {"host": "www.touraine-eschool.fr", "status": 302},
+            {"host": "www.touraine-eschool.fr", "status": 302}
+          ],
+          "final_host": "www.touraine-eschool.fr",
+          "hint": null,
+          "form": null,
+          "outcome": "redirect-loop"
+        }
+      }
+    },
+    {
+      "id": "toutatice",
+      "name": "Toutatice (Académie de Rennes)",
+      "kind": "academie",
+      "start_url": "https://www.toutatice.fr/portail/auth/MonEspace",
+      "flow": "form-then-redirect",
+      "variant": "toutatice",
+      "parameters": {
+        "wayf_path": "/wayf/Ctrl",
+        "wayf_fields": [
+          "entityID",
+          "return",
+          "_saml_idp"
+        ],
+        "remote_user_path": "/idp/Authn/RemoteUser",
+        "remote_user_cookie": "IDP_JSESSIONID"
+      },
+      "headless": "source-only",
+      "pronotepy_names": [
+        "ac_rennes"
+      ],
+      "other_names": [
+        "toutatice"
+      ],
+      "pitfalls": [
+        "The source predates the EduConnect profile and local-storage form steps; follow the current forms or use a browser.",
+        "Use the returned conversation and UID in order; an authenticated Toutatice portal does not prove the school connector is linked.",
+        "The live first form posts to https://ent.toutatice.fr/wayf/Ctrl; legacy code used www.toutatice.fr."
+      ],
+      "provenance": [
+        "pronotepy-rennes",
+        "pronotepy-generic",
+        "cozy"
+      ],
+      "verification": {
+        "flow_evidence": "source-derived",
+        "end_to_end": "unverified-by-rustnote",
+        "start_url_check": {
+          "checked_on": "2026-12-04",
+          "chain": [
+            {"host": "www.toutatice.fr", "status": 302},
+            {"host": "www.toutatice.fr", "status": 302},
+            {"host": "www.toutatice.fr", "status": 302},
+            {"host": "www.toutatice.fr", "status": 302},
+            {"host": "ent.toutatice.fr", "status": 302},
+            {"host": "ent.toutatice.fr", "status": 302},
+            {"host": "ent.toutatice.fr", "status": 302},
+            {"host": "ent.toutatice.fr", "status": 200}
+          ],
+          "final_host": "ent.toutatice.fr",
+          "hint": "custom-form",
+          "form": {
+            "action": "https://ent.toutatice.fr/wayf/Ctrl",
+            "method": "post",
+            "fields": [
+              "_saml_idp",
+              "entityID",
+              "return"
+            ]
+          },
+          "outcome": "http-response"
+        }
+      }
+    },
+    {
+      "id": "val-de-marne",
+      "name": "Mon collège Val-de-Marne (Skolengo)",
+      "kind": "collectivite",
+      "start_url": "https://cas.moncollege.valdemarne.fr/login?selection=EDU_parent_eleve",
+      "flow": "cas",
+      "variant": "cas-educonnect",
+      "parameters": {
+        "idp": "https://educonnect.education.gouv.fr/idp",
+        "initial_saml_form": true,
+        "service": {
+          "query_parameter": "service",
+          "source": "instance redirect or registered school service"
+        },
+        "selection": "EDU_parent_eleve",
+        "account_type_field": "typeUser"
+      },
+      "headless": "source-only",
+      "pronotepy_names": [
+        "val_de_marne"
+      ],
+      "other_names": [],
+      "pitfalls": [
+        "Distinct from the ODE entity identified by ent_94.",
+        "The source predates the EduConnect profile and local-storage form steps; follow the current forms or use a browser."
+      ],
+      "provenance": [
+        "pronotepy-ent",
+        "pronotepy-generic"
+      ],
+      "verification": {
+        "flow_evidence": "source-derived",
+        "end_to_end": "unverified-by-rustnote",
+        "start_url_check": {
+          "checked_on": "2026-12-04",
+          "chain": [
+            {"host": "cas.moncollege.valdemarne.fr", "status": 302},
+            {"host": "cas.moncollege.valdemarne.fr", "status": 302},
+            {"host": "cas.moncollege.valdemarne.fr", "status": 200}
+          ],
+          "final_host": "cas.moncollege.valdemarne.fr",
+          "hint": "saml",
+          "form": {
+            "action": "https://educonnect.education.gouv.fr/idp/profile/SAML2/POST/SSO",
+            "method": "post",
+            "fields": [
+              "RelayState",
+              "SAMLRequest"
+            ]
+          },
+          "outcome": "http-response"
+        }
+      }
+    },
+    {
+      "id": "val-doise",
+      "name": "Mon collège Val-d’Oise (legacy CAS)",
+      "kind": "collectivite",
+      "start_url": "https://cas.moncollege.valdoise.fr/login?selection=eleveparent",
+      "flow": "cas",
+      "variant": "cas-password",
+      "parameters": {
+        "service": {
+          "query_parameter": "service",
+          "source": "instance redirect or registered school service"
+        },
+        "credential_fields": [
+          "username",
+          "password"
+        ],
+        "form_selector": "form.cas__login-form",
+        "selection": "eleveparent"
+      },
+      "headless": "source-only",
+      "pronotepy_names": [
+        "val_doise"
+      ],
+      "other_names": [
+        "ac-valdoise"
+      ],
+      "pitfalls": [
+        "Athéna is being deployed separately; the department directs parents to PRONOTE credentials.",
+        "The legacy host failed TLS in the probe. Consult the school before using either route."
+      ],
+      "provenance": [
+        "pronotepy-ent",
+        "pronotepy-generic",
+        "athena",
+        "valdoise-parents"
+      ],
+      "verification": {
+        "flow_evidence": "source-derived",
+        "end_to_end": "unverified-by-rustnote",
+        "start_url_check": {
+          "checked_on": "2026-12-04",
+          "chain": [],
+          "final_host": null,
+          "hint": null,
+          "form": null,
+          "outcome": "tls-error"
+        }
+      }
+    },
+    {
+      "id": "webcollege-93",
+      "name": "Webcollège (Seine-Saint-Denis)",
+      "kind": "collectivite",
+      "start_url": "https://cas.webcollege.seinesaintdenis.fr/login?selection=EDU_parent_eleve&service=",
+      "flow": "cas",
+      "variant": "cas-educonnect",
+      "parameters": {
+        "idp": "https://educonnect.education.gouv.fr/idp",
+        "initial_saml_form": true,
+        "service": {
+          "query_parameter": "service",
+          "source": "instance redirect or registered school service",
+          "anonymous_probe_value": ""
+        },
+        "selection": "EDU_parent_eleve",
+        "account_type_field": "typeUser"
+      },
+      "headless": "source-only",
+      "pronotepy_names": [
+        "cas_seinesaintdenis_edu"
+      ],
+      "other_names": [],
+      "pitfalls": [
+        "The source predates the EduConnect profile and local-storage form steps; follow the current forms or use a browser.",
+        "An empty service in the source is for obtaining ENT cookies. A school-specific registered service may be needed for the PRONOTE callback."
+      ],
+      "provenance": [
+        "pronotepy-ent",
+        "pronotepy-generic"
+      ],
+      "verification": {
+        "flow_evidence": "source-derived",
+        "end_to_end": "unverified-by-rustnote",
+        "start_url_check": {
+          "checked_on": "2026-12-04",
+          "chain": [
+            {"host": "cas.webcollege.seinesaintdenis.fr", "status": 302},
+            {"host": "cas.webcollege.seinesaintdenis.fr", "status": 302},
+            {"host": "cas.webcollege.seinesaintdenis.fr", "status": 200}
+          ],
+          "final_host": "cas.webcollege.seinesaintdenis.fr",
+          "hint": "saml",
+          "form": {
+            "action": "https://educonnect.education.gouv.fr/idp/profile/SAML2/POST/SSO",
+            "method": "post",
+            "fields": [
+              "RelayState",
+              "SAMLRequest"
+            ]
+          },
+          "outcome": "http-response"
+        }
+      }
+    },
+    {
+      "id": "wilapa-guyane",
+      "name": "Wilapa (Académie de Guyane)",
+      "kind": "academie",
+      "start_url": "https://wilapa-guyane.com/cas/login",
+      "flow": "cas",
+      "variant": "cas-educonnect",
+      "parameters": {
+        "portal": "https://wilapa-guyane.com/",
+        "service": {
+          "query_parameter": "service",
+          "source": "instance redirect or registered school service"
+        },
+        "server_validation_path": "/cas/samlValidate",
+        "idp": "EduConnect for students and parents",
+        "account_type_field": "typeUser"
+      },
+      "headless": "unknown",
+      "pronotepy_names": [],
+      "other_names": [],
+      "pitfalls": [
+        "Open the school’s configured PRONOTE tile after signing in. The post-login connector target is school-specific.",
+        "Published CAS setup is for administrators; the client-side path through EduConnect was not captured."
+      ],
+      "provenance": [
+        "wilapa",
+        "wilapa-cas",
+        "edifice-connector"
+      ],
+      "verification": {
+        "flow_evidence": "public-docs-only",
+        "end_to_end": "unverified-by-rustnote",
+        "start_url_check": {
+          "checked_on": "2026-12-04",
+          "chain": [
+            {"host": "wilapa-guyane.com", "status": 302},
+            {"host": "wilapa-guyane.com", "status": 200}
+          ],
+          "final_host": "wilapa-guyane.com",
+          "hint": "no-form",
+          "form": null,
+          "outcome": "http-response"
+        }
+      }
+    }
+  ]
+}
