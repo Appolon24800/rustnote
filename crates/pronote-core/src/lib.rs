@@ -1,14 +1,12 @@
-//! Domain layer: typed models parsed from PRONOTE payloads, the account
-//! manager, and the repository that serves cached data and refreshes it.
-//!
-//! Planned modules:
-//!
-//! * `model` — serialisable domain types (Lesson, Homework, Grade, ...).
-//! * `parse` — `serde_json::Value` to model conversions. PRONOTE lists are
-//!   objects with `G` (kind), `N` (id), `L` (label) and `V` (value) keys.
-//! * `accounts` — stored accounts, credentials, parent child selection.
-//! * `repository` — cache-then-network access per account and resource.
-//! * `sync` — background refresh and change detection for notifications.
-//! * `text` — HTML fragments from the server to displayable text.
+//! Domain data, offline parsing and account-scoped access to PRONOTE.
+
+pub mod accounts;
+pub mod api;
+pub mod fixtures;
+pub mod model;
+pub mod parse;
+pub mod repository;
+pub mod sync;
+pub mod text;
 
 pub use pronote_store::{Cache, SecretStore};

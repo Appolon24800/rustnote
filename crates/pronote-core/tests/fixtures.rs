@@ -1,0 +1,443 @@
+use std::{fs, path::PathBuf, sync::Arc};
+
+use chrono::NaiveDate;
+use pronote_core::{
+    accounts::Account,
+    api::PronoteApi,
+    fixtures::{parse_capture, FixtureApi},
+    model::Reference,
+    repository::{Freshness, Repository},
+    sync::Change,
+};
+use pronote_protocol::{Request, Space};
+use pronote_store::{Cache, SqliteCache};
+use serde::Deserialize;
+use serde_json::{json, Value};
+
+fn fixture_root() -> PathBuf {
+    PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../fixtures")
+}
+
+#[derive(Deserialize)]
+struct Capture {
+    fixture: String,
+    function: String,
+    onglet: Option<u32>,
+    member: Option<String>,
+    #[serde(default)]
+    data: Value,
+}
+
+fn function(name: &str) -> &'static str {
+    match name {
+        "BulletinCompetences" => "BulletinCompetences",
+        "CentraleNotifications" => "CentraleNotifications",
+        "DernieresEvaluations" => "DernieresEvaluations",
+        "DernieresNotes" => "DernieresNotes",
+        "DetailEvaluationsCompetences" => "DetailEvaluationsCompetences",
+        "FicheEleve" => "FicheEleve",
+        "ListeAppreciations" => "ListeAppreciations",
+        "ListeConvocationsEleve" => "ListeConvocationsEleve",
+        "ListeMessagerie" => "ListeMessagerie",
+        "ListeMessages" => "ListeMessages",
+        "ListePaliers" => "ListePaliers",
+        "ListePeriodes" => "ListePeriodes",
+        "ListeServices" => "ListeServices",
+        "ListeTousLesThemes" => "ListeTousLesThemes",
+        "ListeTousPiliersDeCompetence" => "ListeTousPiliersDeCompetence",
+        "MethodeCalculMoyenne" => "MethodeCalculMoyenne",
+        "Navigation" => "Navigation",
+        "PageAccueil" => "PageAccueil",
+        "PageActualites" => "PageActualites",
+        "PageAgenda" => "PageAgenda",
+        "PageBulletins" => "PageBulletins",
+        "PageCahierDeTexte" => "PageCahierDeTexte",
+        "PageEmploiDuTemps_DomainePresence" => "PageEmploiDuTemps_DomainePresence",
+        "PageEmploiDuTemps" => "PageEmploiDuTemps",
+        "PageEquipePedagogique" => "PageEquipePedagogique",
+        "PageInfosPerso" => "PageInfosPerso",
+        "PageMenus" => "PageMenus",
+        "PageMesEnfants" => "PageMesEnfants",
+        "PagePresence" => "PagePresence",
+        "ParametresUtilisateur" => "ParametresUtilisateur",
+        "PreferenceMessagerie" => "PreferenceMessagerie",
+        "RDV" => "RDV",
+        "RessourceEDT" => "RessourceEDT",
+        "donneesContenusCDT" => "donneesContenusCDT",
+        other => panic!("missing fixture function {other}"),
+    }
+}
+
+fn count(value: &Value, size: usize) {
+    assert_eq!(value.as_array().unwrap().len(), size);
+}
+
+fn spot(capture: &Capture, parsed: &Value) {
+    let parent = capture.fixture.contains("_parent");
+    match capture.function.as_str() {
+        "BulletinCompetences" => {
+            count(&parsed["rows"], 5);
+            count(&parsed["columns"], 5);
+            count(&parsed["report"]["pillars"], 5);
+        }
+        "CentraleNotifications" => {
+            assert_eq!(parsed["count"], if parent { 1 } else { 0 });
+            count(&parsed["sections"], usize::from(parent));
+        }
+        "DernieresEvaluations" => {
+            count(parsed, 5);
+            assert_eq!(parsed[0]["date"], "2027-01-20");
+            assert!(parsed[0]["levels"][0]["pillar"].is_object());
+        }
+        "DernieresNotes" => {
+            count(&parsed["assignments"], 5);
+            count(&parsed["subjects"], 5);
+            assert_eq!(parsed["overall"]["student"]["value"]["Number"], 14.87);
+            assert!(parsed["assignments"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .any(|grade| {
+                    grade["mark"]["raw"] == "|5" && grade["mark"]["value"] == "NotReturned"
+                }));
+        }
+        "DetailEvaluationsCompetences" => {
+            count(&parsed["rows"], 0);
+            assert_eq!(parsed["title"], "Total des compétences évaluées : 0");
+        }
+        "FicheEleve" => {
+            assert_eq!(&parsed["identity"], &Value::Null);
+            count(&parsed["guardians"], 0);
+        }
+        "ListeAppreciations"
+        | "ListeConvocationsEleve"
+        | "ListePaliers"
+        | "ListePeriodes"
+        | "ListeServices"
+        | "ListeTousLesThemes"
+        | "ListeTousPiliersDeCompetence" => count(parsed, 0),
+        "ListeMessagerie" => {
+            count(&parsed["rows"], if parent { 5 } else { 0 });
+            count(&parsed["labels"], 2);
+            if parent {
+                assert_eq!(parsed["rows"][0]["initiator"]["label"], "M. PROFESSEUR M.");
+                count(&parsed["rows"][0]["possessions"], 2);
+            }
+        }
+        "ListeMessages" => {
+            count(&parsed["items"], 0);
+            assert!(parsed["refresh_error"]
+                .as_str()
+                .is_some_and(|text| !text.is_empty()));
+        }
+        "MethodeCalculMoyenne" => {
+            count(&parsed["formula"]["blocks"], 1);
+            assert_eq!(
+                parsed["formula"]["blocks"][0]["Paragraph"][0]["text"],
+                "Fixture text"
+            );
+        }
+        "Navigation" => assert_eq!(parsed, &json!({})),
+        "PageAccueil" => {
+            assert_eq!(parsed["date"], "2026-09-21");
+            count(
+                &parsed["timetable"]["lessons"],
+                if capture.fixture.ends_with("child2") {
+                    4
+                } else {
+                    6
+                },
+            );
+        }
+        "PageActualites" => {
+            count(&parsed["categories"], 5);
+            count(&parsed["modes"], 4);
+            count(&parsed["modes"][0]["items"], 0);
+        }
+        "PageAgenda" => {
+            count(&parsed["items"], if parent { 2 } else { 1 });
+            count(&parsed["categories"], 5);
+        }
+        "PageBulletins" => {
+            count(&parsed["rows"], 5);
+            count(&parsed["summary_rows"], 1);
+            assert_eq!(
+                parsed["rows"][0]["averages"]["student"]["value"]["Number"],
+                14.0
+            );
+            assert_eq!(parsed["comments"][1]["title"], "Appréciation globale");
+        }
+        "PageCahierDeTexte" if capture.onglet == Some(88) => {
+            count(parsed, 5);
+            assert_eq!(parsed[0]["due"], "2026-12-07");
+        }
+        "PageCahierDeTexte" => {
+            count(&parsed["entries"], 5);
+            count(&parsed["subjects"], 5);
+            assert_eq!(parsed["entries"][0]["starts_at"], "2027-02-16T14:30:00");
+        }
+        "PageEmploiDuTemps_DomainePresence" => assert_eq!(parsed["cycles"], "[1..4,8..52]"),
+        "PageEmploiDuTemps" => {
+            let weekly = capture.fixture.contains("_week");
+            count(&parsed["lessons"], if weekly { 24 } else { 6 });
+            assert!(parsed["lessons"]
+                .as_array()
+                .unwrap()
+                .windows(2)
+                .all(|pair| pair[0]["starts_at"].as_str() <= pair[1]["starts_at"].as_str()));
+            if weekly {
+                assert!(parsed["lessons"].as_array().unwrap().iter().any(|lesson| {
+                    lesson["status"] == "Cancelled" && lesson["status_label"] == "Cours annulé"
+                }));
+            }
+        }
+        "PageEquipePedagogique" => {
+            count(parsed, 5);
+            assert_eq!(parsed[0]["teacher"]["reference"]["kind"], 3);
+            assert!(parsed[0]["subjects"][0]["hours"].is_string());
+        }
+        "PageInfosPerso" => {
+            assert_eq!(parsed["personal_link"], !parent);
+            count(&parsed["calendar_exports"], if parent { 2 } else { 1 });
+        }
+        "PageMenus" => {
+            count(&parsed["days"], 2);
+            count(&parsed["allergens"], 7);
+            assert_eq!(parsed["days"][0]["date"], "2026-09-21");
+            count(&parsed["days"][0]["meals"][0]["courses"], 5);
+        }
+        "PageMesEnfants" => {
+            assert_eq!(parsed["eats_at_school"], true);
+            count(&parsed["allergies"], 5);
+            assert!(!parsed.as_object().unwrap().contains_key("password"));
+        }
+        "PagePresence" => {
+            let yearly = capture.fixture.contains("_annee");
+            count(&parsed["events"], if yearly { 5 } else { 1 });
+            if yearly {
+                assert_eq!(parsed["events"][0]["starts_at"], "2026-09-08T08:00:00");
+                count(&parsed["subjects"], 5);
+                assert_eq!(parsed["events"][4]["kind"], "ProtectiveMeasure");
+            } else {
+                assert_eq!(parsed["events"][0]["kind"], "Exemption");
+            }
+        }
+        "ParametresUtilisateur" => {
+            count(&parsed["children"], if parent { 2 } else { 0 });
+            count(&parsed["tabs"], if parent { 11 } else { 9 });
+            assert_eq!(parsed["establishments"][0]["address"]["city"], "Marseille");
+        }
+        "PreferenceMessagerie" => {
+            count(&parsed["working_days"], if parent { 5 } else { 0 });
+            if parent {
+                assert_eq!(parsed["before"], 7);
+            }
+        }
+        "RDV" => {
+            count(&parsed["items"], 0);
+            count(&parsed["locations"], 5);
+            assert_eq!(parsed["phone"].is_string(), parent);
+        }
+        "RessourceEDT" => {
+            count(parsed, 1);
+            assert_eq!(parsed[0]["reference"]["kind"], 16);
+        }
+        "donneesContenusCDT" => {
+            count(&parsed["entries"], 1);
+            assert_eq!(parsed["entries"][0]["starts_at"], "2026-09-21T11:00:00");
+            count(&parsed["entries"][0]["entries"][0]["attachments"], 1);
+        }
+        other => panic!("missing spot assertion for {other}"),
+    }
+}
+
+#[tokio::test]
+async fn replays_and_parses_every_captured_response() {
+    let root = fixture_root();
+    let student = FixtureApi::open(&root, Space::Student).unwrap();
+    let parent = FixtureApi::open(root.join("demo"), Space::Parent).unwrap();
+    let manifest = fs::read_to_string(root.join("requests.jsonl")).unwrap();
+    let mut fixtures = std::collections::BTreeSet::new();
+    for line in manifest.lines() {
+        let capture: Capture = serde_json::from_str(line).unwrap();
+        let api = if capture.fixture.contains("_parent") {
+            &parent
+        } else {
+            &student
+        };
+        let request = Request {
+            function: function(&capture.function),
+            onglet: capture.onglet,
+            data: capture.data.clone(),
+            member: None,
+        };
+        let member = capture.member.as_ref().map(|id| Reference {
+            id: id.clone(),
+            kind: Some(4),
+            ..Reference::default()
+        });
+        let value = api.call(request, member.as_ref()).await.unwrap();
+        let expected =
+            fs::read(root.join("demo").join(format!("{}.json", capture.fixture))).unwrap();
+        assert_eq!(
+            value,
+            serde_json::from_slice::<Value>(&expected).unwrap(),
+            "{}",
+            capture.fixture
+        );
+        let parsed = parse_capture(&capture.function, capture.onglet, &value).unwrap();
+        spot(&capture, &parsed);
+        fixtures.insert(capture.fixture);
+    }
+    assert_eq!(fixtures.len(), 71);
+    assert_eq!(fs::read_dir(root.join("demo")).unwrap().count(), 71);
+    assert_eq!(student.request_count() + parent.request_count(), 71);
+}
+
+#[tokio::test]
+async fn caches_reads_and_serves_stale_data_when_offline() {
+    let api = Arc::new(FixtureApi::open(fixture_root(), Space::Student).unwrap());
+    let cache = Arc::new(SqliteCache::in_memory().unwrap());
+    let account = sample_account(Space::Student);
+    let repository = Repository::new(account.clone(), cache.clone(), api.clone()).unwrap();
+    let fresh = repository.home().await.unwrap();
+    assert_eq!(fresh.freshness, Freshness::Fresh);
+    assert_eq!(repository.home().await.unwrap().data, fresh.data);
+    assert_eq!(api.request_count(), 1);
+    let key = format!("account/{}/home", account.id);
+    let data = serde_json::to_string(&fresh.data).unwrap();
+    cache.put(&key, &data, 1_700_000_000).unwrap();
+    let cached = Repository::cached_only(account, cache);
+    let stale = cached.home().await.unwrap();
+    assert_eq!(stale.freshness, Freshness::Stale(stale.fetched_at));
+    assert_eq!(stale.fetched_at.timestamp(), 1_700_000_000);
+    assert_eq!(stale.data, fresh.data);
+    assert!(cached.refresh_home().await.is_err());
+}
+
+#[tokio::test]
+async fn keeps_parent_children_in_separate_cache_entries() {
+    let api = Arc::new(FixtureApi::open(fixture_root(), Space::Parent).unwrap());
+    let cache = Arc::new(SqliteCache::in_memory().unwrap());
+    let mut account = sample_account(Space::Parent);
+    let first = Repository::new(account.clone(), cache.clone(), api.clone()).unwrap();
+    assert_eq!(first.home().await.unwrap().data.timetable.lessons.len(), 6);
+    account.selected_child = Some(1);
+    let second = Repository::new(account, cache, api.clone()).unwrap();
+    assert_eq!(second.home().await.unwrap().data.timetable.lessons.len(), 4);
+    assert_eq!(first.home().await.unwrap().data.timetable.lessons.len(), 6);
+    assert_eq!(api.request_count(), 2);
+}
+
+fn sample_account(space: Space) -> Account {
+    Account::new(
+        "Fixture account",
+        space,
+        "https://fixtures.invalid/pronote/",
+        "demo",
+    )
+}
+
+struct FixtureCopy(PathBuf);
+
+impl FixtureCopy {
+    fn new() -> Self {
+        let source = fixture_root();
+        let copy =
+            Self(std::env::temp_dir().join(format!("rustnote-fixtures-{}", uuid::Uuid::new_v4())));
+        fs::create_dir_all(copy.0.join("demo")).unwrap();
+        fs::copy(source.join("requests.jsonl"), copy.0.join("requests.jsonl")).unwrap();
+        for entry in fs::read_dir(source.join("demo")).unwrap() {
+            let entry = entry.unwrap();
+            fs::copy(entry.path(), copy.0.join("demo").join(entry.file_name())).unwrap();
+        }
+        copy
+    }
+
+    fn edit(&self, fixture: &str, edit: impl FnOnce(&mut Value)) {
+        let path = self.0.join("demo").join(format!("{fixture}.json"));
+        let mut data = serde_json::from_slice(&fs::read(&path).unwrap()).unwrap();
+        edit(&mut data);
+        fs::write(path, serde_json::to_vec(&data).unwrap()).unwrap();
+    }
+}
+
+impl Drop for FixtureCopy {
+    fn drop(&mut self) {
+        let _ = fs::remove_dir_all(&self.0);
+    }
+}
+
+#[tokio::test]
+async fn reports_changes_from_two_syncs_with_edited_fixtures() {
+    let samples = FixtureCopy::new();
+    let cache = Arc::new(SqliteCache::in_memory().unwrap());
+    let account = sample_account(Space::Student);
+    let day = NaiveDate::from_ymd_opt(2026, 9, 21).unwrap();
+    samples.edit("PageCahierDeTexte_homework_student", |data| {
+        let homework = data["ListeTravauxAFaire"]["V"].as_array_mut().unwrap();
+        homework[0]["PourLe"]["V"] = json!("22/09/2026");
+        homework[1]["PourLe"]["V"] = json!("23/09/2026");
+        homework[0]["TAFFait"] = json!(false);
+        homework[1]["TAFFait"] = json!(true);
+    });
+    let api = Arc::new(FixtureApi::open(&samples.0, Space::Student).unwrap());
+    let repository = Repository::new(account.clone(), cache.clone(), api.clone()).unwrap();
+    let baseline = repository.sync(day).await.unwrap();
+    assert_eq!(baseline.failures, vec![]);
+    assert_eq!(baseline.changes, vec![]);
+    assert!(api.request_count() < 40);
+
+    samples.edit("DernieresNotes_student", |data| {
+        let grades = data["listeDevoirs"]["V"].as_array_mut().unwrap();
+        let mut grade = grades[0].clone();
+        for (index, row) in grades.iter_mut().enumerate() {
+            row["N"] = json!(format!("rotated-grade-{index}"));
+        }
+        grade["N"] = json!("new-grade");
+        grade["date"]["V"] = json!("22/09/2026");
+        grades.push(grade);
+    });
+    samples.edit("PageCahierDeTexte_homework_student", |data| {
+        let homework = data["ListeTravauxAFaire"]["V"].as_array_mut().unwrap();
+        homework[0]["TAFFait"] = json!(true);
+        homework[1]["TAFFait"] = json!(false);
+        homework[2]["PourLe"]["V"] = json!("24/09/2026");
+    });
+    samples.edit("PageEmploiDuTemps_week_student", |data| {
+        let lessons = data["ListeCours"].as_array_mut().unwrap();
+        for lesson in lessons
+            .iter_mut()
+            .filter(|lesson| lesson["estAnnule"] != true)
+            .take(1)
+        {
+            lesson["estAnnule"] = json!(true);
+            lesson["Statut"] = json!("Cours annulé");
+        }
+    });
+    let api = Arc::new(FixtureApi::open(&samples.0, Space::Student).unwrap());
+    let repository = Repository::new(account, cache, api.clone()).unwrap();
+    let updated = repository.sync(day).await.unwrap();
+    assert_eq!(updated.failures, vec![]);
+    assert_eq!(updated.changes.len(), 5, "{:?}", updated.changes);
+    assert!(updated.changes.iter().any(
+        |change| matches!(change, Change::NewGrade(grade) if grade.reference.id == "new-grade")
+    ));
+    assert!(updated
+        .changes
+        .iter()
+        .any(|change| matches!(change, Change::HomeworkDone(_))));
+    assert!(updated
+        .changes
+        .iter()
+        .any(|change| matches!(change, Change::HomeworkUndone(_))));
+    assert!(updated
+        .changes
+        .iter()
+        .any(|change| matches!(change, Change::NewHomework(_))));
+    assert!(updated
+        .changes
+        .iter()
+        .any(|change| matches!(change, Change::LessonCancelled(_))));
+    assert!(api.request_count() < 40);
+}
