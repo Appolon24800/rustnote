@@ -46,6 +46,13 @@ pub fn full_date(day: NaiveDate) -> SharedString {
     )
 }
 
+pub fn date_with_year(day: NaiveDate) -> SharedString {
+    args(
+        "date-with-year",
+        &[("date", &date(day)), ("year", &day.year().to_string())],
+    )
+}
+
 pub fn number(value: f32, places: usize) -> SharedString {
     let value = format!("{value:.places$}");
     if pronote_i18n::locale().id == "en" {

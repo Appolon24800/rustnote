@@ -682,10 +682,12 @@ fn attendance_entries(data: &Attendance, filter: usize) -> Vec<(NaiveDate, Entry
         entries.extend(data.absences.iter().map(|item| {
             let date = item.starts.date();
             let label = t("absence");
-            let hours = format!(
-                "{} · {}",
-                item.starts.format("%H:%M"),
-                item.ends.format("%H:%M")
+            let hours = args(
+                "lesson-time-range",
+                &[
+                    ("start", &time(item.starts.time())),
+                    ("end", &time(item.ends.time())),
+                ],
             );
             (
                 date,
@@ -1288,7 +1290,7 @@ pub fn page(ui: &App, state: &State, data: &SchoolData) {
                             "",
                             "person",
                             t("birthday"),
-                            format!("{} {}", date(student.birthday), student.birthday.year()),
+                            date_with_year(student.birthday),
                         ),
                         "identity-card",
                     ),

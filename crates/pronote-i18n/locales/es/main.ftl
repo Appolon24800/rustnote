@@ -297,6 +297,7 @@ open-failed = No se pudo abrir el documento.
 mock-document = Archivo adjunto ficticio de la demostración.
 report-saved = Boletín guardado en los archivos temporales.
 date-format = { $day } de { $month }
+date-with-year = { $date } de { $year }
 full-date = { $weekday }, { $date }
 day-1 = Lunes
 day-2 = Martes

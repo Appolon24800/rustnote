@@ -300,6 +300,7 @@ open-failed = Impossibile aprire il documento.
 mock-document = Allegato dimostrativo.
 report-saved = Pagella salvata nei file temporanei.
 date-format = { $day } { $month }
+date-with-year = { $date } { $year }
 full-date = { $weekday } { $date }
 day-1 = Lunedì
 day-2 = Martedì

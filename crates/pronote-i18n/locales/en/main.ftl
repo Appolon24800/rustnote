@@ -297,6 +297,7 @@ open-failed = Couldn't open the document.
 mock-document = Sample attachment in the demo.
 report-saved = Report saved to temporary files.
 date-format = { $day } { $month }
+date-with-year = { $date } { $year }
 full-date = { $weekday }, { $date }
 day-1 = Monday
 day-2 = Tuesday
