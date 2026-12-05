@@ -392,10 +392,15 @@ fn requires_session(command: &Command) -> bool {
 }
 
 async fn run(cli: &Cli, repository: &Repository, manager: Option<&AccountManager>) -> Result<()> {
-    let date = repository
-        .demo_date()
-        .await
-        .unwrap_or_else(|| Local::now().date_naive());
+    let date = match repository.demo_date().await {
+        Some(date) => date,
+        None => repository
+            .instance_params()
+            .await
+            .ok()
+            .and_then(|params| params.server_date)
+            .map_or_else(|| Local::now().date_naive(), |date| date.date()),
+    };
     let period = |index: Option<usize>| index.map(PeriodSelection::Index).unwrap_or_default();
     macro_rules! read {
         ($method:ident, $refresh:ident $(, $arg:expr)*) => {
