@@ -671,7 +671,8 @@ impl State {
     }
 
     pub(super) fn compose(&mut self, ui: &App, recipient: &str, reply: bool) {
-        if !self.can_write(WriteKind::Send) || self.draft.is_some() {
+        let session = ui.global::<Session>();
+        if !self.can_write(WriteKind::Send) || self.draft.is_some() || session.get_sending() {
             return;
         }
         let draft = if reply {
@@ -760,7 +761,7 @@ impl State {
                 .get(&ReadKey::Teachers)
                 .is_some_and(|state| state.ticket.is_some())
             {
-                t("loading")
+                t("refreshing")
             } else {
                 SharedString::default()
             },

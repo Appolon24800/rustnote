@@ -123,7 +123,9 @@ export component Setup inherits Flickable {
         Intro {
             kicker: Tr.text("account-setup");
             title: Tr.text(Session.setup == "welcome" ? "welcome-title" : "setup-" + Session.setup);
-            description: Tr.text(Session.setup == "welcome" ? "welcome-description" : "setup-hint-" + Session.setup);
+            description: Tr.text(Session.setup == "welcome" ? "welcome-description" :
+                Session.setup == "credentials" && Session.demo ? "setup-hint-credentials-demo" :
+                "setup-hint-" + Session.setup);
         }
         if Session.setup-error != "" && Session.setup != "address" && Session.setup != "credentials": FormAlert { text: Session.setup-error; }
         if Session.setup == "welcome": VerticalLayout {
