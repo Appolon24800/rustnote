@@ -6,7 +6,9 @@ use url::Url;
 
 impl State {
     pub(super) fn enter_demo(&mut self, ui: &App) {
-        if self.mode == Mode::Demo { return; }
+        if self.mode == Mode::Demo {
+            return;
+        }
         self.startup = None;
         self.links.stop();
         self.pending_intent = None;
@@ -34,16 +36,20 @@ impl State {
         self.detail_exit.stop();
         if animate && !self.appearance.reduced {
             let weak = ui.as_weak();
-            self.detail_exit.start(TimerMode::SingleShot, Duration::from_millis(300), move || {
-                if let Some(ui) = weak.upgrade() {
-                    let session = ui.global::<Session>();
-                    session.set_retained_detail_page(SharedString::default());
-                    session.set_detail(Detail::default());
-                    session.set_subject(SharedString::default());
-                    session.set_message(SharedString::default());
-                    session.set_recipient(SharedString::default());
-                }
-            });
+            self.detail_exit.start(
+                TimerMode::SingleShot,
+                Duration::from_millis(300),
+                move || {
+                    if let Some(ui) = weak.upgrade() {
+                        let session = ui.global::<Session>();
+                        session.set_retained_detail_page(SharedString::default());
+                        session.set_detail(Detail::default());
+                        session.set_subject(SharedString::default());
+                        session.set_message(SharedString::default());
+                        session.set_recipient(SharedString::default());
+                    }
+                },
+            );
         } else {
             session.set_retained_detail_page(SharedString::default());
             session.set_detail(Detail::default());
@@ -69,7 +75,9 @@ impl State {
     }
 
     pub(super) fn transition(&mut self, ui: &App, destination: &str) {
-        if !self.valid_destination(destination) { return; }
+        if !self.valid_destination(destination) {
+            return;
+        }
         self.pending_route = None;
         if self.appearance.reduced || destination == self.destination {
             self.navigate(ui, destination, true);
@@ -80,11 +88,16 @@ impl State {
         session.set_changing(true);
         let weak = ui.as_weak();
         let destination = destination.to_owned();
-        self.navigation.start(TimerMode::SingleShot, Duration::from_millis(100), move || {
-            if let Some(ui) = weak.upgrade() {
-                ui.global::<Backend>().invoke_finish_navigation(destination.as_str().into());
-            }
-        });
+        self.navigation.start(
+            TimerMode::SingleShot,
+            Duration::from_millis(100),
+            move || {
+                if let Some(ui) = weak.upgrade() {
+                    ui.global::<Backend>()
+                        .invoke_finish_navigation(destination.as_str().into());
+                }
+            },
+        );
     }
 
     fn valid_destination(&self, destination: &str) -> bool {
@@ -92,7 +105,9 @@ impl State {
     }
 
     pub(super) fn navigate(&mut self, ui: &App, destination: &str, push: bool) {
-        if !self.valid_destination(destination) { return; }
+        if !self.valid_destination(destination) {
+            return;
+        }
         self.clear_overlays(ui);
         if self.destination != destination {
             if push {
@@ -130,7 +145,8 @@ impl State {
                 "welcome" if self.scope.is_none() => return changing,
                 "welcome" | "success" => "",
                 _ => "welcome",
-            }.to_owned();
+            }
+            .to_owned();
             self.setup(ui, &next);
         } else if let Some(draft) = self.draft.take() {
             if let Some(MessageTarget::Reply(thread)) = draft.target {
@@ -157,7 +173,13 @@ impl State {
         let index = index.max(0) as usize;
         match self.destination.as_str() {
             "timetable" => self.day = index.min(6),
-            "menus" => self.menu_day = index.min(self.data.as_ref().map_or(0, |data| data.menus.len().saturating_sub(1))),
+            "menus" => {
+                self.menu_day = index.min(
+                    self.data
+                        .as_ref()
+                        .map_or(0, |data| data.menus.len().saturating_sub(1)),
+                )
+            }
             "news" | "attendance" => self.filter = index.min(3),
             "homework" | "messages" => self.filter = index.min(2),
             _ => {}
@@ -167,7 +189,9 @@ impl State {
     }
 
     pub(super) fn step(&mut self, ui: &App, offset: i32) {
-        if self.destination != "timetable" { return; }
+        if self.destination != "timetable" {
+            return;
+        }
         self.week = self.week.saturating_add(offset).clamp(-130, 130);
         self.activate_reads(ui);
         self.render(ui);
@@ -177,17 +201,34 @@ impl State {
     pub(super) fn current_route(&self) -> Option<SchoolRoute> {
         self.scope.as_ref()?;
         let record = self.detail.as_ref().or_else(|| {
-            if let Some(Sheet::Record(record)) = self.sheets.first() { Some(record) } else { None }
+            if let Some(Sheet::Record(record)) = self.sheets.first() {
+                Some(record)
+            } else {
+                None
+            }
         });
         Some(match (self.destination.as_str(), record) {
-            (_, Some(record)) if record.kind == "grade" => SchoolRoute::Grades(Some(record.id.clone())),
-            (_, Some(record)) if record.kind == "homework" => SchoolRoute::Homework(Some(record.id.clone())),
+            (_, Some(record)) if record.kind == "grade" => {
+                SchoolRoute::Grades(Some(record.id.clone()))
+            }
+            (_, Some(record)) if record.kind == "homework" => {
+                SchoolRoute::Homework(Some(record.id.clone()))
+            }
             (_, Some(record)) if record.kind == "lesson" => SchoolRoute::Timetable {
                 lesson: Some(record.id.clone()),
-                date: self.data.as_ref()?.timetable.lessons.iter()
-                    .find(|row| row.id == record.id).map(|row| row.starts.date()),
+                date: self
+                    .data
+                    .as_ref()?
+                    .timetable
+                    .lessons
+                    .iter()
+                    .find(|row| row.id == record.id)
+                    .map(|row| row.starts.date()),
             },
-            ("timetable", _) => SchoolRoute::Timetable { lesson: None, date: None },
+            ("timetable", _) => SchoolRoute::Timetable {
+                lesson: None,
+                date: None,
+            },
             ("homework", _) => SchoolRoute::Homework(None),
             ("grades", _) => SchoolRoute::Grades(None),
             ("skills", _) => SchoolRoute::Skills(record.map(|route| route.id.clone())),
@@ -204,12 +245,17 @@ impl State {
     }
 
     pub(super) fn receive_intent(&mut self, ui: &App, target: NotificationTarget) {
-        if self.mode != Mode::Production { return; }
+        if self.mode != Mode::Production {
+            return;
+        }
         if self.startup.is_some() {
             self.pending_intent = Some(target);
             return;
         }
-        if self.identity_for(&target.scope.account, &target.scope.child).is_none() {
+        if self
+            .identity_for(&target.scope.account, &target.scope.child)
+            .is_none()
+        {
             return;
         }
         if self.scope.as_ref() != Some(&target.scope) {
@@ -226,21 +272,31 @@ impl State {
     }
 
     pub(super) fn activate_route(&mut self, ui: &App, filter: usize) {
-        let Some(route) = &self.pending_route else { return };
+        let Some(route) = &self.pending_route else {
+            return;
+        };
         let (page, _, record) = route_target(route);
         if !self.valid_destination(page) {
             self.pending_route = None;
             return;
         }
         let page = page.to_owned();
-        let period = record.and_then(|id| match route {
-            SchoolRoute::Grades(_) | SchoolRoute::Skills(_) => id.split_once('/').map(|(period, _)| period),
-            SchoolRoute::Reports(_) => Some(id),
-            _ => None,
-        }).map(str::to_owned);
-        if let SchoolRoute::Timetable { date: Some(date), .. } = route {
-            self.week = ((timetable::monday(*date) - timetable::monday(self.today())).num_days() / 7)
-                .clamp(-130, 130) as i32;
+        let period = record
+            .and_then(|id| match route {
+                SchoolRoute::Grades(_) | SchoolRoute::Skills(_) => {
+                    id.split_once('/').map(|(period, _)| period)
+                }
+                SchoolRoute::Reports(_) => Some(id),
+                _ => None,
+            })
+            .map(str::to_owned);
+        if let SchoolRoute::Timetable {
+            date: Some(date), ..
+        } = route
+        {
+            self.week = ((timetable::monday(*date) - timetable::monday(self.today())).num_days()
+                / 7)
+            .clamp(-130, 130) as i32;
             self.day = date.weekday().num_days_from_monday() as usize;
         }
         let period_tab = match page.as_str() {
@@ -263,7 +319,9 @@ impl State {
     }
 
     pub(super) fn try_route(&mut self, ui: &App) {
-        let Some(route) = &self.pending_route else { return };
+        let Some(route) = &self.pending_route else {
+            return;
+        };
         let (page, kind, id) = route_target(route);
         if page != self.destination || !self.valid_destination(page) || id.is_none() {
             self.pending_route = None;
@@ -271,20 +329,28 @@ impl State {
             return;
         }
         let id = id.unwrap_or_default().to_owned();
-        if self.open_record(ui, kind, &id, false) || self.reads.values().all(|state| state.ticket.is_none()) {
+        if self.open_record(ui, kind, &id, false)
+            || self.reads.values().all(|state| state.ticket.is_none())
+        {
             self.pending_route = None;
             self.persist(ui);
         }
     }
 
     fn record_projection(&self, route: &RecordRoute) -> Option<Detail> {
-        if self.scope.as_ref() != Some(&route.scope) || !self.allowed(record_destination(route.kind)) {
+        if self.scope.as_ref() != Some(&route.scope)
+            || !self.allowed(record_destination(route.kind))
+        {
             return None;
         }
         let data = self.data.as_ref()?;
         let id = route.id.as_str();
         let mut detail = match route.kind {
-            "lesson" => data.timetable.lessons.iter().find(|row| row.id == id)
+            "lesson" => data
+                .timetable
+                .lessons
+                .iter()
+                .find(|row| row.id == id)
                 .map(|row| view::lesson_detail(row, &data.timetable)),
             "homework" => data.homework.iter().find(|row| row.id == id).map(|row| {
                 let pending = self.optimistic_homework.get(id);
@@ -292,7 +358,9 @@ impl State {
                 view::homework_detail(row, pending.copied(), can_write)
             }),
             "grade" => id.split_once('/').and_then(|(period, subject)| {
-                data.grades.iter().find(|row| row.period_id == period)
+                data.grades
+                    .iter()
+                    .find(|row| row.period_id == period)
                     .and_then(|row| row.subjects.iter().find(|row| row.subject.id == subject))
                     .map(view::grade_detail)
             }),
@@ -300,16 +368,31 @@ impl State {
                 let (period, subject) = id.split_once('/')?;
                 view::skill_detail(data, period, subject)
             }
-            "reports" => data.reports.iter().find(|row| row.period_id == id && row.published)
-                .map(|row| view::report_detail(row, self.period_options(PeriodTab::Reports).iter().find(|period| period.id == id), self.files_allowed())),
-            "attendance" => view::attendance_detail(&data.attendance, id),
-            "messages" => data.discussions.iter().find(|row| row.id == id)
-                .map(|row| view::discussion_detail(row, self.can_write(WriteKind::Send), self.files_allowed())),
-            "news" => data.information.iter().find(|row| row.id == id)
+            "reports" => data
+                .reports
+                .iter()
+                .find(|row| row.period_id == id && row.published)
                 .map(|row| {
-                    let pending = self.writes.contains_key(&(route.scope.clone(), WriteKind::Vote, route.id.clone()));
-                    view::article(row, self.can_write(WriteKind::Vote), pending)
+                    view::report_detail(
+                        row,
+                        self.period_options(PeriodTab::Reports)
+                            .iter()
+                            .find(|period| period.id == id),
+                        self.files_allowed(),
+                    )
                 }),
+            "attendance" => view::attendance_detail(&data.attendance, id),
+            "messages" => data.discussions.iter().find(|row| row.id == id).map(|row| {
+                view::discussion_detail(row, self.can_write(WriteKind::Send), self.files_allowed())
+            }),
+            "news" => data.information.iter().find(|row| row.id == id).map(|row| {
+                let pending = self.writes.contains_key(&(
+                    route.scope.clone(),
+                    WriteKind::Vote,
+                    route.id.clone(),
+                ));
+                view::article(row, self.can_write(WriteKind::Vote), pending)
+            }),
             _ => None,
         }?;
         if !self.files_allowed() {
@@ -318,10 +401,24 @@ impl State {
         Some(detail)
     }
 
-    pub(super) fn open_record(&mut self, ui: &App, kind: &'static str, id: &str, mark_read: bool) -> bool {
-        let Some(scope) = self.scope.clone() else { return false };
-        let route = RecordRoute { scope, kind, id: id.into() };
-        let Some(info) = self.record_projection(&route) else { return false };
+    pub(super) fn open_record(
+        &mut self,
+        ui: &App,
+        kind: &'static str,
+        id: &str,
+        mark_read: bool,
+    ) -> bool {
+        let Some(scope) = self.scope.clone() else {
+            return false;
+        };
+        let route = RecordRoute {
+            scope,
+            kind,
+            id: id.into(),
+        };
+        let Some(info) = self.record_projection(&route) else {
+            return false;
+        };
         if self.file.take().is_some() {
             ui.global::<Session>().set_file_loading(false);
         }
@@ -336,13 +433,27 @@ impl State {
         }
         if mark_read {
             let mutation = match kind {
-                "messages" if self.data.as_ref().is_some_and(|data| data.discussions.iter().any(|row| row.id == id && row.unread > 0)) =>
-                    Some(Mutation::ReadThread { id: id.into() }),
-                "news" if self.data.as_ref().is_some_and(|data| data.information.iter().any(|row| row.id == id && !row.read)) =>
-                    Some(Mutation::ReadNews { id: id.into() }),
+                "messages"
+                    if self.data.as_ref().is_some_and(|data| {
+                        data.discussions
+                            .iter()
+                            .any(|row| row.id == id && row.unread > 0)
+                    }) =>
+                {
+                    Some(Mutation::ReadThread { id: id.into() })
+                }
+                "news"
+                    if self.data.as_ref().is_some_and(|data| {
+                        data.information.iter().any(|row| row.id == id && !row.read)
+                    }) =>
+                {
+                    Some(Mutation::ReadNews { id: id.into() })
+                }
                 _ => None,
             };
-            if let Some(mutation) = mutation { self.submit_write(ui, mutation); }
+            if let Some(mutation) = mutation {
+                self.submit_write(ui, mutation);
+            }
             self.persist(ui);
         }
         true
@@ -378,7 +489,10 @@ impl State {
             Sheet::Account => Some(view::accounts(self, self.account_management)),
             Sheet::Picker(key) => view::settings_detail(self, key),
             Sheet::Record(route) => self.record_projection(route),
-            Sheet::Document(url) => self.data.as_ref().and_then(|data| view::document(data, url)),
+            Sheet::Document(url) => self
+                .data
+                .as_ref()
+                .and_then(|data| view::document(data, url)),
             Sheet::Recipient => Some(self.recipient_picker()),
             Sheet::Scanner => Some(view::detail("scanner", "qr", t("setup-qr"))),
             Sheet::RemoveAccount => Some(Detail {
@@ -390,19 +504,35 @@ impl State {
         self.show_sheet(ui, sheet.unwrap_or_default());
         let session = ui.global::<Session>();
         session.set_sending(self.scope.as_ref().is_some_and(|scope| {
-            self.writes.contains_key(&(scope.clone(), WriteKind::Send, String::new()))
+            self.writes
+                .contains_key(&(scope.clone(), WriteKind::Send, String::new()))
         }));
-        session.set_send_uncertain(self.scope.as_ref().is_some_and(|scope| self.uncertain_sends.contains(scope)));
+        session.set_send_uncertain(
+            self.scope
+                .as_ref()
+                .is_some_and(|scope| self.uncertain_sends.contains(scope)),
+        );
     }
 
     fn toggle_homework(&mut self, ui: &App, id: &str) {
-        let Some(row) = self.data.as_ref().and_then(|data| data.homework.iter().find(|row| row.id == id)) else { return };
-        let mutation = Mutation::Homework { id: id.into(), done: !row.done };
+        let Some(row) = self
+            .data
+            .as_ref()
+            .and_then(|data| data.homework.iter().find(|row| row.id == id))
+        else {
+            return;
+        };
+        let mutation = Mutation::Homework {
+            id: id.into(),
+            done: !row.done,
+        };
         self.submit_write(ui, mutation);
     }
 
     fn submit_write(&mut self, ui: &App, mutation: Mutation) {
-        let Some(scope) = self.scope.clone() else { return };
+        let Some(scope) = self.scope.clone() else {
+            return;
+        };
         let (kind, record, done) = match &mutation {
             Mutation::Homework { id, done } => (WriteKind::Homework, id.clone(), Some(*done)),
             Mutation::ReadThread { id } => (WriteKind::ReadThread, id.clone(), None),
@@ -411,7 +541,8 @@ impl State {
             Mutation::Send { .. } => (WriteKind::Send, String::new(), None),
         };
         let key = (scope.clone(), kind, record.clone());
-        if !self.can_write(kind) || self.writes.contains_key(&key)
+        if !self.can_write(kind)
+            || self.writes.contains_key(&key)
             || (kind == WriteKind::Send && self.uncertain_sends.contains(&scope))
         {
             return;
@@ -423,8 +554,11 @@ impl State {
         let epoch = self.scope_epoch;
         let worker_scope = scope.clone();
         let receipt = WriteReceipt { kind, record, done };
-        let id = self.worker.detached(ui, async move { provider.write(worker_scope, mutation).await },
-            move |id, result| Response::Write(epoch, id, scope, receipt, result));
+        let id = self.worker.detached(
+            ui,
+            async move { provider.write(worker_scope, mutation).await },
+            move |id, result| Response::Write(epoch, id, scope, receipt, result),
+        );
         if kind == WriteKind::Homework {
             view::update_homework(ui, self, &key.2);
         }
@@ -433,22 +567,33 @@ impl State {
     }
 
     pub(super) fn write_finished(
-        &mut self, ui: &App, epoch: u64, id: u64, scope: Scope, receipt: WriteReceipt,
+        &mut self,
+        ui: &App,
+        epoch: u64,
+        id: u64,
+        scope: Scope,
+        receipt: WriteReceipt,
         result: Result<WriteOutcome, ProviderError>,
     ) {
         let key = (scope.clone(), receipt.kind, receipt.record.clone());
-        if self.writes.get(&key) != Some(&id) { return; }
+        if self.writes.get(&key) != Some(&id) {
+            return;
+        }
         self.writes.remove(&key);
         let result = match result {
             Ok(result) => result,
             // Losing the terminal response says nothing about whether the server wrote it.
-            Err(ProviderError::TaskFailed | ProviderError::Timeout | ProviderError::Offline) => WriteOutcome::Uncertain,
+            Err(ProviderError::TaskFailed | ProviderError::Timeout | ProviderError::Offline) => {
+                WriteOutcome::Uncertain
+            }
             Err(error) => WriteOutcome::Failed(error),
         };
         if receipt.kind == WriteKind::Send && matches!(result, WriteOutcome::Uncertain) {
             self.uncertain_sends.insert(scope.clone());
         }
-        if self.scope.as_ref() != Some(&scope) { return; }
+        if self.scope.as_ref() != Some(&scope) {
+            return;
+        }
         if epoch != self.scope_epoch {
             self.reconcile_write(ui, receipt.kind);
             self.reproject_overlays(ui);
@@ -462,7 +607,11 @@ impl State {
             WriteOutcome::Committed { thread } | WriteOutcome::CommittedCacheFailed { thread } => {
                 let was_composing = receipt.kind == WriteKind::Send && self.draft.is_some();
                 if let Some(done) = receipt.done {
-                    if let Some(row) = self.data.as_mut().and_then(|data| data.homework.iter_mut().find(|row| row.id == receipt.record)) {
+                    if let Some(row) = self.data.as_mut().and_then(|data| {
+                        data.homework
+                            .iter_mut()
+                            .find(|row| row.id == receipt.record)
+                    }) {
                         row.done = done;
                     }
                 }
@@ -472,15 +621,20 @@ impl State {
                         self.pending_route = Some(SchoolRoute::Messages(Some(thread)));
                     }
                 }
-                self.snack(ui, if cache_failed { "write-cache-failed" } else {
-                    match receipt.kind {
-                        WriteKind::Homework if receipt.done == Some(true) => "homework-done",
-                        WriteKind::Homework => "homework-undone",
-                        WriteKind::Vote => "vote-saved",
-                        WriteKind::Send => "message-sent",
-                        WriteKind::ReadThread | WriteKind::ReadNews => "marked-read",
-                    }
-                });
+                self.snack(
+                    ui,
+                    if cache_failed {
+                        "write-cache-failed"
+                    } else {
+                        match receipt.kind {
+                            WriteKind::Homework if receipt.done == Some(true) => "homework-done",
+                            WriteKind::Homework => "homework-undone",
+                            WriteKind::Vote => "vote-saved",
+                            WriteKind::Send => "message-sent",
+                            WriteKind::ReadThread | WriteKind::ReadNews => "marked-read",
+                        }
+                    },
+                );
                 self.reconcile_write(ui, receipt.kind);
             }
             WriteOutcome::Failed(error) => {
@@ -504,31 +658,57 @@ impl State {
     }
 
     fn reconcile_write(&mut self, ui: &App, kind: WriteKind) {
-        for key in self.requested().into_iter().filter(|key| matches!((kind, key),
-            (WriteKind::Homework, ReadKey::Homework { .. })
-            | (WriteKind::Send | WriteKind::ReadThread, ReadKey::Messages)
-            | (WriteKind::Vote | WriteKind::ReadNews, ReadKey::News)
-        )) {
+        for key in self.requested().into_iter().filter(|key| {
+            matches!(
+                (kind, key),
+                (WriteKind::Homework, ReadKey::Homework { .. })
+                    | (WriteKind::Send | WriteKind::ReadThread, ReadKey::Messages)
+                    | (WriteKind::Vote | WriteKind::ReadNews, ReadKey::News)
+            )
+        }) {
             self.start_read(ui, key, ReadMode::Force);
         }
     }
 
     pub(super) fn compose(&mut self, ui: &App, recipient: &str, reply: bool) {
-        if !self.can_write(WriteKind::Send) || self.draft.is_some() { return; }
+        if !self.can_write(WriteKind::Send) || self.draft.is_some() {
+            return;
+        }
         let draft = if reply {
-            let Some(thread) = self.detail.as_ref().filter(|route| route.kind == "messages")
-                .and_then(|route| self.data.as_ref()?.discussions.iter().find(|row| row.id == route.id && !row.closed)) else { return };
+            let Some(thread) = self
+                .detail
+                .as_ref()
+                .filter(|route| route.kind == "messages")
+                .and_then(|route| {
+                    self.data
+                        .as_ref()?
+                        .discussions
+                        .iter()
+                        .find(|row| row.id == route.id && !row.closed)
+                })
+            else {
+                return;
+            };
             Draft {
                 target: Some(MessageTarget::Reply(thread.id.clone())),
-                recipient: thread.correspondent.clone(), subject: thread.subject.clone(), ..Draft::default()
+                recipient: thread.correspondent.clone(),
+                subject: thread.subject.clone(),
+                ..Draft::default()
             }
         } else if recipient.is_empty() {
             Draft::default()
         } else {
-            let Some(teacher) = self.data.as_ref().and_then(|data| data.teachers.iter().find(|row| row.id == recipient && row.can_message)) else { return };
+            let Some(teacher) = self.data.as_ref().and_then(|data| {
+                data.teachers
+                    .iter()
+                    .find(|row| row.id == recipient && row.can_message)
+            }) else {
+                return;
+            };
             Draft {
                 target: Some(MessageTarget::Recipient(teacher.id.clone())),
-                recipient: teacher.name.clone(), ..Draft::default()
+                recipient: teacher.name.clone(),
+                ..Draft::default()
             }
         };
         self.detail = None;
@@ -560,38 +740,74 @@ impl State {
     }
 
     fn recipient_picker(&self) -> Detail {
-        let rows = self.data.iter().flat_map(|data| data.teachers.iter()).filter(|row| row.can_message).map(|teacher| {
-            view::entry(&format!("recipient/{}", teacher.id), "person", &teacher.name, teacher.subjects.first().map_or("", |row| &row.name))
-        });
+        let rows = self
+            .data
+            .iter()
+            .flat_map(|data| data.teachers.iter())
+            .filter(|row| row.can_message)
+            .map(|teacher| {
+                view::entry(
+                    &format!("recipient/{}", teacher.id),
+                    "person",
+                    &teacher.name,
+                    teacher.subjects.first().map_or("", |row| &row.name),
+                )
+            });
         Detail {
             rows: view::list(rows),
-            summary: if self.reads.get(&ReadKey::Teachers).is_some_and(|state| state.ticket.is_some()) { t("loading") } else { SharedString::default() },
+            summary: if self
+                .reads
+                .get(&ReadKey::Teachers)
+                .is_some_and(|state| state.ticket.is_some())
+            {
+                t("loading")
+            } else {
+                SharedString::default()
+            },
             ..view::detail("picker", "people", t("choose-recipient"))
         }
     }
 
     fn send_message(&mut self, ui: &App) {
         let Some(draft) = &self.draft else { return };
-        if self.scope.as_ref().is_some_and(|scope| self.uncertain_sends.contains(scope)) {
+        if self
+            .scope
+            .as_ref()
+            .is_some_and(|scope| self.uncertain_sends.contains(scope))
+        {
             self.compose_error = Some("send-uncertain");
             self.sync_draft(ui);
             return;
         }
-        let Some(target) = draft.target.clone().filter(|_| !draft.subject.trim().is_empty() && !draft.body.trim().is_empty()) else {
+        let Some(target) = draft
+            .target
+            .clone()
+            .filter(|_| !draft.subject.trim().is_empty() && !draft.body.trim().is_empty())
+        else {
             self.compose_error = Some("compose-required");
             self.sync_draft(ui);
             return;
         };
         let valid_target = self.data.as_ref().is_some_and(|data| match &target {
-            MessageTarget::Recipient(id) => data.teachers.iter().any(|row| row.id == *id && row.can_message),
-            MessageTarget::Reply(id) => data.discussions.iter().any(|row| row.id == *id && !row.closed),
+            MessageTarget::Recipient(id) => data
+                .teachers
+                .iter()
+                .any(|row| row.id == *id && row.can_message),
+            MessageTarget::Reply(id) => data
+                .discussions
+                .iter()
+                .any(|row| row.id == *id && !row.closed),
         });
         if !self.can_write(WriteKind::Send) || !valid_target {
             self.compose_error = Some("access-denied");
             self.sync_draft(ui);
             return;
         }
-        let mutation = Mutation::Send { target, subject: draft.subject.clone(), body: draft.body.clone() };
+        let mutation = Mutation::Send {
+            target,
+            subject: draft.subject.clone(),
+            body: draft.body.clone(),
+        };
         self.compose_error = None;
         self.sync_draft(ui);
         self.submit_write(ui, mutation);
@@ -601,34 +817,58 @@ impl State {
         self.snackbar_id = Some(key);
         ui.global::<Session>().set_snackbar(t(key));
         let weak = ui.as_weak();
-        self.snackbar.start(TimerMode::SingleShot, Duration::from_secs(8), move || {
-            if let Some(ui) = weak.upgrade() {
-                ui.global::<Backend>().invoke_action("dismiss".into(), SharedString::default());
-            }
-        });
+        self.snackbar
+            .start(TimerMode::SingleShot, Duration::from_secs(8), move || {
+                if let Some(ui) = weak.upgrade() {
+                    ui.global::<Backend>()
+                        .invoke_action("dismiss".into(), SharedString::default());
+                }
+            });
     }
 
     fn search_schools(&self, ui: &App) {
         let query = self.school_query.to_lowercase();
         ui.global::<Session>().set_establishments(view::list(
-            self.establishments.iter().filter(|(_, key)| key.contains(&query)).map(|(school, _)| {
-                view::entry(&school.url, "school", &school.name, strings::args("school-distance", &[
-                    ("town", &school.town), ("distance", &strings::number(school.distance_km, 1)),
-                ]))
-            })
+            self.establishments
+                .iter()
+                .filter(|(_, key)| key.contains(&query))
+                .map(|(school, _)| {
+                    view::entry(
+                        &school.url,
+                        "school",
+                        &school.name,
+                        strings::args(
+                            "school-distance",
+                            &[
+                                ("town", &school.town),
+                                ("distance", &strings::number(school.distance_km, 1)),
+                            ],
+                        ),
+                    )
+                }),
         ));
     }
 
     pub(super) fn set_establishments(&mut self, ui: &App, schools: Vec<Establishment>) {
-        self.establishments = schools.into_iter().map(|school| {
-            let index = format!("{} {}", school.name, school.town).to_lowercase();
-            (school, index)
-        }).collect();
+        self.establishments = schools
+            .into_iter()
+            .map(|school| {
+                let index = format!("{} {}", school.name, school.town).to_lowercase();
+                (school, index)
+            })
+            .collect();
         self.search_schools(ui);
     }
 
-    pub(super) fn discovery_finished(&mut self, ui: &App, id: u64, result: Result<Resource<Vec<Establishment>>, ProviderError>) {
-        if self.setup != "search" || !worker::matches(&self.setup_ticket, id) { return; }
+    pub(super) fn discovery_finished(
+        &mut self,
+        ui: &App,
+        id: u64,
+        result: Result<Resource<Vec<Establishment>>, ProviderError>,
+    ) {
+        if self.setup != "search" || !worker::matches(&self.setup_ticket, id) {
+            return;
+        }
         self.setup_ticket = None;
         ui.global::<Session>().set_searching(false);
         match result {
@@ -646,11 +886,15 @@ impl State {
         let supported = match destination {
             "qr" => self.mode != Mode::Production,
             "search" => self.provider.can_discover(),
-            "address" | "space" | "credentials" | "success" => self.provider.can_connect() || self.mode == Mode::Preview,
+            "address" | "space" | "credentials" | "success" => {
+                self.provider.can_connect() || self.mode == Mode::Preview
+            }
             "welcome" | "finish" | "" => true,
             _ => false,
         };
-        if !supported { return; }
+        if !supported {
+            return;
+        }
         self.setup_error = None;
         self.setup_ticket = None;
         let session = ui.global::<Session>();
@@ -670,7 +914,11 @@ impl State {
                 self.search_schools(ui);
                 session.set_searching(true);
                 let provider = self.provider.clone();
-                self.setup_ticket = Some(self.worker.start(ui, async move { provider.establishments().await }, Response::Establishments));
+                self.setup_ticket = Some(self.worker.start(
+                    ui,
+                    async move { provider.establishments().await },
+                    Response::Establishments,
+                ));
             }
             "welcome" => {
                 self.credentials = Credentials::default();
@@ -680,8 +928,11 @@ impl State {
             "finish" | "" => {
                 self.setup.clear();
                 if self.scope.is_none() {
-                    if self.account_info().is_some() { self.push_sheet(ui, Sheet::Account); }
-                    else { self.setup = "welcome".into(); }
+                    if self.account_info().is_some() {
+                        self.push_sheet(ui, Sheet::Account);
+                    } else {
+                        self.setup = "welcome".into();
+                    }
                 }
                 self.render(ui);
                 return;
@@ -694,7 +945,9 @@ impl State {
     }
 
     fn connect(&mut self, ui: &App) {
-        if self.setup != "credentials" || !self.provider.can_connect() { return; }
+        if self.setup != "credentials" || !self.provider.can_connect() {
+            return;
+        }
         if self.credentials.username.trim().is_empty() || self.credentials.password.is_empty() {
             self.setup_error = Some("wrong-credentials");
             return;
@@ -715,11 +968,22 @@ impl State {
         };
         session.set_password(SharedString::default());
         let provider = self.provider.clone();
-        self.setup_ticket = Some(self.worker.start(ui, async move { provider.connect(credentials).await }, Response::Connection));
+        self.setup_ticket = Some(self.worker.start(
+            ui,
+            async move { provider.connect(credentials).await },
+            Response::Connection,
+        ));
     }
 
-    pub(super) fn connection_finished(&mut self, ui: &App, id: u64, result: Result<Resource<ClientInfo>, ProviderError>) {
-        if self.setup != "connecting" || !worker::matches(&self.setup_ticket, id) { return; }
+    pub(super) fn connection_finished(
+        &mut self,
+        ui: &App,
+        id: u64,
+        result: Result<Resource<ClientInfo>, ProviderError>,
+    ) {
+        if self.setup != "connecting" || !worker::matches(&self.setup_ticket, id) {
+            return;
+        }
         self.setup_ticket = None;
         match result {
             Ok(result) => {
@@ -728,7 +992,9 @@ impl State {
                 self.roster.push(result.data);
                 self.temporary_account = (!self.credentials.remember).then(|| id.clone());
                 self.select_scope(ui, id, None);
-                if self.scope.is_some() { self.setup = "success".into(); }
+                if self.scope.is_some() {
+                    self.setup = "success".into();
+                }
                 self.persist(ui);
             }
             Err(error) => {
@@ -745,7 +1011,9 @@ impl State {
             "query" if self.destination == "messages" => {
                 self.query = value.into();
                 session.set_query(value.into());
-                if let Some(data) = &self.data { view::page(ui, self, data); }
+                if let Some(data) = &self.data {
+                    view::page(ui, self, data);
+                }
             }
             "school-query" if self.setup == "search" => {
                 self.school_query = value.into();
@@ -790,7 +1058,9 @@ impl State {
                 self.push_sheet(ui, Sheet::Account);
             }
             "motion" => self.appearance.reduced = !self.appearance.reduced,
-            key if view::settings_detail(self, key).is_some() => self.push_sheet(ui, Sheet::Picker(key.into())),
+            key if view::settings_detail(self, key).is_some() => {
+                self.push_sheet(ui, Sheet::Picker(key.into()))
+            }
             _ => return,
         }
         self.apply_appearance(ui);
@@ -802,19 +1072,36 @@ impl State {
             self.open_link(ui, id);
             return;
         }
-        if let Some(option) = id.strip_prefix("vote-").and_then(|text| text.parse::<usize>().ok()) {
+        if let Some(option) = id
+            .strip_prefix("vote-")
+            .and_then(|text| text.parse::<usize>().ok())
+        {
             if let Some(route) = self.detail.as_ref().filter(|route| route.kind == "news") {
-                if self.data.as_ref().is_some_and(|data| data.information.iter().any(|row| {
-                    row.id == route.id && row.survey.as_ref().is_some_and(|survey| option < survey.options.len())
-                })) {
-                    self.submit_write(ui, Mutation::Vote { id: route.id.clone(), option });
+                if self.data.as_ref().is_some_and(|data| {
+                    data.information.iter().any(|row| {
+                        row.id == route.id
+                            && row
+                                .survey
+                                .as_ref()
+                                .is_some_and(|survey| option < survey.options.len())
+                    })
+                }) {
+                    self.submit_write(
+                        ui,
+                        Mutation::Vote {
+                            id: route.id.clone(),
+                            option,
+                        },
+                    );
                 }
             }
             return;
         }
         if matches!(self.sheets.last(), Some(Sheet::Account)) {
             match id {
-                "default-account" if self.mode != Mode::Production => self.default_account.clone_from(&self.account),
+                "default-account" if self.mode != Mode::Production => {
+                    self.default_account.clone_from(&self.account)
+                }
                 "remove-account" if self.mode != Mode::Production => {
                     self.push_sheet(ui, Sheet::RemoveAccount);
                     return;
@@ -822,25 +1109,50 @@ impl State {
                 _ => {}
             }
         }
-        let Some((kind, value)) = id.split_once('/') else { return };
+        let Some((kind, value)) = id.split_once('/') else {
+            return;
+        };
         match kind {
-            "account" if matches!(self.sheets.last(), Some(Sheet::Account)) && self.roster.iter().any(|row| row.id == value) => {
-                if self.account == value && self.scope.is_some() { return; }
+            "account"
+                if matches!(self.sheets.last(), Some(Sheet::Account))
+                    && self.roster.iter().any(|row| row.id == value) =>
+            {
+                if self.account == value && self.scope.is_some() {
+                    return;
+                }
                 if let Some(temporary) = self.temporary_account.take_if(|id| id != value) {
                     self.roster.retain(|row| row.id != temporary);
                 }
-                self.select_scope(ui, value.into(), self.remembered_children.get(value).cloned());
-                if self.scope.is_some() { self.sheets.push(Sheet::Account); }
+                self.select_scope(
+                    ui,
+                    value.into(),
+                    self.remembered_children.get(value).cloned(),
+                );
+                if self.scope.is_some() {
+                    self.sheets.push(Sheet::Account);
+                }
             }
-            "child" if matches!(self.sheets.last(), Some(Sheet::Account)) && self.account_info().is_some_and(|account| {
-                account.children.iter().filter(|row| row.id == value).count() == 1
-            }) => {
+            "child"
+                if matches!(self.sheets.last(), Some(Sheet::Account))
+                    && self.account_info().is_some_and(|account| {
+                        account
+                            .children
+                            .iter()
+                            .filter(|row| row.id == value)
+                            .count()
+                            == 1
+                    }) =>
+            {
                 if self.child != value {
                     self.select_scope(ui, self.account.clone(), Some(value.into()));
                 }
             }
             "recipient" if matches!(self.sheets.last(), Some(Sheet::Recipient)) => {
-                if let Some(teacher) = self.data.as_ref().and_then(|data| data.teachers.iter().find(|row| row.id == value && row.can_message)) {
+                if let Some(teacher) = self.data.as_ref().and_then(|data| {
+                    data.teachers
+                        .iter()
+                        .find(|row| row.id == value && row.can_message)
+                }) {
                     if let Some(draft) = &mut self.draft {
                         draft.target = Some(MessageTarget::Recipient(teacher.id.clone()));
                         draft.recipient.clone_from(&teacher.name);
@@ -850,19 +1162,29 @@ impl State {
                 self.sync_draft(ui);
             }
             "theme" => {
-                if let Some(mode) = ["system", "light", "dark"].iter().position(|key| *key == value) {
+                if let Some(mode) = ["system", "light", "dark"]
+                    .iter()
+                    .position(|key| *key == value)
+                {
                     self.appearance.mode = mode;
                     self.apply_appearance(ui);
                 }
             }
             "seed" => {
-                self.appearance.seed = ["seed-blue", "seed-green", "seed-purple", "seed-terracotta"].iter().position(|key| *key == value);
+                self.appearance.seed =
+                    ["seed-blue", "seed-green", "seed-purple", "seed-terracotta"]
+                        .iter()
+                        .position(|key| *key == value);
                 self.apply_appearance(ui);
             }
             "language" => {
                 self.apply_locale(ui, value);
-                if self.setup == "search" { self.search_schools(ui); }
-                if let Some(key) = self.snackbar_id { ui.global::<Session>().set_snackbar(t(key)); }
+                if self.setup == "search" {
+                    self.search_schools(ui);
+                }
+                if let Some(key) = self.snackbar_id {
+                    ui.global::<Session>().set_snackbar(t(key));
+                }
             }
             _ => return,
         }
@@ -877,38 +1199,60 @@ impl State {
                 None if self.detail.is_some() => session.get_detail(),
                 _ => return,
             };
-            if !reference.is_empty() && (info.attachments.iter().any(|row| row.id == link)
-                || info.kind == "thread" && info.rows.iter().any(|row| row.id == link))
+            if !reference.is_empty()
+                && (info.attachments.iter().any(|row| row.id == link)
+                    || info.kind == "thread" && info.rows.iter().any(|row| row.id == link))
             {
                 self.open_file(ui, FileRequest::Attachment(reference.into()));
             }
-        } else if self.mode != Mode::Production && self.data.as_ref().is_some_and(|data| view::document(data, link).is_some()) {
+        } else if self.mode != Mode::Production
+            && self
+                .data
+                .as_ref()
+                .is_some_and(|data| view::document(data, link).is_some())
+        {
             self.push_sheet(ui, Sheet::Document(link.into()));
         } else if let Some(url) = safe_https(link) {
-            if self.mode != Mode::Production && url.domain().is_some_and(|host| host.ends_with(".example")) {
+            if self.mode != Mode::Production
+                && url.domain().is_some_and(|host| host.ends_with(".example"))
+            {
                 self.snack(ui, "mock-document");
                 return;
             }
-            if self.services.open_url(url.as_str()).is_err() { self.snack(ui, "open-failed"); }
+            if self.services.open_url(url.as_str()).is_err() {
+                self.snack(ui, "open-failed");
+            }
         } else {
             self.snack(ui, "open-failed");
         }
     }
 
     fn open_file(&mut self, ui: &App, file: FileRequest) {
-        if !self.files_allowed() { return; }
-        let Some(scope) = self.scope.clone() else { return };
+        if !self.files_allowed() {
+            return;
+        }
+        let Some(scope) = self.scope.clone() else {
+            return;
+        };
         let provider = self.provider.clone();
         let epoch = self.scope_epoch;
-        if self.file.is_some() { return; }
+        if self.file.is_some() {
+            return;
+        }
         ui.global::<Session>().set_file_loading(true);
-        self.file = Some(self.worker.start(ui, async move {
-            let OpenFile::ContentUri(uri) = provider.file(scope, file).await? else { return Err(ProviderError::Unsupported) };
-            if !Url::parse(&uri).is_ok_and(|url| url.scheme() == "content" && url.has_host()) {
-                return Err(ProviderError::Unavailable);
-            }
-            Ok(uri)
-        }, move |id, result| Response::File(epoch, id, result)));
+        self.file = Some(self.worker.start(
+            ui,
+            async move {
+                let OpenFile::ContentUri(uri) = provider.file(scope, file).await? else {
+                    return Err(ProviderError::Unsupported);
+                };
+                if !Url::parse(&uri).is_ok_and(|url| url.scheme() == "content" && url.has_host()) {
+                    return Err(ProviderError::Unavailable);
+                }
+                Ok(uri)
+            },
+            move |id, result| Response::File(epoch, id, result),
+        ));
     }
 
     pub(super) fn finish_file(&mut self, ui: &App, result: Result<String, ProviderError>) {
@@ -936,8 +1280,14 @@ impl State {
                 session.set_snackbar(SharedString::default());
                 return;
             }
-            "setup" => { self.setup(ui, id); return; }
-            "establishment" if self.setup == "search" && self.establishments.iter().any(|(entry, _)| entry.url == id) => {
+            "setup" => {
+                self.setup(ui, id);
+                return;
+            }
+            "establishment"
+                if self.setup == "search"
+                    && self.establishments.iter().any(|(entry, _)| entry.url == id) =>
+            {
                 if let Some(address) = school_address(id) {
                     self.credentials.address = address;
                     self.setup_method = "search".into();
@@ -957,8 +1307,12 @@ impl State {
                     self.setup_error = Some("invalid-address");
                 }
             }
-            "submit-qr" if self.mode != Mode::Production && matches!(self.sheets.last(), Some(Sheet::Scanner)) => {
-                if self.qr_code.len() == 4 && self.qr_code.bytes().all(|byte| byte.is_ascii_digit()) {
+            "submit-qr"
+                if self.mode != Mode::Production
+                    && matches!(self.sheets.last(), Some(Sheet::Scanner)) =>
+            {
+                if self.qr_code.len() == 4 && self.qr_code.bytes().all(|byte| byte.is_ascii_digit())
+                {
                     self.credentials.address = "https://jean-moulin.example/pronote/".into();
                     self.setup_method = "welcome".into();
                     self.setup(ui, "space");
@@ -972,32 +1326,63 @@ impl State {
                 self.reset_calendar();
                 self.activate_reads(ui);
             }
-            "reset-filter" => { self.filter = 0; self.query.clear(); }
+            "reset-filter" => {
+                self.filter = 0;
+                self.query.clear();
+            }
             "period" => {
-                if let Some(tab) = self.period_tab().filter(|tab| self.period_options(*tab).iter().any(|row| row.id == id)) {
+                if let Some(tab) = self
+                    .period_tab()
+                    .filter(|tab| self.period_options(*tab).iter().any(|row| row.id == id))
+                {
                     self.periods.insert(tab, id.into());
                     self.activate_reads(ui);
                 }
             }
-            "lesson" => { self.open_record(ui, "lesson", id, true); return; }
-            "homework" => { self.open_record(ui, "homework", id, true); return; }
-            "grade" => { self.open_record(ui, "grade", id, true); return; }
+            "lesson" => {
+                self.open_record(ui, "lesson", id, true);
+                return;
+            }
+            "homework" => {
+                self.open_record(ui, "homework", id, true);
+                return;
+            }
+            "grade" => {
+                self.open_record(ui, "grade", id, true);
+                return;
+            }
             "toggle-homework" => {
                 self.toggle_homework(ui, id);
                 return;
             }
             "row" => match self.destination.as_str() {
-                "grades" => { self.open_record(ui, "grade", id, true); return; }
+                "grades" => {
+                    self.open_record(ui, "grade", id, true);
+                    return;
+                }
                 "teachers" => self.compose(ui, id, false),
                 "settings" => self.settings(ui, id),
                 "identity" if id == "copy" => {
-                    if let Some((_, student)) = self.identity().filter(|(_, student)| !student.ical_url.is_empty()) {
+                    if let Some((_, student)) = self
+                        .identity()
+                        .filter(|(_, student)| !student.ical_url.is_empty())
+                    {
                         ui.invoke_copy_link(student.ical_url.as_str().into());
                         self.snack(ui, "calendar-copied");
                     }
                 }
                 page => {
-                    if let Some(kind) = ["homework", "skills", "reports", "attendance", "messages", "news"].into_iter().find(|kind| *kind == page) {
+                    if let Some(kind) = [
+                        "homework",
+                        "skills",
+                        "reports",
+                        "attendance",
+                        "messages",
+                        "news",
+                    ]
+                    .into_iter()
+                    .find(|kind| *kind == page)
+                    {
                         self.open_record(ui, kind, id, true);
                         return;
                     }
@@ -1010,7 +1395,10 @@ impl State {
                 return;
             }
             "send" => self.send_message(ui),
-            "open-link" => { self.open_link(ui, id); return; }
+            "open-link" => {
+                self.open_link(ui, id);
+                return;
+            }
             "detail-row" => self.detail_row(ui, id),
             "detail-primary" => match id {
                 "homework" => {
@@ -1027,13 +1415,22 @@ impl State {
                     if let Some(route) = self.detail.clone().filter(|route| {
                         route.kind == "reports" && !session.get_detail().action.is_empty()
                     }) {
-                        if self.mode == Mode::Production { self.open_file(ui, FileRequest::Report(route.id)); }
-                        else { self.snack(ui, "mock-document"); }
+                        if self.mode == Mode::Production {
+                            self.open_file(ui, FileRequest::Report(route.id));
+                        } else {
+                            self.snack(ui, "mock-document");
+                        }
                     }
                 }
-                "remove-account" if matches!(self.sheets.last(), Some(Sheet::RemoveAccount)) && self.mode != Mode::Production => {
+                "remove-account"
+                    if matches!(self.sheets.last(), Some(Sheet::RemoveAccount))
+                        && self.mode != Mode::Production =>
+                {
                     self.roster.retain(|row| row.id != self.account);
-                    let account = self.roster.first().map_or_else(String::new, |row| row.id.clone());
+                    let account = self
+                        .roster
+                        .first()
+                        .map_or_else(String::new, |row| row.id.clone());
                     self.select_scope(ui, account, None);
                     self.snack(ui, "account-removed");
                 }
@@ -1074,7 +1471,11 @@ fn record_destination(kind: &str) -> &str {
 
 fn safe_https(input: &str) -> Option<Url> {
     let url = Url::parse(input.trim()).ok()?;
-    (url.scheme() == "https" && url.has_host() && url.username().is_empty() && url.password().is_none()).then_some(url)
+    (url.scheme() == "https"
+        && url.has_host()
+        && url.username().is_empty()
+        && url.password().is_none())
+    .then_some(url)
 }
 
 fn school_address(input: &str) -> Option<String> {

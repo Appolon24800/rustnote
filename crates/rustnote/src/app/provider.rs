@@ -26,8 +26,13 @@ pub enum ReadMode {
 #[derive(Clone, Copy, Debug)]
 pub enum Freshness {
     Fresh,
-    Cached { fetched_at: DateTime<Utc> },
-    Stale { fetched_at: DateTime<Utc>, cause: Option<ProviderError> },
+    Cached {
+        fetched_at: DateTime<Utc>,
+    },
+    Stale {
+        fetched_at: DateTime<Utc>,
+        cause: Option<ProviderError>,
+    },
 }
 
 impl Freshness {
@@ -56,9 +61,11 @@ pub struct Resource<T> {
 
 impl<T> Resource<T> {
     pub(crate) fn fresh(data: T) -> Self {
-        Self { data, freshness: Freshness::Fresh }
+        Self {
+            data,
+            freshness: Freshness::Fresh,
+        }
     }
-
 }
 
 /// Failure classes that the controller can distinguish from valid empty data.
@@ -101,7 +108,10 @@ impl SchoolClock {
         params: &pronote_protocol::session::InstanceParams,
         observed_at: Instant,
     ) -> Option<Self> {
-        Some(Self { local: params.demo_date.or(params.server_date)?, observed_at })
+        Some(Self {
+            local: params.demo_date.or(params.server_date)?,
+            observed_at,
+        })
     }
 
     /// Returns school-local time for an elapsed-time observation.
@@ -168,11 +178,25 @@ pub enum WriteKind {
 /// An action uses durable record IDs; the provider resolves current-session handles.
 #[derive(Clone, Debug)]
 pub enum Mutation {
-    Homework { id: String, done: bool },
-    ReadThread { id: String },
-    ReadNews { id: String },
-    Vote { id: String, option: usize },
-    Send { target: MessageTarget, subject: String, body: String },
+    Homework {
+        id: String,
+        done: bool,
+    },
+    ReadThread {
+        id: String,
+    },
+    ReadNews {
+        id: String,
+    },
+    Vote {
+        id: String,
+        option: usize,
+    },
+    Send {
+        target: MessageTarget,
+        subject: String,
+        body: String,
+    },
 }
 
 /// A recipient or thread reference from the current scope.
@@ -228,7 +252,10 @@ pub struct Startup {
 #[serde(tag = "page", content = "record", rename_all = "kebab-case")]
 pub enum SchoolRoute {
     Home,
-    Timetable { lesson: Option<String>, date: Option<NaiveDate> },
+    Timetable {
+        lesson: Option<String>,
+        date: Option<NaiveDate>,
+    },
     Homework(Option<String>),
     Grades(Option<String>),
     Skills(Option<String>),
@@ -263,9 +290,13 @@ impl NotificationTarget {
     /// Decodes a platform link before the controller validates its scope and rights.
     pub fn from_link(link: &str) -> Option<Self> {
         let url = url::Url::parse(link).ok()?;
-        if url.scheme() != "rustnote" || url.host_str() != Some("notification")
-            || !url.path().is_empty() || !url.username().is_empty() || url.password().is_some()
-            || url.port().is_some() || url.fragment().is_some()
+        if url.scheme() != "rustnote"
+            || url.host_str() != Some("notification")
+            || !url.path().is_empty()
+            || !url.username().is_empty()
+            || url.password().is_some()
+            || url.port().is_some()
+            || url.fragment().is_some()
         {
             return None;
         }
@@ -285,7 +316,12 @@ pub trait DataProvider: Send + Sync {
     fn accounts(&self) -> Request<'_, Resource<Vec<ClientInfo>>>;
 
     /// Reads one resource, honoring cache-only and forced-refresh policies.
-    fn read(&self, scope: Scope, key: ReadKey, mode: ReadMode) -> Request<'_, Resource<SchoolResource>>;
+    fn read(
+        &self,
+        scope: Scope,
+        key: ReadKey,
+        mode: ReadMode,
+    ) -> Request<'_, Resource<SchoolResource>>;
 
     /// Applies a school action, returning success only after server confirmation.
     fn write(&self, _scope: Scope, _mutation: Mutation) -> Request<'_, WriteOutcome> {
@@ -312,10 +348,14 @@ pub trait DataProvider: Send + Sync {
     fn school_now(&self, scope: Option<&Scope>) -> NaiveDateTime;
 
     /// Whether this provider supports adding an account by address.
-    fn can_connect(&self) -> bool { false }
+    fn can_connect(&self) -> bool {
+        false
+    }
 
     /// Whether this provider can look up real establishments.
-    fn can_discover(&self) -> bool { false }
+    fn can_discover(&self) -> bool {
+        false
+    }
 
     /// Returns establishments ordered by distance.
     fn establishments(&self) -> Request<'_, Resource<Vec<Establishment>>> {

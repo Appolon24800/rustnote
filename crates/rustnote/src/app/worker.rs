@@ -16,7 +16,13 @@ pub(super) enum Response {
     Read(u64, u64, ReadKey, ReadMode, Box<ReadResult>),
     Establishments(u64, Result<Resource<Vec<Establishment>>, ProviderError>),
     Connection(u64, Result<Resource<ClientInfo>, ProviderError>),
-    Write(u64, u64, Scope, WriteReceipt, Result<WriteOutcome, ProviderError>),
+    Write(
+        u64,
+        u64,
+        Scope,
+        WriteReceipt,
+        Result<WriteOutcome, ProviderError>,
+    ),
     File(u64, u64, Result<String, ProviderError>),
     Saved(Result<(), ProviderError>),
 }
@@ -61,12 +67,15 @@ impl Worker {
     pub fn new() -> anyhow::Result<Self> {
         let (send, receive) = mpsc::channel();
         Ok(Self {
-            runtime: Some(tokio::runtime::Builder::new_multi_thread()
-                .worker_threads(2)
-                .enable_all()
-                .thread_name("rustnote-data")
-                .build()?),
-            send, receive,
+            runtime: Some(
+                tokio::runtime::Builder::new_multi_thread()
+                    .worker_threads(2)
+                    .enable_all()
+                    .thread_name("rustnote-data")
+                    .build()?,
+            ),
+            send,
+            receive,
             generation: 0,
             timeout: Duration::from_secs(20),
         })
@@ -107,7 +116,8 @@ impl Worker {
     }
 
     pub fn start<T: Send + 'static>(
-        &mut self, ui: &App,
+        &mut self,
+        ui: &App,
         work: impl Future<Output = Result<T, ProviderError>> + Send + 'static,
         reply: impl FnOnce(u64, Result<T, ProviderError>) -> Response + Send + 'static,
     ) -> Ticket {
@@ -117,7 +127,8 @@ impl Worker {
 
     // Aborting a write cannot undo a possibly committed server operation.
     pub fn detached<T: Send + 'static>(
-        &mut self, ui: &App,
+        &mut self,
+        ui: &App,
         work: impl Future<Output = Result<T, ProviderError>> + Send + 'static,
         reply: impl FnOnce(u64, Result<T, ProviderError>) -> Response + Send + 'static,
     ) -> u64 {

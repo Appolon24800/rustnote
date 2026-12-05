@@ -82,11 +82,19 @@ fn student() -> Student {
         address: "18 rue des Tilleuls\n69003 Lyon".into(),
         ical_url: "https://jean-moulin.example/calendrier/lea.ics".into(),
         access: Capabilities {
-            tabs: super::view::DESTINATIONS.iter().map(|(id, _)| id.to_string()).collect(),
+            tabs: super::view::DESTINATIONS
+                .iter()
+                .map(|(id, _)| id.to_string())
+                .collect(),
             writes: [
-                WriteKind::Homework, WriteKind::ReadThread, WriteKind::ReadNews,
-                WriteKind::Vote, WriteKind::Send,
-            ].into_iter().collect(),
+                WriteKind::Homework,
+                WriteKind::ReadThread,
+                WriteKind::ReadNews,
+                WriteKind::Vote,
+                WriteKind::Send,
+            ]
+            .into_iter()
+            .collect(),
             files: true,
         },
     }
@@ -128,10 +136,13 @@ fn grid_slots() -> Vec<GridSlot> {
         ((13, 30), (14, 25)),
         ((14, 30), (15, 20)),
         ((15, 35), (16, 25)),
-    ].into_iter().map(|((sh, sm), (eh, em))| GridSlot {
+    ]
+    .into_iter()
+    .map(|((sh, sm), (eh, em))| GridSlot {
         start: NaiveTime::from_hms_opt(sh, sm, 0).expect("fixture slot start"),
         end: NaiveTime::from_hms_opt(eh, em, 0).expect("fixture slot end"),
-    }).collect()
+    })
+    .collect()
 }
 
 fn timetable() -> Timetable {
@@ -330,10 +341,10 @@ fn grades() -> Vec<Grades> {
                                 } else {
                                     format!("{} · {}", titles[s], 4 - i)
                                 },
-                                 mark: GradeMark::Score(score + delta),
-                                 out_of: Some(20.0),
-                                 class_average: Some(score - 1.6),
-                                  coefficient: Some(if i == 0 { 2.0 } else { 1.25 }),
+                                mark: GradeMark::Score(score + delta),
+                                out_of: Some(20.0),
+                                class_average: Some(score - 1.6),
+                                coefficient: Some(if i == 0 { 2.0 } else { 1.25 }),
                                 comment: comments[s].into(),
                             })
                             .collect(),
@@ -342,9 +353,9 @@ fn grades() -> Vec<Grades> {
                 .collect();
             let weighted = subjects
                 .iter()
-                 .map(|s| s.average.student.unwrap_or_default() * s.coefficient.unwrap_or_default())
+                .map(|s| s.average.student.unwrap_or_default() * s.coefficient.unwrap_or_default())
                 .sum::<f32>()
-                 / subjects.iter().filter_map(|s| s.coefficient).sum::<f32>();
+                / subjects.iter().filter_map(|s| s.coefficient).sum::<f32>();
             Grades {
                 period_id: format!("p{term}"),
                 average: average(weighted, if term == 0 { 0.0 } else { 0.6 }),
@@ -689,10 +700,16 @@ pub struct MockProvider {
 
 impl MockProvider {
     pub fn new(condition: MockCondition) -> Self {
-        Self { condition, ..Self::default() }
+        Self {
+            condition,
+            ..Self::default()
+        }
     }
 
-    fn response<'a, T: Send + 'a>(&self, fixture: impl FnOnce() -> T + Send + 'a) -> Request<'a, Resource<T>> {
+    fn response<'a, T: Send + 'a>(
+        &self,
+        fixture: impl FnOnce() -> T + Send + 'a,
+    ) -> Request<'a, Resource<T>> {
         let condition = self.condition;
         Box::pin(async move {
             tokio::time::sleep(Duration::from_millis(220)).await;
@@ -744,14 +761,27 @@ pub fn snapshot(scope: &Scope) -> SchoolData {
     lesson.content.clear();
     lesson.attachments.clear();
     let mut work = data.homework[1].clone();
-    work.title = if is_nina { "Règlement du tournoi" } else { "Compréhension écrite" }.into();
+    work.title = if is_nina {
+        "Règlement du tournoi"
+    } else {
+        "Compréhension écrite"
+    }
+    .into();
     work.description.clear();
     work.attachments.clear();
     let mut thread = data.discussions[0].clone();
-    thread.subject = if is_nina { "Tournoi interclasses" } else { "Autorisation de sortie" }.into();
+    thread.subject = if is_nina {
+        "Tournoi interclasses"
+    } else {
+        "Autorisation de sortie"
+    }
+    .into();
     thread.messages.clear();
     SchoolData {
-        timetable: Timetable { slots: data.timetable.slots, lessons: vec![lesson] },
+        timetable: Timetable {
+            slots: data.timetable.slots,
+            lessons: vec![lesson],
+        },
         homework: vec![work],
         discussions: vec![thread],
         grade_periods: data.grade_periods,
@@ -768,29 +798,61 @@ impl DataProvider for MockProvider {
         Box::pin(async { Ok(Resource::fresh(roster())) })
     }
 
-    fn read(&self, scope: Scope, key: ReadKey, mode: ReadMode) -> Request<'_, Resource<SchoolResource>> {
+    fn read(
+        &self,
+        scope: Scope,
+        key: ReadKey,
+        mode: ReadMode,
+    ) -> Request<'_, Resource<SchoolResource>> {
         if mode == ReadMode::CacheOnly {
             return Box::pin(async { Err(ProviderError::CacheMiss) });
         }
         self.response(move || {
             let mut records = self.records.lock().expect("demo records");
-            let data = records.entry(scope.clone()).or_insert_with(|| snapshot(&scope));
+            let data = records
+                .entry(scope.clone())
+                .or_insert_with(|| snapshot(&scope));
             match key {
                 ReadKey::Timetable { first, last } => SchoolResource::Timetable(Timetable {
                     slots: data.timetable.slots.clone(),
-                    lessons: data.timetable.lessons.iter()
+                    lessons: data
+                        .timetable
+                        .lessons
+                        .iter()
                         .filter(|lesson| (first..=last).contains(&lesson.starts.date()))
-                        .cloned().collect(),
+                        .cloned()
+                        .collect(),
                 }),
                 ReadKey::Homework { .. } => SchoolResource::Homework(data.homework.clone()),
-                ReadKey::Periods(tab) => SchoolResource::Periods(match tab {
-                    PeriodTab::Grades => &data.grade_periods,
-                    PeriodTab::Skills => &data.skill_periods,
-                    PeriodTab::Reports => &data.report_periods,
-                }.clone()),
-                ReadKey::Grades(id) => SchoolResource::Grades(data.grades.iter().filter(|row| matches_period(&id, &row.period_id)).cloned().collect()),
-                ReadKey::Skills(id) => SchoolResource::Skills(data.evaluations.iter().filter(|row| matches_period(&id, &row.period_id)).cloned().collect()),
-                ReadKey::Reports(id) => SchoolResource::Reports(data.reports.iter().filter(|row| matches_period(&id, &row.period_id)).cloned().collect()),
+                ReadKey::Periods(tab) => SchoolResource::Periods(
+                    match tab {
+                        PeriodTab::Grades => &data.grade_periods,
+                        PeriodTab::Skills => &data.skill_periods,
+                        PeriodTab::Reports => &data.report_periods,
+                    }
+                    .clone(),
+                ),
+                ReadKey::Grades(id) => SchoolResource::Grades(
+                    data.grades
+                        .iter()
+                        .filter(|row| matches_period(&id, &row.period_id))
+                        .cloned()
+                        .collect(),
+                ),
+                ReadKey::Skills(id) => SchoolResource::Skills(
+                    data.evaluations
+                        .iter()
+                        .filter(|row| matches_period(&id, &row.period_id))
+                        .cloned()
+                        .collect(),
+                ),
+                ReadKey::Reports(id) => SchoolResource::Reports(
+                    data.reports
+                        .iter()
+                        .filter(|row| matches_period(&id, &row.period_id))
+                        .cloned()
+                        .collect(),
+                ),
                 ReadKey::Attendance => SchoolResource::Attendance(data.attendance.clone()),
                 ReadKey::Messages => SchoolResource::Messages(data.discussions.clone()),
                 ReadKey::News => SchoolResource::News(data.information.clone()),
@@ -807,54 +869,123 @@ impl DataProvider for MockProvider {
             }
             tokio::time::sleep(Duration::from_millis(90)).await;
             let mut records = self.records.lock().expect("demo records");
-            let data = records.entry(scope.clone()).or_insert_with(|| snapshot(&scope));
+            let data = records
+                .entry(scope.clone())
+                .or_insert_with(|| snapshot(&scope));
             let result = match mutation {
-                Mutation::Homework { id, done } => data.homework.iter_mut().find(|row| row.id == id).map(|row| row.done = done),
-                Mutation::ReadThread { id } => data.discussions.iter_mut().find(|row| row.id == id).map(|row| row.unread = 0),
-                Mutation::ReadNews { id } => data.information.iter_mut().find(|row| row.id == id).map(|row| row.read = true),
-                Mutation::Vote { id, option } => data.information.iter_mut().find(|row| row.id == id)
+                Mutation::Homework { id, done } => data
+                    .homework
+                    .iter_mut()
+                    .find(|row| row.id == id)
+                    .map(|row| row.done = done),
+                Mutation::ReadThread { id } => data
+                    .discussions
+                    .iter_mut()
+                    .find(|row| row.id == id)
+                    .map(|row| row.unread = 0),
+                Mutation::ReadNews { id } => data
+                    .information
+                    .iter_mut()
+                    .find(|row| row.id == id)
+                    .map(|row| row.read = true),
+                Mutation::Vote { id, option } => data
+                    .information
+                    .iter_mut()
+                    .find(|row| row.id == id)
                     .and_then(|row| row.survey.as_mut())
                     .filter(|survey| option < survey.options.len())
                     .map(|survey| survey.response = Some(option)),
-                Mutation::Send { target, subject, body } => {
-                    let id = format!("outbox-{}", data.discussions.iter().map(|row| row.messages.len()).sum::<usize>());
+                Mutation::Send {
+                    target,
+                    subject,
+                    body,
+                } => {
+                    let id = format!(
+                        "outbox-{}",
+                        data.discussions
+                            .iter()
+                            .map(|row| row.messages.len())
+                            .sum::<usize>()
+                    );
                     let message = Message {
-                        id: id.clone(), author: if scope.child == "nina" { "Nina Martin" } else { "Léa Martin" }.into(),
-                        sent_at: now(), body, outgoing: true, attachments: Vec::new(),
+                        id: id.clone(),
+                        author: if scope.child == "nina" {
+                            "Nina Martin"
+                        } else {
+                            "Léa Martin"
+                        }
+                        .into(),
+                        sent_at: now(),
+                        body,
+                        outgoing: true,
+                        attachments: Vec::new(),
                     };
                     let thread = match target {
                         MessageTarget::Reply(target) => {
-                            let Some(thread) = data.discussions.iter_mut().find(|row| row.id == target && !row.closed) else {
+                            let Some(thread) = data
+                                .discussions
+                                .iter_mut()
+                                .find(|row| row.id == target && !row.closed)
+                            else {
                                 return Ok(WriteOutcome::Failed(ProviderError::Forbidden));
                             };
                             thread.messages.push(message);
                             target
                         }
                         MessageTarget::Recipient(target) => {
-                            let Some(teacher) = data.teachers.iter().find(|row| row.id == target && row.can_message) else {
+                            let Some(teacher) = data
+                                .teachers
+                                .iter()
+                                .find(|row| row.id == target && row.can_message)
+                            else {
                                 return Ok(WriteOutcome::Failed(ProviderError::Forbidden));
                             };
-                            data.discussions.insert(0, Discussion {
-                                id: id.clone(), subject, correspondent: teacher.name.clone(),
-                                unread: 0, closed: false, messages: vec![message],
-                            });
+                            data.discussions.insert(
+                                0,
+                                Discussion {
+                                    id: id.clone(),
+                                    subject,
+                                    correspondent: teacher.name.clone(),
+                                    unread: 0,
+                                    closed: false,
+                                    messages: vec![message],
+                                },
+                            );
                             id
                         }
                     };
-                    return Ok(WriteOutcome::Committed { thread: Some(thread) });
+                    return Ok(WriteOutcome::Committed {
+                        thread: Some(thread),
+                    });
                 }
             };
-            Ok(result.map_or(WriteOutcome::Failed(ProviderError::Forbidden), |()| WriteOutcome::Committed { thread: None }))
+            Ok(
+                result.map_or(WriteOutcome::Failed(ProviderError::Forbidden), |()| {
+                    WriteOutcome::Committed { thread: None }
+                }),
+            )
         })
     }
 
     fn startup(&self) -> Request<'_, Startup> {
-        Box::pin(async { Ok(Startup { account: Some("student".into()), child: Some("lea".into()), ..Startup::default() }) })
+        Box::pin(async {
+            Ok(Startup {
+                account: Some("student".into()),
+                child: Some("lea".into()),
+                ..Startup::default()
+            })
+        })
     }
 
-    fn school_now(&self, _: Option<&Scope>) -> NaiveDateTime { now() }
-    fn can_connect(&self) -> bool { true }
-    fn can_discover(&self) -> bool { true }
+    fn school_now(&self, _: Option<&Scope>) -> NaiveDateTime {
+        now()
+    }
+    fn can_connect(&self) -> bool {
+        true
+    }
+    fn can_discover(&self) -> bool {
+        true
+    }
 
     fn establishments(&self) -> Request<'_, Resource<Vec<Establishment>>> {
         self.response(establishments)
@@ -863,7 +994,9 @@ impl DataProvider for MockProvider {
     fn connect(&self, credentials: Credentials) -> Request<'_, Resource<ClientInfo>> {
         Box::pin(async move {
             tokio::time::sleep(Duration::from_millis(420)).await;
-            if credentials.address.contains("offline") || matches!(self.condition, MockCondition::Failed) {
+            if credentials.address.contains("offline")
+                || matches!(self.condition, MockCondition::Failed)
+            {
                 return Err(ProviderError::Offline);
             }
             if credentials.address.contains("suspended") {

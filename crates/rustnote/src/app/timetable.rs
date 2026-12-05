@@ -21,7 +21,10 @@ pub(super) fn lesson_end(lesson: &Lesson, timetable: &Timetable) -> Option<Naive
     if timetable.slots.get(first)?.start != lesson.starts.time() {
         return None;
     }
-    let end = lesson.starts.date().and_time(timetable.slots.get(last)?.end);
+    let end = lesson
+        .starts
+        .date()
+        .and_time(timetable.slots.get(last)?.end);
     (end > lesson.starts).then_some(end)
 }
 
@@ -108,11 +111,18 @@ pub(super) fn grid(
     for placed in &mut result[cluster_start..] {
         placed.lanes = lane_ends.len();
     }
-    let now = (days.contains(&now.date()) && (start..=end).contains(&now.time()))
-        .then(|| ((now.date() - first).num_days() as usize, position(now.time())));
+    let now = (days.contains(&now.date()) && (start..=end).contains(&now.time())).then(|| {
+        (
+            (now.date() - first).num_days() as usize,
+            position(now.time()),
+        )
+    });
     Some(Grid {
         lessons: result,
-        ticks: slots.iter().map(|slot| (slot.start, position(slot.start))).collect(),
+        ticks: slots
+            .iter()
+            .map(|slot| (slot.start, position(slot.start)))
+            .collect(),
         now,
     })
 }

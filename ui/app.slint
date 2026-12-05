@@ -54,8 +54,8 @@ component NavBar inherits Rectangle {
             ink: i == Session.active-tab ? Palette.on-secondary-container : Palette.on-surface-variant;
         }
         Label {
-            text: tab.label; x: 3px; width: parent.width - 6px; height: 24px; y: 45px;
-            horizontal-alignment: center; font-size: Type.label-medium;
+            text: tab.label; x: 3px; width: parent.width - 6px; height: parent.height - 44px; y: 42px;
+            horizontal-alignment: center; font-size: Type.label-medium; wrap: word-wrap;
             font-weight: i == Session.active-tab ? 700 : 500;
             color: i == Session.active-tab ? Palette.on-surface : Palette.on-surface-variant;
         }
@@ -70,6 +70,10 @@ export component App inherits Window {
     min-width: 320px;
     min-height: 480px;
     default-font-family: Type.family;
+    in property <length> platform-font-base: 12px;
+    private property <float> font-scale: 1rem / root.platform-font-base;
+    init => { Type.scale = root.font-scale; }
+    changed font-scale => { Type.scale = root.font-scale; }
     background: Palette.surface;
     forward-focus: keys;
     BitmapFontCoverage {}
@@ -289,7 +293,7 @@ export component App inherits Window {
             }
         }
         if Session.snackbar != "": Rectangle {
-            x: 16px; y: parent.height - self.height - (Session.setup == "" && Session.detail-page == "" ? 96px : 16px);
+            x: 16px; y: parent.height - self.height - (Session.setup == "" && Session.detail-page == "" ? Spacing.nav-bar-height + 16px : 16px);
             width: parent.width - 32px; height: max(52px, snack-label.min-height + 12px);
             border-radius: Shape.medium;
             background: Palette.inverse-surface;

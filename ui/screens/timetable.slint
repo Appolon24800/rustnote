@@ -4,7 +4,8 @@ import { Palette, Shape, Spacing, Type } from "../m3/tokens.slint";
 import { ActionArea, EmptyState, IconButton, Intro, Label, RecordRow, WeekDay } from "../m3/components.slint";
 
 export component Timetable inherits VerticalLayout {
-    private property <bool> day-view: WeekData.list-mode || self.height < 500px || self.width < 345px;
+    private property <bool> can-show-grid: WeekData.grid-available && self.height >= 500px && self.width >= 345px && Type.scale <= 1.2;
+    private property <bool> day-view: WeekData.list-mode || !can-show-grid;
     padding: Spacing.l;
     padding-top: 6px;
     spacing: 8px;
@@ -14,7 +15,7 @@ export component Timetable inherits VerticalLayout {
         Label { text: WeekData.title; font-size: Type.title-medium; font-weight: 700; horizontal-stretch: 1; }
         IconButton { glyph: @image-url("../icons/left.svg"); description: Tr.text("previous-week"); activated => { Backend.step(-1); } }
         IconButton { glyph: @image-url("../icons/right.svg"); description: Tr.text("next-week"); activated => { Backend.step(1); } }
-        if WeekData.grid-available && root.height >= 500px && root.width >= 345px: IconButton {
+        if root.can-show-grid: IconButton {
             glyph: root.day-view ? @image-url("../icons/grid.svg") : @image-url("../icons/list.svg");
             tonal: true; description: Tr.text(root.day-view ? "week-grid" : "day-list");
             activated => { Backend.action("week-mode", ""); }

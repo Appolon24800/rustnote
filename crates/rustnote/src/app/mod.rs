@@ -222,19 +222,30 @@ impl State {
     }
 
     fn account_by_id(&self, id: &str) -> Option<&ClientInfo> {
-        let mut matches = self.roster.iter().filter(|item| !id.is_empty() && item.id == id);
+        let mut matches = self
+            .roster
+            .iter()
+            .filter(|item| !id.is_empty() && item.id == id);
         matches.next().filter(|_| matches.next().is_none())
     }
 
     fn identity_for(&self, account: &str, child: &str) -> Option<(&ClientInfo, &Student)> {
         let account = self.account_by_id(account)?;
-        let mut matches = account.children.iter().filter(|item| !child.is_empty() && item.id == child);
-        Some((account, matches.next().filter(|_| matches.next().is_none())?))
+        let mut matches = account
+            .children
+            .iter()
+            .filter(|item| !child.is_empty() && item.id == child);
+        Some((
+            account,
+            matches.next().filter(|_| matches.next().is_none())?,
+        ))
     }
 
     fn allowed(&self, destination: &str) -> bool {
         matches!(destination, "home" | "settings")
-            || self.identity().is_some_and(|(_, student)| student.access.tabs.contains(destination))
+            || self
+                .identity()
+                .is_some_and(|(_, student)| student.access.tabs.contains(destination))
     }
 
     fn can_write(&self, kind: WriteKind) -> bool {
@@ -244,11 +255,14 @@ impl State {
             WriteKind::ReadNews | WriteKind::Vote => "news",
         };
         self.allowed(destination)
-            && self.identity().is_some_and(|(_, student)| student.access.writes.contains(&kind))
+            && self
+                .identity()
+                .is_some_and(|(_, student)| student.access.writes.contains(&kind))
     }
 
     fn files_allowed(&self) -> bool {
-        self.identity().is_some_and(|(_, student)| student.access.files)
+        self.identity()
+            .is_some_and(|(_, student)| student.access.files)
     }
 
     fn now(&self) -> NaiveDateTime {
@@ -276,9 +290,10 @@ impl State {
         let previous = self.last_school_day.replace(today);
         let day_changed = previous != Some(today);
         if day_changed {
-            if self.week == 0 && previous.is_some_and(|date| {
-                self.day == date.weekday().num_days_from_monday() as usize
-            }) {
+            if self.week == 0
+                && previous
+                    .is_some_and(|date| self.day == date.weekday().num_days_from_monday() as usize)
+            {
                 self.day = today.weekday().num_days_from_monday() as usize;
             }
             self.activate_reads(ui);
@@ -316,35 +331,59 @@ impl State {
                 return Some(period);
             }
         }
-        periods.iter().find(|period| period.current).or_else(|| {
-            let today = self.today();
-            periods.iter().find(|period| period.starts.zip(period.ends)
-                .is_some_and(|(start, end)| (start..=end).contains(&today)))
-        }).or_else(|| periods.first())
+        periods
+            .iter()
+            .find(|period| period.current)
+            .or_else(|| {
+                let today = self.today();
+                periods.iter().find(|period| {
+                    period
+                        .starts
+                        .zip(period.ends)
+                        .is_some_and(|(start, end)| (start..=end).contains(&today))
+                })
+            })
+            .or_else(|| periods.first())
     }
 
     fn week_key(&self, offset: i32) -> ReadKey {
         let first = timetable::week(self.today(), offset);
-        ReadKey::Timetable { first, last: first + Days::new(6) }
+        ReadKey::Timetable {
+            first,
+            last: first + Days::new(6),
+        }
     }
 
     fn requested(&self) -> Vec<ReadKey> {
         if self.scope.is_none() {
             return Vec::new();
         }
-        let homework = || ReadKey::Homework { today: self.today() };
+        let homework = || ReadKey::Homework {
+            today: self.today(),
+        };
         let mut keys = match self.destination.as_str() {
             "home" => [
-                ("timetable", self.week_key(0)), ("homework", homework()),
-                ("grades", ReadKey::Grades(None)), ("messages", ReadKey::Messages),
-                ("news", ReadKey::News), ("attendance", ReadKey::Attendance),
-            ].into_iter().filter(|(page, _)| self.allowed(page)).map(|(_, key)| key).collect(),
+                ("timetable", self.week_key(0)),
+                ("homework", homework()),
+                ("grades", ReadKey::Grades(None)),
+                ("messages", ReadKey::Messages),
+                ("news", ReadKey::News),
+                ("attendance", ReadKey::Attendance),
+            ]
+            .into_iter()
+            .filter(|(page, _)| self.allowed(page))
+            .map(|(_, key)| key)
+            .collect(),
             "timetable" => vec![self.week_key(self.week)],
             "homework" => vec![homework()],
             "grades" | "skills" | "reports" => {
                 let tab = self.period_tab().expect("period tab");
                 let mut keys = vec![ReadKey::Periods(tab)];
-                if self.reads.get(&keys[0]).is_some_and(|state| state.freshness.is_some()) {
+                if self
+                    .reads
+                    .get(&keys[0])
+                    .is_some_and(|state| state.freshness.is_some())
+                {
                     if let Some(period) = self.period(tab) {
                         keys.push(match tab {
                             PeriodTab::Grades => ReadKey::Grades(Some(period.id.clone())),
@@ -369,7 +408,9 @@ impl State {
     }
 
     fn start_read(&mut self, ui: &App, key: ReadKey, mode: ReadMode) {
-        let Some(scope) = self.scope.clone() else { return };
+        let Some(scope) = self.scope.clone() else {
+            return;
+        };
         let provider = self.provider.clone();
         let epoch = self.scope_epoch;
         let read_key = key.clone();
@@ -378,9 +419,11 @@ impl State {
             ticket.abort();
         }
         state.error = None;
-        state.ticket = Some(self.worker.start(ui, async move {
-            provider.read(scope, read_key, mode).await
-        }, move |id, result| Response::Read(epoch, id, key, mode, Box::new(result))));
+        state.ticket = Some(self.worker.start(
+            ui,
+            async move { provider.read(scope, read_key, mode).await },
+            move |id, result| Response::Read(epoch, id, key, mode, Box::new(result)),
+        ));
     }
 
     fn activate_reads(&mut self, ui: &App) {
@@ -388,7 +431,12 @@ impl State {
             return;
         }
         let keys = self.requested();
-        let removed = self.reads.keys().filter(|key| !keys.contains(key)).cloned().collect::<Vec<_>>();
+        let removed = self
+            .reads
+            .keys()
+            .filter(|key| !keys.contains(key))
+            .cloned()
+            .collect::<Vec<_>>();
         for key in removed {
             self.reads.remove(&key);
             self.clear_resource(&key);
@@ -418,7 +466,9 @@ impl State {
     }
 
     fn accept_resource(&mut self, key: &ReadKey, value: SchoolResource) -> bool {
-        let Some(data) = self.data.as_mut() else { return false };
+        let Some(data) = self.data.as_mut() else {
+            return false;
+        };
         match (key, value) {
             (ReadKey::Timetable { .. }, SchoolResource::Timetable(value)) => data.timetable = value,
             (ReadKey::Homework { .. }, SchoolResource::Homework(value)) => data.homework = value,
@@ -432,9 +482,15 @@ impl State {
             (ReadKey::Reports(_), SchoolResource::Reports(value)) => data.reports = value,
             (ReadKey::Attendance, SchoolResource::Attendance(value)) => data.attendance = value,
             (ReadKey::Messages, SchoolResource::Messages(value)) => {
-                self.discussion_search = value.iter().map(|row| {
-                    (row.id.clone(), format!("{} {}", row.subject, row.correspondent).to_lowercase())
-                }).collect();
+                self.discussion_search = value
+                    .iter()
+                    .map(|row| {
+                        (
+                            row.id.clone(),
+                            format!("{} {}", row.subject, row.correspondent).to_lowercase(),
+                        )
+                    })
+                    .collect();
                 data.discussions = value;
             }
             (ReadKey::News, SchoolResource::News(value)) => data.information = value,
@@ -450,15 +506,26 @@ impl State {
     }
 
     fn retry(&mut self, ui: &App) {
-        let keys = self.reads.iter().filter_map(|(key, state)| {
-            state.error.filter(|error| retryable(*error)).map(|_| key.clone())
-        }).collect();
+        let keys = self
+            .reads
+            .iter()
+            .filter_map(|(key, state)| {
+                state
+                    .error
+                    .filter(|error| retryable(*error))
+                    .map(|_| key.clone())
+            })
+            .collect();
         self.refresh_keys(ui, keys);
     }
 
     fn refresh_keys(&mut self, ui: &App, keys: Vec<ReadKey>) {
         for key in keys {
-            if self.reads.get(&key).is_none_or(|state| state.ticket.is_none()) {
+            if self
+                .reads
+                .get(&key)
+                .is_none_or(|state| state.ticket.is_none())
+            {
                 self.start_read(ui, key, ReadMode::Force);
             }
         }
@@ -466,21 +533,33 @@ impl State {
     }
 
     fn read_finished(
-        &mut self, ui: &App, epoch: u64, id: u64, key: ReadKey, mode: ReadMode,
+        &mut self,
+        ui: &App,
+        epoch: u64,
+        id: u64,
+        key: ReadKey,
+        mode: ReadMode,
         result: Result<Resource<SchoolResource>, ProviderError>,
     ) {
-        let Some(state) = self.reads.get_mut(&key) else { return };
-        if epoch != self.scope_epoch || !worker::matches(&state.ticket, id) { return; }
+        let Some(state) = self.reads.get_mut(&key) else {
+            return;
+        };
+        if epoch != self.scope_epoch || !worker::matches(&state.ticket, id) {
+            return;
+        }
         state.ticket = None;
         let previous = state.freshness;
         let mut error = None;
         match result {
             Ok(resource) => {
-                if let Freshness::Stale { cause, .. } = resource.freshness { error = cause; }
+                if let Freshness::Stale { cause, .. } = resource.freshness {
+                    error = cause;
+                }
                 // A replay of stored data must not replace a more recent response.
                 if resource.freshness.supersedes(previous) {
                     if self.accept_resource(&key, resource.data) {
-                        self.reads.get_mut(&key).expect("active read").freshness = Some(resource.freshness);
+                        self.reads.get_mut(&key).expect("active read").freshness =
+                            Some(resource.freshness);
                     } else {
                         error = Some(ProviderError::Unavailable);
                     }
@@ -509,24 +588,44 @@ impl State {
         let pending = self.reads.values().any(|status| status.ticket.is_some());
         let available = self.reads.values().any(|status| status.freshness.is_some());
         let errors = || self.reads.values().filter_map(|status| status.error);
-        let error = errors()
-            .min_by_key(|error| error_key(*error));
-        let age = self.reads.values().filter_map(|status| status.freshness?.fetched_at()).min();
+        let error = errors().min_by_key(|error| error_key(*error));
+        let age = self
+            .reads
+            .values()
+            .filter_map(|status| status.freshness?.fetched_at())
+            .min();
         let home = self.destination == "home";
         session.set_loading(pending && !available && self.detail.is_none() && self.draft.is_none());
         session.set_refreshing(pending && available);
-        session.set_error(if !pending && !available { error.map(|error| t(error_key(error))).unwrap_or_default() } else { SharedString::default() });
+        session.set_error(if !pending && !available {
+            error.map(|error| t(error_key(error))).unwrap_or_default()
+        } else {
+            SharedString::default()
+        });
         session.set_can_retry(errors().any(retryable));
-        session.set_offline((available && errors().any(|error| error == ProviderError::Offline))
-            .then(|| t("no-network")).unwrap_or_default());
+        session.set_offline(
+            (available && errors().any(|error| error == ProviderError::Offline))
+                .then(|| t("no-network"))
+                .unwrap_or_default(),
+        );
         session.set_resource_issue(if available || home && pending {
-            errors().filter(|error| *error != ProviderError::Offline)
+            errors()
+                .filter(|error| *error != ProviderError::Offline)
                 .min_by_key(|error| error_key(*error))
-                .map(|error| t(error_key(error))).unwrap_or_default()
-        } else { SharedString::default() });
-        session.set_cache_age(age.map(|fetched_at| {
-            count("cached-age", (chrono::Utc::now() - fetched_at).num_minutes().max(0))
-        }).unwrap_or_default());
+                .map(|error| t(error_key(error)))
+                .unwrap_or_default()
+        } else {
+            SharedString::default()
+        });
+        session.set_cache_age(
+            age.map(|fetched_at| {
+                count(
+                    "cached-age",
+                    (chrono::Utc::now() - fetched_at).num_minutes().max(0),
+                )
+            })
+            .unwrap_or_default(),
+        );
     }
 
     fn render(&self, ui: &App) {
@@ -602,14 +701,20 @@ impl State {
     fn select_scope(&mut self, ui: &App, account: String, child: Option<String>) {
         self.clear_scope(ui);
         self.account = account;
-        self.child = child.or_else(|| {
-            self.account_info()
-                .filter(|account| !account.parent && account.children.len() == 1)
-                .map(|account| account.children[0].id.clone())
-        }).unwrap_or_default();
+        self.child = child
+            .or_else(|| {
+                self.account_info()
+                    .filter(|account| !account.parent && account.children.len() == 1)
+                    .map(|account| account.children[0].id.clone())
+            })
+            .unwrap_or_default();
         if self.identity().is_some() {
-            self.scope = Some(Scope { account: self.account.clone(), child: self.child.clone() });
-            self.remembered_children.insert(self.account.clone(), self.child.clone());
+            self.scope = Some(Scope {
+                account: self.account.clone(),
+                child: self.child.clone(),
+            });
+            self.remembered_children
+                .insert(self.account.clone(), self.child.clone());
             self.data = Some(SchoolData::default());
             self.setup.clear();
         } else if self.account_info().is_some() {
@@ -631,14 +736,25 @@ impl State {
 
     fn start(&mut self, ui: &App) {
         let provider = self.provider.clone();
-        self.startup = Some(self.worker.start(ui, async move {
-            let (startup, roster) = tokio::join!(provider.startup(), provider.accounts());
-            Ok((startup.unwrap_or_default(), roster?.data))
-        }, Response::Startup));
+        self.startup = Some(self.worker.start(
+            ui,
+            async move {
+                let (startup, roster) = tokio::join!(provider.startup(), provider.accounts());
+                Ok((startup.unwrap_or_default(), roster?.data))
+            },
+            Response::Startup,
+        ));
     }
 
-    fn startup_finished(&mut self, ui: &App, id: u64, result: Result<(Startup, Vec<ClientInfo>), ProviderError>) {
-        if !worker::matches(&self.startup, id) { return; }
+    fn startup_finished(
+        &mut self,
+        ui: &App,
+        id: u64,
+        result: Result<(Startup, Vec<ClientInfo>), ProviderError>,
+    ) {
+        if !worker::matches(&self.startup, id) {
+            return;
+        }
         self.startup = None;
         match result {
             Ok((startup, roster)) => {
@@ -648,11 +764,14 @@ impl State {
                     seed: startup.theme_seed.filter(|i| *i < theme::SEEDS.len()),
                     reduced: startup.reduced_motion,
                 };
-                if let Some(language) = startup.language { self.apply_locale(ui, &language); }
+                if let Some(language) = startup.language {
+                    self.apply_locale(ui, &language);
+                }
                 self.apply_appearance(ui);
                 self.default_account = startup.account.clone().unwrap_or_default();
                 if let Some(target) = self.pending_intent.take().filter(|target| {
-                    self.identity_for(&target.scope.account, &target.scope.child).is_some()
+                    self.identity_for(&target.scope.account, &target.scope.child)
+                        .is_some()
                 }) {
                     self.receive_intent(ui, target);
                 } else if let Some(account) = startup.account {
@@ -689,7 +808,9 @@ impl State {
     }
 
     fn persist(&mut self, ui: &App) {
-        if self.mode != Mode::Production || self.startup.is_some() { return; }
+        if self.mode != Mode::Production || self.startup.is_some() {
+            return;
+        }
         if self.save_busy {
             self.save_again = true;
             return;
@@ -699,7 +820,11 @@ impl State {
         let can_restore = self.temporary_account.as_deref() != Some(&self.account);
         let startup = Startup {
             account: (can_restore && !self.account.is_empty()).then(|| self.account.clone()),
-            child: if can_restore { self.scope.as_ref().map(|scope| scope.child.clone()) } else { None },
+            child: if can_restore {
+                self.scope.as_ref().map(|scope| scope.child.clone())
+            } else {
+                None
+            },
             route: self.current_route(),
             language: Some(self.language.clone()),
             periods: self.periods.clone(),
@@ -712,7 +837,11 @@ impl State {
             reduced_motion: self.appearance.reduced,
         };
         let provider = self.provider.clone();
-        self.worker.detached(ui, async move { provider.save_startup(startup).await }, |_, result| Response::Saved(result));
+        self.worker.detached(
+            ui,
+            async move { provider.save_startup(startup).await },
+            |_, result| Response::Saved(result),
+        );
     }
 
     fn received(&mut self, ui: &App) {
@@ -721,8 +850,12 @@ impl State {
                 Response::Startup(id, result) => self.startup_finished(ui, id, result),
                 Response::Saved(result) => {
                     self.save_busy = false;
-                    if let Err(error) = result { self.snack(ui, error_key(error)); }
-                    if self.save_again { self.persist(ui); }
+                    if let Err(error) = result {
+                        self.snack(ui, error_key(error));
+                    }
+                    if self.save_again {
+                        self.persist(ui);
+                    }
                 }
                 Response::Read(epoch, id, key, mode, result) => {
                     self.read_finished(ui, epoch, id, key, mode, *result);
@@ -759,7 +892,9 @@ fn error_key(error: ProviderError) -> &'static str {
         ProviderError::Forbidden => "access-denied",
         ProviderError::Unsupported => "feature-unavailable",
         ProviderError::Timeout => "request-timeout",
-        ProviderError::Unavailable | ProviderError::CacheMiss | ProviderError::TaskFailed => "resource-unavailable",
+        ProviderError::Unavailable | ProviderError::CacheMiss | ProviderError::TaskFailed => {
+            "resource-unavailable"
+        }
     }
 }
 
@@ -774,13 +909,18 @@ pub fn boot_with_provider(ui: &App, provider: Arc<dyn DataProvider>) -> anyhow::
 }
 
 /// Starts with an optional cold notification tap, held until account validation.
-pub fn boot_with_target(ui: &App, provider: Arc<dyn DataProvider>, target: Option<NotificationTarget>) -> anyhow::Result<()> {
+pub fn boot_with_target(
+    ui: &App,
+    provider: Arc<dyn DataProvider>,
+    target: Option<NotificationTarget>,
+) -> anyhow::Result<()> {
     setup_controller(ui, provider, Mode::Production, target)
 }
 
 /// Delivers a notification tap on the Slint event thread after startup.
 pub fn deliver_notification(ui: &App, target: &NotificationTarget) -> anyhow::Result<()> {
-    ui.global::<Backend>().invoke_notification(serde_json::to_string(target)?.into());
+    ui.global::<Backend>()
+        .invoke_notification(serde_json::to_string(target)?.into());
     Ok(())
 }
 
@@ -789,9 +929,19 @@ pub fn appearance_changed(ui: &App) {
     ui.global::<Backend>().invoke_appearance_changed();
 }
 
-fn setup_controller(ui: &App, provider: Arc<dyn DataProvider>, mode: Mode, target: Option<NotificationTarget>) -> anyhow::Result<()> {
+fn setup_controller(
+    ui: &App,
+    provider: Arc<dyn DataProvider>,
+    mode: Mode,
+    target: Option<NotificationTarget>,
+) -> anyhow::Result<()> {
     let backend = ui.global::<Backend>();
-    if backend.get_initialized() { return Ok(()); }
+    if backend.get_initialized() {
+        return Ok(());
+    }
+    if cfg!(target_os = "android") && mode != Mode::Preview {
+        ui.set_platform_font_base(14.0);
+    }
     let state = Rc::new(RefCell::new(State::new(provider, mode)?));
     ui.global::<Tr>().on_get(|_language, key| t(&key));
     {
@@ -800,7 +950,11 @@ fn setup_controller(ui: &App, provider: Arc<dyn DataProvider>, mode: Mode, targe
         state.apply_locale(ui, &language);
         state.apply_appearance(ui);
         state.pending_intent = target.or_else(|| {
-            if mode == Mode::Production { state.take_platform_link() } else { None }
+            if mode == Mode::Production {
+                state.take_platform_link()
+            } else {
+                None
+            }
         });
     }
     macro_rules! callback {
@@ -825,16 +979,45 @@ fn setup_controller(ui: &App, provider: Arc<dyn DataProvider>, mode: Mode, targe
     callback!(on_back, [], State::back, false);
     callback!(on_select, [index], State::select);
     callback!(on_step, [offset], State::step);
-    callback!(on_finish_navigation, [page], |state: &mut State, ui, page: SharedString| state.navigate(ui, &page, true));
-    callback!(on_navigate, [page], |state: &mut State, ui, page: SharedString| state.transition(ui, &page));
-    callback!(on_action, [action, id], |state: &mut State, ui, action: SharedString, id: SharedString| state.action(ui, &action, &id));
-    callback!(on_edit, [key, value], |state: &mut State, ui, key: SharedString, value: SharedString| state.edit(ui, &key, &value));
-    callback!(on_notification, [value], |state: &mut State, ui, value: SharedString| {
-        if let Ok(target) = serde_json::from_str(&value) { state.receive_intent(ui, target); }
-    });
-    callback!(on_appearance_changed, [], |state: &mut State, ui| state.apply_appearance(ui));
+    callback!(
+        on_finish_navigation,
+        [page],
+        |state: &mut State, ui, page: SharedString| state.navigate(ui, &page, true)
+    );
+    callback!(
+        on_navigate,
+        [page],
+        |state: &mut State, ui, page: SharedString| state.transition(ui, &page)
+    );
+    callback!(
+        on_action,
+        [action, id],
+        |state: &mut State, ui, action: SharedString, id: SharedString| state
+            .action(ui, &action, &id)
+    );
+    callback!(
+        on_edit,
+        [key, value],
+        |state: &mut State, ui, key: SharedString, value: SharedString| state
+            .edit(ui, &key, &value)
+    );
+    callback!(
+        on_notification,
+        [value],
+        |state: &mut State, ui, value: SharedString| {
+            if let Ok(target) = serde_json::from_str(&value) {
+                state.receive_intent(ui, target);
+            }
+        }
+    );
+    callback!(on_appearance_changed, [], |state: &mut State, ui| state
+        .apply_appearance(ui));
     if mode == Mode::Preview {
-        callback!(on_capture, [page], |state: &mut State, ui, page: SharedString| state.capture(ui, &page));
+        callback!(
+            on_capture,
+            [page],
+            |state: &mut State, ui, page: SharedString| state.capture(ui, &page)
+        );
     }
     backend.set_initialized(true);
     {
@@ -851,23 +1034,29 @@ fn setup_controller(ui: &App, provider: Arc<dyn DataProvider>, mode: Mode, targe
     if mode != Mode::Preview {
         let weak = ui.as_weak();
         let controller = Rc::downgrade(&state);
-        state.borrow().clock.start(TimerMode::Repeated, Duration::from_secs(30), move || {
-            if let (Some(ui), Some(state)) = (weak.upgrade(), controller.upgrade()) {
-                state.borrow_mut().clock_tick(&ui);
-            }
-        });
+        state
+            .borrow()
+            .clock
+            .start(TimerMode::Repeated, Duration::from_secs(30), move || {
+                if let (Some(ui), Some(state)) = (weak.upgrade(), controller.upgrade()) {
+                    state.borrow_mut().clock_tick(&ui);
+                }
+            });
     }
     if state.borrow().mode == Mode::Production {
         let weak = ui.as_weak();
         let controller = Rc::downgrade(&state);
-        state.borrow().links.start(TimerMode::Repeated, Duration::from_millis(500), move || {
-            if let (Some(ui), Some(state)) = (weak.upgrade(), controller.upgrade()) {
-                let mut state = state.borrow_mut();
-                if let Some(target) = state.take_platform_link() {
-                    state.receive_intent(&ui, target);
+        state
+            .borrow()
+            .links
+            .start(TimerMode::Repeated, Duration::from_millis(500), move || {
+                if let (Some(ui), Some(state)) = (weak.upgrade(), controller.upgrade()) {
+                    let mut state = state.borrow_mut();
+                    if let Some(target) = state.take_platform_link() {
+                        state.receive_intent(&ui, target);
+                    }
                 }
-            }
-        });
+            });
     }
     Ok(())
 }

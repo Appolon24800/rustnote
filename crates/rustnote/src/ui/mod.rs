@@ -53,7 +53,11 @@ pub(crate) fn icon(name: &str) -> slint::Image {
         "leaf" => include_bytes!("../../../../ui/icons/leaf.svg"),
         _ => return slint::Image::default(),
     };
-    ICONS.with(|icons| icons.borrow_mut().entry(svg)
-        .or_insert_with(|| slint::Image::load_from_svg_data(svg).expect("embedded symbol"))
-        .clone())
+    ICONS.with(|icons| {
+        icons
+            .borrow_mut()
+            .entry(svg)
+            .or_insert_with(|| slint::Image::load_from_svg_data(svg).expect("embedded symbol"))
+            .clone()
+    })
 }
