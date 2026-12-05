@@ -23,7 +23,6 @@ rsa = { workspace = true }
 flate2 = { workspace = true }
 regex = { workspace = true }
 scraper = { workspace = true }
-log = { workspace = true }
 rand = { workspace = true }
 
 [dev-dependencies]

@@ -24,4 +24,3 @@ serde = { workspace = true }
 chrono = { workspace = true }
 url = { workspace = true }
 async-trait = { workspace = true }
-reqwest = { workspace = true }
