@@ -102,7 +102,7 @@ fn start_object(html: &str) -> Option<Map<String, Value>> {
     found
 }
 
-fn script_calls(mut source: &str) -> impl Iterator<Item = Option<Map<String, Value>>> {
+fn script_calls(mut source: &str) -> impl Iterator<Item = Option<Map<String, Value>>> + '_ {
     std::iter::from_fn(move || {
         while let Some(byte) = source.as_bytes().first() {
             if let Some(comment) = source.strip_prefix("//") {

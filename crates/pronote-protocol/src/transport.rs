@@ -1055,6 +1055,39 @@ mod tests {
         Url::parse(text).unwrap()
     }
 
+    #[tokio::test]
+    async fn reqwest_counts_http_gzip_output_before_buffering_it() {
+        use flate2::write::GzEncoder;
+        use std::io::{BufRead, BufReader, Write};
+        use std::net::TcpListener;
+
+        let mut compressor = GzEncoder::new(Vec::new(), flate2::Compression::default());
+        compressor.write_all(&[b'x'; 2048]).unwrap();
+        let compressed = compressor.finish().unwrap();
+        let limit = 1024;
+        assert!(compressed.len() < limit);
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let address = url(&format!("http://{}/", listener.local_addr().unwrap()));
+        let server = std::thread::spawn(move || {
+            let (mut stream, _) = listener.accept().unwrap();
+            stream.set_read_timeout(Some(Duration::from_secs(2))).unwrap();
+            let mut reader = BufReader::new(&stream);
+            loop {
+                let mut line = Vec::new();
+                if reader.read_until(b'\n', &mut line).unwrap() == 0 || line == b"\r\n" {
+                    break;
+                }
+            }
+            write!(stream, "HTTP/1.1 200 OK\r\nContent-Encoding: gzip\r\nContent-Length: {}\r\nConnection: close\r\n\r\n", compressed.len()).unwrap();
+            stream.write_all(&compressed).unwrap();
+        });
+        let transport = ReqwestTransportBuilder::new().timeout(Some(Duration::from_secs(3))).build().unwrap();
+        let mut request = Request::get(address).for_instance(true);
+        request.response_limit = limit;
+        assert_eq!(transport.request(request).await.unwrap_err(), Error::ResponseTooLarge { limit });
+        server.join().unwrap();
+    }
+
     #[test]
     fn response_budget_counts_decoded_chunks_before_copying_them() {
         let mut body = Vec::new();

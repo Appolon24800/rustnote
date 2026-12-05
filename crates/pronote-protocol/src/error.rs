@@ -4,7 +4,7 @@
 pub type Result<T> = std::result::Result<T, Error>;
 
 /// Everything that can go wrong while talking to a PRONOTE instance.
-#[derive(Debug, PartialEq, Eq, thiserror::Error)]
+#[derive(PartialEq, Eq, thiserror::Error)]
 pub enum Error {
     /// A network-level failure: DNS, TLS, timeout, connection reset.
     #[error("network error: {0}")]
@@ -115,6 +115,12 @@ pub enum Error {
     InvalidPin,
 }
 
+impl std::fmt::Debug for Error {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        std::fmt::Display::fmt(self, formatter)
+    }
+}
+
 impl Error {
     /// Builds an error from the numeric code. Server-supplied text is discarded.
     pub fn from_server_error(
@@ -174,6 +180,18 @@ impl Error {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn legacy_error_fields_do_not_print_untrusted_text() {
+        let private = "PRIVATE-RESPONSE";
+        for error in [
+            Error::Http { status: 500, body: private.into() },
+            Error::Server { code: 99, title: private.into(), message: private.into() },
+            Error::from_server_error(25, private, private),
+        ] {
+            assert!(!format!("{error} {error:?} {error:#?}").contains(private));
+        }
+    }
 
     #[test]
     fn server_error_codes_map_to_typed_errors() {
