@@ -4,9 +4,17 @@ on:
   push:
     branches: [main]
   pull_request:
+  workflow_dispatch:
+
+# A newer push to the same branch or pull request replaces the run in
+# progress. A run of main is never cancelled.
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: "${{ github.ref != 'refs/heads/main' }}"
 
 # The build needs no credentials: the debug APK is signed with the debug key.
-permissions: contents: read
+permissions:
+  contents: read
 
 env:
   CARGO_TERM_COLOR: always
@@ -55,3 +63,7 @@ jobs:
           name: rustnote-debug-x86_64
           path: dist/*.apk
           if-no-files-found: error
+      # The release build type has source sets of its own: check that they
+      # compile too, with the library the debug build made.
+      - name: Compile the release variant
+        run: scripts/build-android.sh --apk-only --abi x86_64
