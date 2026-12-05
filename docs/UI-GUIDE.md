@@ -17,7 +17,19 @@ school search.
 Set `RUSTNOTE_START=demo` for the fictional demo. Set `RUSTNOTE_MOCK=offline`
 or `RUSTNOTE_MOCK=error` to simulate connectivity problems with those records.
 On desktop, `RUSTNOTE_DEMO=1` starts the public PRONOTE demo in an isolated
-in-memory store. That mode uses one read-only login per process.
+in-memory store. That mode uses one read-only login per process and offers
+no write.
+
+A `rustnote://<page>` link and a notification target open their page in the
+active account. The controller takes the link the platform holds every
+500 ms. While no active account can take it, the controller reads the saved
+accounts again before it sets the link aside, because the platform can save
+an account under a running welcome screen. `app::open_page` opens a page link
+on the Slint thread for a platform that pushes its links.
+
+Nothing on the start path calls `Services::web_user_agent()`. Its first call
+in a process initialises the WebView and takes up to three seconds, so it
+belongs in an ENT or browser step only.
 
 ## Structure
 
@@ -43,6 +55,11 @@ in-memory store. That mode uses one read-only login per process.
 - `app/timetable.rs` projects the school's slot boundaries and separate lanes
   for concurrent lessons. Supply the instance clock from `SchoolClock` and
   leave unusable slot data empty to select the day list.
+- `app/live` is the production provider: accounts, sign-in by address and by
+  QR code, scoped repository reads and writes, report files and the startup
+  record. `app/live/tests.rs` replays it over a mock transport that answers
+  from the demonstration captures. `RUSTNOTE_REPLAY_TRACE=1` lists every call
+  that mock answers.
 
 ## Provide live school data
 
@@ -57,20 +74,40 @@ The first read of a page uses `CacheOnly`, followed by `Normal`. The initial
 restored page and manual refresh use `Force`. The home timeline uses
 `Repository::home`. The timetable uses inclusive local dates and the school's
 slot boundaries. If the grid cannot place every lesson, the timetable
-shows a day list. The instance clock advances by elapsed time and has a saved
-anchor for offline startup.
+shows a day list. The captured answer of the demonstration instance carries
+no slot boundaries, so its timetable is a day list. The instance clock
+advances by elapsed time and has a saved anchor for offline startup.
 
 Theme, colour, language, sync interval, notification categories and the
 remembered destination use a non-secret startup record in the cache.
 The Android sync worker already posts scoped notification links. Notification
 category choices are saved for the worker to consume.
 
-Current-session actions need the repository's one-shot session methods.
-The interface disables homework changes, marking news or messages read,
-poll responses, and sending or replying to messages. Lesson and discussion
-details use the one-shot adapter when it is present. Older builds can show
-the timetable and discussion summaries. Report PDFs can open on desktop. Published attachment downloads and Android file opening need
-the repository's attachment resolver and a private Android file provider.
+The repository sends a selection or a change once, on the session that
+supplied its references. The provider advertises the writes that command
+covers: homework done and undone from the student space, news marked read,
+and a new message when the account may write to teachers or to the staff.
+The outcome is typed. A refusal or a blocked delivery keeps the draft of a
+message. A lost response after a send leaves it uncertain and blocks another
+send in that scope for the process.
+
+The repository changes the done state of an assignment only where the
+official client shows its switch, not for work handed in online. The
+assignment carries `manual_switch`. Its row shows the state with the box
+dimmed and its sheet has no action. The teacher read gives the message
+action to the recipients of the current session only and lists the other
+staff of the school among them. A reply carries the discussion it answers
+and has no repository command: `DataProvider::can_reply` is false for the
+live provider, which leaves the reply action out. Lesson and discussion
+details read through the one-shot adapter. Report PDFs open on desktop.
+Published attachment downloads need `SessionApi::download_attachment`, and
+Android file opening needs a private file provider.
+
+A dated `PageCahierDeTexte` request is answered by the demonstration
+instance with the assignments still to come on its own clock, whichever
+weeks were asked for. The window around the school date therefore comes
+back empty there. When it holds nothing, the provider shows the assignments
+of the home page and resolves a write on one of them there.
 
 ## Add a screen
 
@@ -94,7 +131,7 @@ RUSTNOTE_PREVIEW_SCALE=1 RUSTNOTE_PREVIEW_ONLY=home,home-dark,home-en,home-es-na
   cargo run -p rustnote -- --screenshot /tmp/rustnote-captures
 RUSTNOTE_LANG=it RUSTNOTE_DARK=1 RUSTNOTE_ACCENT=006a60 \
   cargo run -p rustnote -- --screenshot /tmp/rustnote-italian
-RUSTNOTE_DEMO=1 cargo run -p rustnote -- --screenshot /tmp/rustnote-live-captures
+RUSTNOTE_LANG=fr RUSTNOTE_DEMO=1 cargo run -p rustnote -- --screenshot /tmp/rustnote-live-captures
 ```
 
 The renderer writes one PNG per named state. Its default scale is 2, which
@@ -102,10 +139,16 @@ gives 824 × 1830 for a 412 × 915 window. It prepares the state with
 the mock fixtures, then advances the Slint clock before taking each capture.
 `home-dark` forces dark mode and `home-en` forces English. `home-es-narrow`
 uses a 320 × 640 window, a long establishment name and 150% typography in Spanish.
-The public demo writes `home-live`, `timetable-live`, `homework-live`,
-`grades-live`, `attendance-live`, `messages-live` and `menus-live` after
-the production controller finishes loading each page. The demo can return
-empty lists for some pages.
+`home-safe-area` shows the layout under a 28 px status bar and a 24 px
+navigation bar.
+
+The public demo signs in once and writes `home-live`, `timetable-live`,
+`homework-live`, `grades-live`, `attendance-live`, `messages-live` and
+`menus-live`, then `skills-live`, `reports-live`, `teachers-live` and
+`identity-live`, each once the production controller finished loading its
+page. A page the instance refuses is reported at the end and costs its own
+capture only. `RUSTNOTE_LANG` chooses the language of a capture. The demo
+can return empty lists for some pages.
 
 ## Adjust appearance and language
 
@@ -113,28 +156,55 @@ empty lists for some pages.
 System mode reads dark mode and the wallpaper colour through `Services`.
 Choose a preset seed in Settings to use that colour instead. Rust assigns the
 active roles to `Palette` and applies the reduced-motion preference to
-`Motion.reduced`. The production provider persists these choices with the non-secret startup
-state. The platform may call
-`app::appearance_changed` when the system appearance changes.
+`Motion.reduced`. The production provider persists these choices with the
+non-secret startup state. The controller registers the look handler of
+`Services` itself: a look change reapplies the theme and the safe area.
 
 Slint bindings call `Tr.text`, which passes the current language to Rust.
 Rust reads the same catalogue for formatted dates and totals and rebuilds
 those models, including open details, when the language changes. The app
 uses `pronote_i18n`'s Fluent bundles for every translation. Counts pass their
 selector name and display value separately because the shared loader
-currently accepts only string arguments. School records keep their original language. Update
-`ui/fonts/coverage.slint` if a new language needs more glyphs or a new type
-size needs bitmap coverage. The software renderer reads those samples at
-build time because catalogue text is available at runtime.
+currently accepts only string arguments. School records keep their original
+language. Update `ui/fonts/coverage.slint` if a new language needs more glyphs
+or a new type size needs bitmap coverage. The software renderer reads those
+samples at build time because catalogue text is available at runtime.
+
+## Keep clear of the system bars
+
+On Android 15 and newer the window is edge to edge. `ui/app.slint` takes
+`safe-top` and `safe-bottom` in logical pixels: the shell starts below the
+first and ends above the last, and every overlay stays inside the shell.
+The controller divides `Services::safe_area_top()` and
+`Services::safe_area_bottom()` by the scale factor of the window at boot,
+when the safe area changes and when the system look changes, since a new
+display density moves that factor. The window background takes the tone of
+the app bar.
 
 ## Platform and repository follow-up
 
-The session adapter in `pronote-core` still needs the protocol's one-shot
-calls and top-level write report. Its attachment hook must use
-`Session::attachment_url` and `Session::download` with the same session and
-generation. When those methods are ready, update the matching availability
-constants in `app/live/mod.rs`. Discussion replies, read acknowledgements
-and survey votes need their own repository commands.
+- `SessionApi::download_attachment` still answers `Unsupported`. Its
+  implementation belongs to the data layer: build the URL with
+  `Session::attachment_url` and fetch it with `Session::download` on the
+  same session and generation. `ATTACHMENT_AVAILABLE` in `app/live/mod.rs`
+  then turns the attachment path on.
+- The report of a refused or blocked send travels in `RapportSaisie`.
+  `SessionApi::call_once_at_generation` returns `dataSec.data` alone, and
+  `Repository::write` looks for `RapportSaisie` inside that data. A report
+  the instance puts beside the data is lost, and the send then counts as
+  accepted. The protocol has to carry the report in `Reply`, and the adapter
+  has to hand it to the repository.
+- The inbox publishes `messagerieDesactivee`. The send right does not follow
+  it yet; the instance refuses the send instead.
+- Discussion replies, read acknowledgements and survey votes need their own
+  repository commands.
+- Android needs a service that writes an authenticated download to the app's
+  private cache and returns a FileProvider URI. Opening or sharing that URI
+  requires a MIME type and a temporary read grant. The controller already
+  accepts a content URI. Keep account PIN continuation and mobile token
+  replacement in the account and session layers so startup and background
+  sync use the same credentials. The worker also needs the explicit PRONOTE
+  sign-in page option when restoring a QR account on a delegated instance.
 
 To apply notification preferences, read the startup row in the sync worker.
 A deliberately muted change should be acknowledged so it does not appear
@@ -165,11 +235,3 @@ when the family enables the category again.
 +        }
 +        match stores.services.notify(notification) {
 ```
-
-Android needs a service that writes an authenticated download to the app's
-private cache and returns a FileProvider URI. Opening or sharing that URI
-requires a MIME type and a temporary read grant. The controller already
-accepts a content URI. Keep account PIN continuation and mobile token
-replacement in the account and session layers so startup and background
-sync use the same credentials. The worker also needs the explicit PRONOTE
-sign-in page option when restoring a QR account on a delegated instance.
