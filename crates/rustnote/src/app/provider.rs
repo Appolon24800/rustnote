@@ -1,6 +1,6 @@
 //! Scoped, object-safe boundary between the controller and the repository.
 
-use std::{future::Future, path::PathBuf, pin::Pin};
+use std::{future::Future, path::PathBuf, pin::Pin, time::Instant};
 
 use chrono::{NaiveDate, NaiveDateTime};
 use serde::{Deserialize, Serialize};
@@ -69,6 +69,32 @@ pub enum ProviderError {
 
 /// A sendable operation, polled on the application's worker runtime.
 pub type Request<'a, T> = Pin<Box<dyn Future<Output = Result<T, ProviderError>> + Send + 'a>>;
+
+/// Advances a school-local server timestamp using elapsed time, independent of
+/// the device's time zone and wall-clock changes.
+pub struct SchoolClock {
+    local: NaiveDateTime,
+    observed_at: Instant,
+}
+
+impl SchoolClock {
+    /// Anchors the clock to the instance response and when it was received.
+    /// Demonstration instances can publish a different calendar from the server.
+    pub fn from_instance(
+        params: &pronote_protocol::session::InstanceParams,
+        observed_at: Instant,
+    ) -> Option<Self> {
+        Some(Self { local: params.demo_date.or(params.server_date)?, observed_at })
+    }
+
+    /// Returns school-local time for an elapsed-time observation.
+    pub fn at(&self, instant: Instant) -> NaiveDateTime {
+        chrono::Duration::from_std(instant.saturating_duration_since(self.observed_at))
+            .ok()
+            .and_then(|elapsed| self.local.checked_add_signed(elapsed))
+            .unwrap_or(self.local)
+    }
+}
 
 /// The school tabs with independent period metadata.
 #[derive(Clone, Copy, Debug, Eq, Hash, PartialEq, Serialize, Deserialize)]
@@ -237,9 +263,7 @@ pub trait DataProvider: Send + Sync {
 
     /// Supplies a school-local clock, including the demo instance's clock offset.
     /// This synchronous accessor must not do I/O.
-    fn school_now(&self, _scope: Option<&Scope>) -> NaiveDateTime {
-        chrono::Local::now().naive_local()
-    }
+    fn school_now(&self, scope: Option<&Scope>) -> NaiveDateTime;
 
     /// Whether this provider supports adding an account by address.
     fn can_connect(&self) -> bool { false }
@@ -268,5 +292,9 @@ impl DataProvider for UnconfiguredProvider {
 
     fn read(&self, _: Scope, _: ReadKey, _: ReadMode) -> Request<'_, Resource<SchoolResource>> {
         Box::pin(async { Err(ProviderError::Unsupported) })
+    }
+
+    fn school_now(&self, _: Option<&Scope>) -> NaiveDateTime {
+        chrono::Local::now().naive_local()
     }
 }

@@ -104,6 +104,7 @@ struct State {
     periods: HashMap<PeriodTab, String>,
     week: i32,
     day: usize,
+    last_school_day: Option<NaiveDate>,
     day_list: bool,
     filter: usize,
     menu_day: usize,
@@ -168,6 +169,7 @@ impl State {
             periods: HashMap::new(),
             week: 0,
             day: 0,
+            last_school_day: None,
             day_list: false,
             filter: 0,
             menu_day: 0,
@@ -254,10 +256,36 @@ impl State {
     }
 
     fn reset_calendar(&mut self) {
-        let weekday = self.today().weekday().num_days_from_monday() as usize;
+        let today = self.today();
+        let weekday = today.weekday().num_days_from_monday() as usize;
+        self.last_school_day = Some(today);
         self.week = 0;
         self.day = weekday;
         self.menu_day = weekday.min(4);
+    }
+
+    fn clock_tick(&mut self, ui: &App) {
+        if self.scope.is_none() {
+            return;
+        }
+        let today = self.today();
+        let previous = self.last_school_day.replace(today);
+        let day_changed = previous != Some(today);
+        if day_changed {
+            if self.week == 0 && previous.is_some_and(|date| {
+                self.day == date.weekday().num_days_from_monday() as usize
+            }) {
+                self.day = today.weekday().num_days_from_monday() as usize;
+            }
+            self.activate_reads(ui);
+        }
+        match self.destination.as_str() {
+            "home" => view::home(ui, self, self.data.as_ref().expect("active school data")),
+            "timetable" => view::week(ui, self, self.data.as_ref().expect("active school data")),
+            _ if day_changed => self.render(ui),
+            _ => {}
+        }
+        self.render_status(ui);
     }
 
     fn period_tab(&self) -> Option<PeriodTab> {
@@ -797,11 +825,7 @@ fn setup_controller(ui: &App, provider: Arc<dyn DataProvider>, mode: Mode, targe
         let controller = Rc::downgrade(&state);
         state.borrow().clock.start(TimerMode::Repeated, Duration::from_secs(30), move || {
             if let (Some(ui), Some(state)) = (weak.upgrade(), controller.upgrade()) {
-                let mut state = state.borrow_mut();
-                if state.scope.is_some() {
-                    state.activate_reads(&ui);
-                    state.render(&ui);
-                }
+                state.borrow_mut().clock_tick(&ui);
             }
         });
     }

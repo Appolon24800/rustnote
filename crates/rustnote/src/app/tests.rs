@@ -307,6 +307,20 @@ fn irregular_timetable_resolves_ends_and_separates_overlaps() {
 }
 
 #[test]
+fn clock_advances_the_instances_local_date_through_midnight() {
+    let local = mock::today().and_hms_opt(23, 59, 0).unwrap();
+    let observed_at = Instant::now();
+    let params = pronote_protocol::session::InstanceParams {
+        demo_date: Some(local),
+        server_date: Some(local - Days::new(1)),
+        ..Default::default()
+    };
+    let clock = SchoolClock::from_instance(&params, observed_at).unwrap();
+    assert_eq!(clock.at(observed_at), local);
+    assert_eq!(clock.at(observed_at + Duration::from_secs(60)).date(), local.date().succ_opt().unwrap());
+}
+
+#[test]
 fn credentials_do_not_format_secrets() {
     let value = Credentials { password: "my-secret".into(), username: "my-login".into(), ..Credentials::default() };
     let debug = format!("{value:?}");
