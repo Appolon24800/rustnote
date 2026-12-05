@@ -163,12 +163,12 @@ fn info(services: &Arc<dyn Services>) -> Result<String, String> {
 }
 
 fn look(services: &Arc<dyn Services>) -> Result<String, String> {
-    let services = Arc::clone(services);
+    let current = Arc::clone(services);
     services.on_look_changed(Arc::new(move || {
         log::info!(
             "probe look changed: dark {} accent {}",
-            services.is_dark_mode(),
-            services
+            current.is_dark_mode(),
+            current
                 .accent_color_argb()
                 .map_or_else(|| "none".to_owned(), |argb| format!("#{argb:08X}"))
         );
