@@ -813,7 +813,11 @@ impl Session {
         } else if matches!(credentials, Credentials::Password { pour_ent: true, .. }) {
             // Ent credentials are for the issuer. Re-login uses the instance
             // cookie and a new pair of delegated credentials.
-            Some(Credentials::Password { identifiant: String::new(), password: String::new(), pour_ent: true })
+            Some(Credentials::Password {
+                identifiant: String::new(),
+                password: String::new(),
+                pour_ent: true,
+            })
         } else {
             let mut retained = credentials.with_mobile_token(info.mobile_token.as_deref());
             match &mut retained {
@@ -842,13 +846,19 @@ impl Session {
         let pour_ent = matches!(credentials, Credentials::Password { pour_ent: true, .. });
         let delegated = if pour_ent {
             if self.attributes.delegated_credentials().is_none() {
-                return Err(Error::AuthFailed("the espace page carries no complete delegated credentials".into()));
+                return Err(Error::AuthFailed(
+                    "the espace page carries no complete delegated credentials".into(),
+                ));
             }
-            self.attributes.ent_identifiant.take().zip(self.attributes.ent_password.take())
+            self.attributes
+                .ent_identifiant
+                .take()
+                .zip(self.attributes.ent_password.take())
         } else {
             None
         };
-        let (mut identifiant, password) = delegated.as_ref()
+        let (mut identifiant, password) = delegated
+            .as_ref()
             .map(|(login, password)| (login.as_str(), password.as_str()))
             .unwrap_or_else(|| (credentials.login(), credentials.secret()));
         let app_uuid = credentials.app_uuid().unwrap_or_default();
@@ -877,7 +887,11 @@ impl Session {
             .await?;
         // Mobile enrollment can supply the account's canonical login.
         if qr_mode || token_mode {
-            if let Some(login) = identified.get("login").and_then(Value::as_str).filter(|login| !login.is_empty()) {
+            if let Some(login) = identified
+                .get("login")
+                .and_then(Value::as_str)
+                .filter(|login| !login.is_empty())
+            {
                 identifiant = login;
             }
         }
@@ -1185,7 +1199,13 @@ impl Session {
             function,
             status: response.status,
         };
-        let mut answer = response.json().map_err(|_| if suspended() { Error::IpSuspended } else { malformed() })?;
+        let mut answer = response.json().map_err(|_| {
+            if suspended() {
+                Error::IpSuspended
+            } else {
+                malformed()
+            }
+        })?;
         let unnumbered_error = answer
             .as_object()
             .is_some_and(|fields| fields.len() == 1 && fields.contains_key("Erreur"));
@@ -3079,18 +3099,30 @@ mod tests {
         let transport = new_transport();
         let mut session = logged(&fake, &transport).await;
         fake.edit(|state| state.expire_next = Some(22));
-        assert_eq!(session.call(Request::general("PageMenus", Value::Null)).await,
-            Err(Error::StaleReferenceOnServer { code: 22 }));
+        assert_eq!(
+            session
+                .call(Request::general("PageMenus", Value::Null))
+                .await,
+            Err(Error::StaleReferenceOnServer { code: 22 })
+        );
         assert_eq!(fake.state(|state| state.logins), 1);
 
         let fake = Fake::new("", false, false);
         let transport = new_transport();
         transport.route(
-            |request| serde_json::from_slice::<Value>(&request.body).is_ok_and(|value| value["id"] == "PageMenus"),
+            |request| {
+                serde_json::from_slice::<Value>(&request.body)
+                    .is_ok_and(|value| value["id"] == "PageMenus")
+            },
             |_| MockReply::status(403).with_body("<html>Votre adresse IP a été suspendue</html>"),
         );
         let mut session = logged(&fake, &transport).await;
-        assert_eq!(session.call(Request::general("PageMenus", Value::Null)).await, Err(Error::IpSuspended));
+        assert_eq!(
+            session
+                .call(Request::general("PageMenus", Value::Null))
+                .await,
+            Err(Error::IpSuspended)
+        );
         assert_eq!(fake.state(|state| state.logins), 1);
     }
 

@@ -83,7 +83,10 @@ fn start_object(html: &str) -> Option<Map<String, Value>> {
             onload.to_owned()
         } else {
             if element.value().attr("type").is_some_and(|kind| {
-                !matches!(kind, "module" | "text/javascript" | "application/javascript")
+                !matches!(
+                    kind,
+                    "module" | "text/javascript" | "application/javascript"
+                )
             }) {
                 continue;
             }
@@ -245,7 +248,9 @@ impl Literal<'_> {
             }
             b'"' | b'\'' => self.string().map(Value::String),
             _ => {
-                let end = self.0.find(|character: char| character.is_whitespace() || matches!(character, ',' | ']' | '}'))?;
+                let end = self.0.find(|character: char| {
+                    character.is_whitespace() || matches!(character, ',' | ']' | '}')
+                })?;
                 let (word, rest) = self.0.split_at(end);
                 self.0 = rest;
                 if word.eq_ignore_ascii_case("true") {
@@ -253,7 +258,9 @@ impl Literal<'_> {
                 } else if word.eq_ignore_ascii_case("false") {
                     Some(Value::Bool(false))
                 } else {
-                    serde_json::from_str::<Value>(word).ok().filter(|value| value.is_number() || value.is_null())
+                    serde_json::from_str::<Value>(word)
+                        .ok()
+                        .filter(|value| value.is_number() || value.is_null())
                 }
             }
         }
@@ -282,29 +289,53 @@ pub fn parse_start_attributes(html: &str) -> Result<SessionAttributes> {
         return if is_ip_suspended(html) {
             Err(Error::IpSuspended)
         } else {
-            Err(Error::Protocol("the page has no complete Start call".into()))
+            Err(Error::Protocol(
+                "the page has no complete Start call".into(),
+            ))
         };
     };
-    let number = |key| attributes.get(key).and_then(|value| {
-        value.as_i64().or_else(|| value.as_str()?.parse().ok())
-    });
-    let positive = |key| number(key).filter(|number| *number > 0)
-        .ok_or_else(|| Error::Protocol(format!("invalid Start {key}")));
-    let flag = |key| -> Result<Option<bool>> {
-        attributes.get(key).map(|value| {
-            value.as_bool().or_else(|| match value.as_str()?.to_ascii_lowercase().as_str() {
-                "true" => Some(true),
-                "false" => Some(false),
-                _ => None,
-            }).ok_or_else(|| Error::Protocol(format!("invalid Start {key}")))
-        }).transpose()
+    let number = |key| {
+        attributes
+            .get(key)
+            .and_then(|value| value.as_i64().or_else(|| value.as_str()?.parse().ok()))
     };
-    let text = |key| attributes.get(key).and_then(Value::as_str).map(str::to_owned);
+    let positive = |key| {
+        number(key)
+            .filter(|number| *number > 0)
+            .ok_or_else(|| Error::Protocol(format!("invalid Start {key}")))
+    };
+    let flag = |key| -> Result<Option<bool>> {
+        attributes
+            .get(key)
+            .map(|value| {
+                value
+                    .as_bool()
+                    .or_else(|| match value.as_str()?.to_ascii_lowercase().as_str() {
+                        "true" => Some(true),
+                        "false" => Some(false),
+                        _ => None,
+                    })
+                    .ok_or_else(|| Error::Protocol(format!("invalid Start {key}")))
+            })
+            .transpose()
+    };
+    let text = |key| {
+        attributes
+            .get(key)
+            .and_then(Value::as_str)
+            .map(str::to_owned)
+    };
     Ok(SessionAttributes {
         session_id: positive("h")?,
         space: positive("a")?,
-        skip_encrypt: flag("CrA")?.map(|value| !value).or(flag("sCrA")?).unwrap_or(true),
-        skip_compress: flag("CoA")?.map(|value| !value).or(flag("sCoA")?).unwrap_or(true),
+        skip_encrypt: flag("CrA")?
+            .map(|value| !value)
+            .or(flag("sCrA")?)
+            .unwrap_or(true),
+        skip_compress: flag("CoA")?
+            .map(|value| !value)
+            .or(flag("sCoA")?)
+            .unwrap_or(true),
         rsa_iv: flag("http")?.unwrap_or(false),
         demo: flag("d")?.unwrap_or(false),
         access_mode: number("g"),

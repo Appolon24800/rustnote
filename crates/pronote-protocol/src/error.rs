@@ -153,14 +153,21 @@ impl Error {
 
     /// True when the server reported the session as expired.
     pub fn is_session_expired(&self) -> bool {
-        matches!(self, Error::SessionExpired | Error::ServerSessionExpired { .. })
+        matches!(
+            self,
+            Error::SessionExpired | Error::ServerSessionExpired { .. }
+        )
     }
 
     /// True when only a fresh login can go forward: the server reported the
     /// session as expired, or its answers stopped matching the session's
     /// numbering or keys.
     pub fn is_session_lost(&self) -> bool {
-        self.is_session_expired() || matches!(self, Self::Crypto(_) | Self::Desynchronized { .. } | Self::StaleReferenceOnServer { .. })
+        self.is_session_expired()
+            || matches!(
+                self,
+                Self::Crypto(_) | Self::Desynchronized { .. } | Self::StaleReferenceOnServer { .. }
+            )
     }
 }
 

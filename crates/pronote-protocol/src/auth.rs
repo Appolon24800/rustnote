@@ -124,7 +124,10 @@ pub fn session_key_from_cle(
     let mut bytes = Vec::new();
     for item in list.split(',') {
         let item = item.trim();
-        if bytes.len() == MAX_KEY_BYTES || item.is_empty() || !item.bytes().all(|byte| byte.is_ascii_digit()) {
+        if bytes.len() == MAX_KEY_BYTES
+            || item.is_empty()
+            || !item.bytes().all(|byte| byte.is_ascii_digit())
+        {
             return Err(invalid());
         }
         bytes.push(item.parse::<u8>().map_err(|_| invalid())?);
@@ -147,8 +150,10 @@ pub struct QrCode {
 pub fn decrypt_qr_code(qr: &QrCode, pin: &str) -> Result<(String, String)> {
     const MAX_QR_HEX: usize = 4096;
     let invalid = || Error::AuthFailed("invalid QR code or confirmation PIN".into());
-    if pin.len() != 4 || !pin.bytes().all(|byte| byte.is_ascii_digit())
-        || qr.login.len() > MAX_QR_HEX || qr.jeton.len() > MAX_QR_HEX
+    if pin.len() != 4
+        || !pin.bytes().all(|byte| byte.is_ascii_digit())
+        || qr.login.len() > MAX_QR_HEX
+        || qr.jeton.len() > MAX_QR_HEX
     {
         return Err(invalid());
     }
@@ -367,11 +372,15 @@ mod tests {
         let iv = [2; 16];
         for plaintext in ["", "1,,2", "1,2,", "1,+2", "1,256", "private"] {
             let ciphertext = hex_upper(&aes_encrypt(&key, &iv, plaintext.as_bytes()));
-            assert_eq!(session_key_from_cle(&ciphertext, &key, &iv),
-                Err(Error::Crypto("invalid encrypted payload".into())));
+            assert_eq!(
+                session_key_from_cle(&ciphertext, &key, &iv),
+                Err(Error::Crypto("invalid encrypted payload".into()))
+            );
         }
-        assert_eq!(session_key_from_cle("not-hex", &key, &iv),
-            Err(Error::Crypto("invalid encrypted payload".into())));
+        assert_eq!(
+            session_key_from_cle("not-hex", &key, &iv),
+            Err(Error::Crypto("invalid encrypted payload".into()))
+        );
     }
 
     #[test]
@@ -410,14 +419,25 @@ mod tests {
             url: "https://school.example/mobile.eleve.html".into(),
             with_login_page: false,
         };
-        assert_eq!(decrypt_qr_code(&valid, "0123").unwrap(), ("user".into(), "token".into()));
-        let invalid = Error::AuthFailed("invalid QR code or confirmation PIN".into());
+        assert_eq!(
+            decrypt_qr_code(&valid, "0123").unwrap(),
+            ("user".into(), "token".into())
+        );
+        let invalid = || Error::AuthFailed("invalid QR code or confirmation PIN".into());
         for pin in ["123", "12345", "０１２３", "123x", "0124"] {
-            assert_eq!(decrypt_qr_code(&valid, pin), Err(invalid));
+            assert_eq!(decrypt_qr_code(&valid, pin), Err(invalid()));
         }
-        for login in [encode(b""), encode(b"bad\0login"), "x".to_owned(), "0".repeat(4098)] {
-            let qr = QrCode { login, ..valid.clone() };
-            assert_eq!(decrypt_qr_code(&qr, "0123"), Err(invalid));
+        for login in [
+            encode(b""),
+            encode(b"bad\0login"),
+            "x".to_owned(),
+            "0".repeat(4098),
+        ] {
+            let qr = QrCode {
+                login,
+                ..valid.clone()
+            };
+            assert_eq!(decrypt_qr_code(&qr, "0123"), Err(invalid()));
         }
     }
 
