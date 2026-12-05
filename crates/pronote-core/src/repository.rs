@@ -860,6 +860,7 @@ impl Repository {
             format!("{}metadata/invalidation", self.prefix)
         };
         let generation = self.cache.try_get(&generation_key);
+        let expected_generation = generation.as_ref().ok().cloned();
         let suffix = generation
             .as_ref()
             .ok()
@@ -964,6 +965,12 @@ impl Repository {
         }
         if matches!(self.ensure_active(), Err(RepositoryError::Removed)) {
             return Err(RepositoryError::Removed);
+        }
+        if expected_generation
+            .zip(self.cache.try_get(&generation_key).ok())
+            .is_some_and(|(expected, current)| expected != current)
+        {
+            return Err(RepositoryError::RefreshSuperseded);
         }
         match current.as_ref().expect("refresh result initialized") {
             Ok(value) => value

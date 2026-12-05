@@ -54,6 +54,10 @@ impl PronoteApi for TestApi {
                 })
             }
             4 if request.function == "PageEmploiDuTemps" => self.gate.notified().await,
+            5 if request.function == "PageAccueil" => {
+                self.gate.notified().await;
+                return Err(Error::Transport("simulated network loss".into()));
+            }
             _ => {}
         }
         self.fixtures.call(request, member).await
@@ -248,6 +252,25 @@ async fn invalidation_discards_a_response_already_in_flight() {
         Err(RepositoryError::RefreshSuperseded)
     ));
     assert!(repo.offline_view().home().await.is_err());
+}
+
+#[tokio::test]
+async fn invalidation_prevents_stale_fallback_after_transport_failure() {
+    let api = TestApi::new();
+    let account = account();
+    let cache = Arc::new(SqliteCache::in_memory().unwrap());
+    let repo = Repository::new(account.clone(), cache.clone(), api.clone()).unwrap();
+    repo.refresh_home().await.unwrap();
+    let key = format!("account/{}/data-v2/2026-08-31/initial/home", account.id);
+    let (cached, _) = cache.get(&key).unwrap();
+    cache.put(&key, &cached, 1_700_000_000).unwrap();
+    api.mode.store(5, Ordering::SeqCst);
+    let mut refresh = std::pin::pin!(repo.home());
+    let mut context = Context::from_waker(Waker::noop());
+    assert!(matches!(refresh.as_mut().poll(&mut context), Poll::Pending));
+    cache.put(&format!("account/{}/metadata/invalidation", account.id), "write", 1).unwrap();
+    api.gate.notify_waiters();
+    assert!(matches!(refresh.await, Err(RepositoryError::RefreshSuperseded)));
 }
 
 #[tokio::test]
