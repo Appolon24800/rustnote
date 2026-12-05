@@ -256,26 +256,38 @@ fn inflate_with_limits(
     input_limit: usize,
     output_limit: usize,
 ) -> std::io::Result<Vec<u8>> {
-    use flate2::read::DeflateDecoder;
-    use std::io::{Error, ErrorKind, Read};
+    use flate2::{Decompress, FlushDecompress, Status};
+    use std::io::{Error, ErrorKind};
 
     if data.len() > input_limit {
-        return Err(Error::new(
-            ErrorKind::InvalidData,
-            "compressed data exceeds its byte limit",
-        ));
+        return Err(Error::new(ErrorKind::InvalidData, "compressed data exceeds its byte limit"));
     }
-    let mut out = Vec::new();
-    DeflateDecoder::new(data)
-        .take(output_limit as u64 + 1)
-        .read_to_end(&mut out)?;
-    if out.len() > output_limit {
-        return Err(Error::new(
-            ErrorKind::InvalidData,
-            "inflated data exceeds its byte limit",
-        ));
+    let mut decoder = Decompress::new(false);
+    let mut output = Vec::new();
+    let mut remaining = data;
+    let mut chunk = [0; 8192];
+    loop {
+        let input_before = decoder.total_in();
+        let output_before = decoder.total_out();
+        let status = decoder.decompress(remaining, &mut chunk, FlushDecompress::None)
+            .map_err(|_| Error::new(ErrorKind::InvalidData, "invalid DEFLATE data"))?;
+        let read = (decoder.total_in() - input_before) as usize;
+        let written = (decoder.total_out() - output_before) as usize;
+        if written > output_limit.saturating_sub(output.len()) {
+            return Err(Error::new(ErrorKind::InvalidData, "inflated data exceeds its byte limit"));
+        }
+        remaining = &remaining[read..];
+        output.extend_from_slice(&chunk[..written]);
+        if status == Status::StreamEnd {
+            if remaining.is_empty() {
+                return Ok(output);
+            }
+            return Err(Error::new(ErrorKind::InvalidData, "trailing DEFLATE data"));
+        }
+        if read == 0 && written == 0 {
+            return Err(Error::new(ErrorKind::UnexpectedEof, "incomplete DEFLATE stream"));
+        }
     }
-    Ok(out)
 }
 
 /// RSA PKCS#1 v1.5 encryption with the 1024-bit public key shipped in PRONOTE's
@@ -344,6 +356,14 @@ mod tests {
             inflate_with_limits(&packed, packed.len(), 128).unwrap(),
             [b'a'; 128]
         );
+    }
+
+    #[test]
+    fn inflation_requires_a_complete_stream() {
+        let mut packed = deflate_raw(b"{\"data\":{}}");
+        assert!(inflate_raw(&packed[..packed.len() - 1]).is_err());
+        packed.push(0);
+        assert!(inflate_raw(&packed).is_err());
     }
 
     #[test]
