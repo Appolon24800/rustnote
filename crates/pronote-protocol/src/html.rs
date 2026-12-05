@@ -11,6 +11,8 @@
 use std::sync::OnceLock;
 
 use regex::Regex;
+use scraper::{Html, Selector};
+use serde_json::{Map, Value};
 
 use crate::error::{Error, Result};
 
@@ -56,99 +58,206 @@ impl SessionAttributes {
     }
 }
 
-/// Text of the `Start({...})` argument, without the outer braces.
-fn start_argument(html: &str) -> Option<&str> {
-    let bytes = html.as_bytes();
-    let mut i = 0;
-    while let Some(pos) = html[i..].find("Start") {
-        let start = i + pos;
-        i = start + 5;
-        let before_ok = start == 0 || {
-            let b = bytes[start - 1];
-            !(b.is_ascii_alphanumeric() || b == b'_' || b == b'$')
-        };
-        if !before_ok {
-            continue;
-        }
-        let mut j = i;
-        let n = bytes.len();
-        while j < n && bytes[j].is_ascii_whitespace() {
-            j += 1;
-        }
-        if j >= n || bytes[j] != b'(' {
-            continue;
-        }
-        j += 1;
-        while j < n && bytes[j].is_ascii_whitespace() {
-            j += 1;
-        }
-        if j >= n || bytes[j] != b'{' {
-            continue;
-        }
-        let body_start = j + 1;
-        let mut k = body_start;
-        let mut quote = 0u8;
-        while k < n {
-            let b = bytes[k];
-            if quote != 0 {
-                if b == quote {
-                    quote = 0;
-                }
-            } else if b == b'\'' || b == b'"' {
-                quote = b;
-            } else if b == b'}' {
-                return Some(&html[body_start..k]);
-            }
-            k += 1;
-        }
+const MAX_PAGE_BYTES: usize = 8 * 1024 * 1024;
+const MAX_START_BYTES: usize = 64 * 1024;
+const MAX_DEPTH: usize = 16;
+
+fn identifier(byte: u8) -> bool {
+    byte.is_ascii_alphanumeric() || matches!(byte, b'_' | b'$')
+}
+
+fn start_object(html: &str) -> Option<Map<String, Value>> {
+    if html.len() > MAX_PAGE_BYTES {
         return None;
+    }
+    let html = html.trim();
+    if let Some(after) = html.strip_prefix("Start") {
+        let (object, remaining) = start_call(after)?;
+        return matches!(remaining.trim(), "" | ";").then_some(object);
+    }
+    let document = Html::parse_document(html);
+    let selector = Selector::parse("body[onload], script:not([src])").expect("valid selector");
+    let mut found = None;
+    for element in document.select(&selector) {
+        let source = if let Some(onload) = element.value().attr("onload") {
+            onload.to_owned()
+        } else {
+            if element.value().attr("type").is_some_and(|kind| {
+                !matches!(kind, "module" | "text/javascript" | "application/javascript")
+            }) {
+                continue;
+            }
+            element.text().collect()
+        };
+        for call in script_calls(&source) {
+            let (object, _) = start_call(call)?;
+            if found.replace(object).is_some() {
+                return None;
+            }
+        }
+    }
+    found
+}
+
+fn script_calls(mut source: &str) -> impl Iterator<Item = &str> {
+    std::iter::from_fn(move || {
+        while let Some(byte) = source.as_bytes().first() {
+            if let Some(comment) = source.strip_prefix("//") {
+                source = comment.find(['\n', '\r']).map_or("", |end| &comment[end..]);
+            } else if let Some(comment) = source.strip_prefix("/*") {
+                source = comment.find("*/").map_or("", |end| &comment[end + 2..]);
+            } else if matches!(byte, b'\'' | b'"' | b'`') {
+                source = quoted_end(source).map_or("", |end| &source[end..]);
+            } else if identifier(*byte) {
+                let end = source.bytes().take_while(|byte| identifier(*byte)).count();
+                let (word, rest) = source.split_at(end);
+                source = rest;
+                if word == "Start" && rest.trim_start().starts_with('(') {
+                    let result = source;
+                    // Skip the argument so identifier-like property names cannot
+                    // be mistaken for additional calls.
+                    source = start_call(source).map_or("", |(_, remaining)| remaining);
+                    return Some(result);
+                }
+            } else {
+                source = &source[source.chars().next()?.len_utf8()..];
+            }
+        }
+        None
+    })
+}
+
+fn quoted_end(source: &str) -> Option<usize> {
+    let quote = *source.as_bytes().first()?;
+    let mut escaped = false;
+    for (index, byte) in source.bytes().enumerate().skip(1) {
+        if escaped {
+            escaped = false;
+        } else if byte == b'\\' {
+            escaped = true;
+        } else if byte == quote {
+            return Some(index + 1);
+        }
     }
     None
 }
 
-/// Splits `text` on `separator` outside quotes and nested brackets.
-fn split_outside(text: &str, separator: u8) -> Vec<&str> {
-    let bytes = text.as_bytes();
-    let mut parts = Vec::new();
-    let mut depth = 0i32;
-    let mut quote = 0u8;
-    let mut start = 0;
-    for (i, &b) in bytes.iter().enumerate() {
-        if quote != 0 {
-            if b == quote {
-                quote = 0;
-            }
-            continue;
-        }
-        match b {
-            b'\'' | b'"' => quote = b,
-            b'{' | b'[' | b'(' => depth += 1,
-            b'}' | b']' | b')' => depth -= 1,
-            b if b == separator && depth == 0 => {
-                parts.push(&text[start..i]);
-                start = i + 1;
-            }
-            _ => {}
-        }
+fn start_call(input: &str) -> Option<(Map<String, Value>, &str)> {
+    let remainder = input.trim_start().strip_prefix('(')?;
+    let mut limit = remainder.len().min(MAX_START_BYTES);
+    while !remainder.is_char_boundary(limit) {
+        limit -= 1;
     }
-    parts.push(&text[start..]);
-    parts
+    let mut literal = Literal(&remainder[..limit]);
+    let Value::Object(object) = literal.value(0)? else {
+        return None;
+    };
+    literal.take(')')?;
+    let consumed = limit - literal.0.len();
+    Some((object, &remainder[consumed..]))
 }
 
-fn unquote(text: &str) -> &str {
-    let text = text.trim();
-    if text.len() >= 2 {
-        let bytes = text.as_bytes();
-        let (first, last) = (bytes[0], bytes[bytes.len() - 1]);
-        if (first == b'\'' && last == b'\'') || (first == b'"' && last == b'"') {
-            return &text[1..text.len() - 1];
+struct Literal<'a>(&'a str);
+
+impl Literal<'_> {
+    fn take(&mut self, character: char) -> Option<()> {
+        self.0 = self.0.trim_start().strip_prefix(character)?;
+        Some(())
+    }
+
+    fn key(&mut self) -> Option<String> {
+        self.0 = self.0.trim_start();
+        if self.0.starts_with(['"', '\'']) {
+            return self.string();
+        }
+        let length = self.0.bytes().take_while(|byte| identifier(*byte)).count();
+        let (key, rest) = self.0.split_at(length);
+        if key.is_empty() || key.as_bytes()[0].is_ascii_digit() {
+            return None;
+        }
+        self.0 = rest;
+        Some(key.into())
+    }
+
+    fn string(&mut self) -> Option<String> {
+        let end = quoted_end(self.0)?;
+        let (string, rest) = self.0.split_at(end);
+        self.0 = rest;
+        let mut json = String::with_capacity(end);
+        json.push('"');
+        let mut chars = string[1..end - 1].chars();
+        while let Some(character) = chars.next() {
+            match character {
+                '\\' => match chars.next()? {
+                    '\'' => json.push('\''),
+                    'x' => {
+                        json.push_str("\\u00");
+                        json.push(chars.next()?);
+                        json.push(chars.next()?);
+                    }
+                    escape => {
+                        json.push('\\');
+                        json.push(escape);
+                    }
+                },
+                '"' => json.push_str("\\\""),
+                other => json.push(other),
+            }
+        }
+        json.push('"');
+        serde_json::from_str(&json).ok()
+    }
+
+    fn value(&mut self, depth: usize) -> Option<Value> {
+        if depth > MAX_DEPTH {
+            return None;
+        }
+        self.0 = self.0.trim_start();
+        match self.0.as_bytes().first()? {
+            b'{' => {
+                self.take('{')?;
+                let mut entries = Map::new();
+                while self.take('}').is_none() {
+                    let key = self.key()?;
+                    self.take(':')?;
+                    let value = self.value(depth + 1)?;
+                    if entries.insert(key, value).is_some() {
+                        return None;
+                    }
+                    if self.take(',').is_none() {
+                        self.take('}')?;
+                        break;
+                    }
+                }
+                Some(Value::Object(entries))
+            }
+            b'[' => {
+                self.take('[')?;
+                let mut entries = Vec::new();
+                while self.take(']').is_none() {
+                    entries.push(self.value(depth + 1)?);
+                    if self.take(',').is_none() {
+                        self.take(']')?;
+                        break;
+                    }
+                }
+                Some(Value::Array(entries))
+            }
+            b'"' | b'\'' => self.string().map(Value::String),
+            _ => {
+                let end = self.0.find(|character: char| character.is_whitespace() || matches!(character, ',' | ']' | '}'))?;
+                let (word, rest) = self.0.split_at(end);
+                self.0 = rest;
+                if word.eq_ignore_ascii_case("true") {
+                    Some(Value::Bool(true))
+                } else if word.eq_ignore_ascii_case("false") {
+                    Some(Value::Bool(false))
+                } else {
+                    serde_json::from_str::<Value>(word).ok().filter(|value| value.is_number() || value.is_null())
+                }
+            }
         }
     }
-    text
-}
-
-fn parse_bool(text: &str) -> bool {
-    text.trim().eq_ignore_ascii_case("true")
 }
 
 /// True when an espace page says the caller's IP address is suspended. The
@@ -161,7 +270,7 @@ pub fn is_ip_suspended(html: &str) -> bool {
         // "IP" near "suspend" in either order, within one stretch of text.
         Regex::new(r"(?i)\bip\b[^<]{0,160}uspend|uspend[^<]{0,160}\bip\b").expect("valid regex")
     });
-    pattern.is_match(html) && start_argument(html).is_none()
+    pattern.is_match(html) && start_object(html).is_none()
 }
 
 /// Extracts the `Start({...})` argument from the espace page.
@@ -169,67 +278,36 @@ pub fn is_ip_suspended(html: &str) -> bool {
 /// Returns [`Error::IpSuspended`] when the page says the IP is suspended, and
 /// [`Error::Protocol`] when there is no `Start` call at all.
 pub fn parse_start_attributes(html: &str) -> Result<SessionAttributes> {
-    let argument = match start_argument(html) {
-        Some(argument) => argument,
-        None if is_ip_suspended(html) => return Err(Error::IpSuspended),
-        None => {
-            return Err(Error::Protocol(
-                "the page has no Start({...}) call; check that the URL is an espace page".into(),
-            ))
-        }
+    let Some(attributes) = start_object(html) else {
+        return if is_ip_suspended(html) {
+            Err(Error::IpSuspended)
+        } else {
+            Err(Error::Protocol("the page has no complete Start call".into()))
+        };
     };
-    let argument = argument
-        .replace("&quot;", "\"")
-        .replace("&#34;", "\"")
-        .replace("&apos;", "'")
-        .replace("&#39;", "'");
-    let mut pairs: Vec<(&str, String)> = Vec::new();
-    for part in split_outside(&argument, b',') {
-        let part = part.trim();
-        if part.is_empty() {
-            continue;
-        }
-        let mut pieces = split_outside(part, b':');
-        if pieces.len() < 2 {
-            return Err(Error::Protocol("invalid Start attribute".into()));
-        }
-        let key = unquote(pieces.remove(0));
-        let value = unquote(&pieces.join(":")).to_owned();
-        pairs.push((key, value));
-    }
-    let number = |key: &str| -> Result<i64> {
-        pairs
-            .iter()
-            .find(|(k, _)| *k == key)
-            .map(|(_, v)| {
-                v.parse()
-                    .map_err(|_| Error::Protocol(format!("invalid Start {key}")))
-            })
-            .unwrap_or_else(|| Err(Error::Protocol(format!("the Start call has no `{key}`"))))
+    let number = |key| attributes.get(key).and_then(|value| {
+        value.as_i64().or_else(|| value.as_str()?.parse().ok())
+    });
+    let positive = |key| number(key).filter(|number| *number > 0)
+        .ok_or_else(|| Error::Protocol(format!("invalid Start {key}")));
+    let flag = |key| -> Result<Option<bool>> {
+        attributes.get(key).map(|value| {
+            value.as_bool().or_else(|| match value.as_str()?.to_ascii_lowercase().as_str() {
+                "true" => Some(true),
+                "false" => Some(false),
+                _ => None,
+            }).ok_or_else(|| Error::Protocol(format!("invalid Start {key}")))
+        }).transpose()
     };
-    let flag = |key: &str| {
-        pairs
-            .iter()
-            .find(|(k, _)| *k == key)
-            .map(|(_, v)| parse_bool(v))
-    };
-    let text = |key: &str| {
-        pairs
-            .iter()
-            .find(|(k, _)| *k == key)
-            .map(|(_, v)| v.clone())
-    };
+    let text = |key| attributes.get(key).and_then(Value::as_str).map(str::to_owned);
     Ok(SessionAttributes {
-        session_id: number("h")?,
-        space: number("a").unwrap_or(0),
-        // `CrA`/`CoA` are the current names (true means the client must do it);
-        // `sCrA`/`sCoA` are their negated predecessors. Without either, the
-        // instance takes plain JSON.
-        skip_encrypt: flag("CrA").map(|v| !v).or(flag("sCrA")).unwrap_or(true),
-        skip_compress: flag("CoA").map(|v| !v).or(flag("sCoA")).unwrap_or(true),
-        rsa_iv: flag("http").unwrap_or(false),
-        demo: flag("d").unwrap_or(false),
-        access_mode: number("g").ok(),
+        session_id: positive("h")?,
+        space: positive("a")?,
+        skip_encrypt: flag("CrA")?.map(|value| !value).or(flag("sCrA")?).unwrap_or(true),
+        skip_compress: flag("CoA")?.map(|value| !value).or(flag("sCoA")?).unwrap_or(true),
+        rsa_iv: flag("http")?.unwrap_or(false),
+        demo: flag("d")?.unwrap_or(false),
+        access_mode: number("g"),
         ent_identifiant: text("e"),
         ent_password: text("f"),
     })
@@ -288,7 +366,7 @@ mod tests {
     #[test]
     fn reads_ent_handover_values() {
         let a = parse_start_attributes(
-            r#"<body onload='try { Start ({h:"77", a:3, e:"ABCD", f:'EFGH', p: "eleve.html"}) } catch (e) {}'>"#,
+            r#"<body onload='try { Start ({h:"77", a:3, e:"ABCD", f:&#39;EFGH&#39;, p: "eleve.html"}) } catch (e) {}'>"#,
         )
         .unwrap();
         assert_eq!(a.ent_identifiant.as_deref(), Some("ABCD"));
@@ -340,11 +418,24 @@ mod tests {
     }
 
     #[test]
-    fn split_ignores_separators_inside_quotes_and_brackets() {
-        assert_eq!(
-            split_outside("a:1, b:'x,y', c:{d:2}, e", b','),
-            ["a:1", " b:'x,y'", " c:{d:2}", " e"]
-        );
-        assert_eq!(split_outside("a", b','), ["a"]);
+    fn start_parser_skips_inert_text_and_reads_nested_literals_and_escapes() {
+        let html = r#"<p>Start({h:99,a:7})</p><script>
+          // Start({h:99,a:7})
+          let ignored = "Start({h:99,a:7})";
+          Start({extra:[{nested:"b,}c"}, true], h:1, a:6, g:3, e:'a\'b', f:"x\u0041"});
+        </script>"#;
+        let attrs = parse_start_attributes(html).unwrap();
+        assert_eq!((attrs.session_id, attrs.space), (1, 6));
+        assert_eq!(attrs.delegated_credentials(), Some(("a'b", "xA")));
+        for bad in [
+            "<p>Start({h:1,a:6})</p>",
+            "Start({h:1,a:6}",
+            "Start({h:1,a:0})",
+            "Start({h:1,a:6,a:7})",
+            "Start({h:1,a:6,extra:[malformed()]})",
+            "<script>Start({h:1,a:6}); Start({h:2,a:7});</script>",
+        ] {
+            assert!(parse_start_attributes(bad).is_err());
+        }
     }
 }
