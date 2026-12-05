@@ -67,7 +67,8 @@ impl PronoteApi for Scripted {
             ]})),
             "PageActualites" if request.data["genreRequeteActualite"] == 1 => {
                 Ok(json!({"genreRequeteActualite": 1, "detailsActualite": {
-                    "listeQuestions": [{"N": "question", "genreReponse": 0, "titre": "Notice", "texte": "<p>Hello</p>"}]
+                    "listeQuestions": [{"N": "question", "genreReponse": 0, "titre": "Notice", "texte": "<p>Hello</p>",
+                        "listePiecesJointes": [{"N": "37#fixture-news-file", "G": 1, "L": "News.pdf"}]}]
                 }}))
             }
             "PageActualites" => {
@@ -364,6 +365,8 @@ async fn writes_use_source_tabs_and_reject_cross_session_actions() {
             .plain_text(),
         "Hello"
     );
+    let file = &selected.details.as_ref().unwrap().components[0].attachments[0];
+    assert_eq!(repo.download_attachment(file).await.unwrap(), b"attachment");
     repo.mark_news_read(&selected).await.unwrap();
     api.generation.fetch_add(1, Ordering::SeqCst);
     assert!(matches!(

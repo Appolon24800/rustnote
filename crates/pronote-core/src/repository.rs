@@ -681,6 +681,15 @@ impl Repository {
         }
     }
 
+    fn bind_news(&self, item: &mut NewsItem, tab: u32, context: &Context) {
+        self.bind(&mut item.action, tab, context);
+        if let Some(details) = &mut item.details {
+            for file in details.components.iter_mut().flat_map(|component| &mut component.attachments) {
+                self.bind(&mut file.action, tab, context);
+            }
+        }
+    }
+
     fn bind_lesson_log(&self, log: &mut LessonLog, tab: u32, context: &Context) {
         for task in &mut log.homework {
             self.bind_homework(task, tab, context);
@@ -1083,7 +1092,7 @@ impl Repository {
             self.bind_homework(task, 7, &context);
         }
         for news in &mut home.news {
-            self.bind(&mut news.action, 7, &context);
+            self.bind_news(news, 7, &context);
         }
         for discussion in &mut home.discussions {
             self.bind(&mut discussion.action, 7, &context);
@@ -1352,7 +1361,7 @@ impl Repository {
         let mut news = parse::news(&payload);
         for mode in &mut news.modes {
             for item in &mut mode.items {
-                self.bind(&mut item.action, 8, &context);
+                self.bind_news(item, 8, &context);
             }
         }
         Ok(news)
@@ -1377,8 +1386,9 @@ impl Repository {
             .ok_or(RepositoryError::StaleSelection)?
             .extend(details.clone());
         let mut selected = parse::news_item(&merged);
-        self.bind(&mut selected.action, handle.tab, &context);
+        self.bind_news(&mut selected, 8, &context);
         if let Some(action) = &mut selected.action {
+            action.tab = handle.tab;
             action.mode = Some(mode);
         }
         Ok(selected)
@@ -1630,7 +1640,7 @@ impl Repository {
         Ok(bytes)
     }
 
-    /// Downloads a file selected from a current homework, lesson or message response.
+    /// Downloads a file from a current homework, lesson, news item or message.
     pub async fn download_attachment(&self, attachment: &Attachment) -> Result<Vec<u8>> {
         self.ensure_active()?;
         let context = self.context().await?;
