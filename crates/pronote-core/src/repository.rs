@@ -661,6 +661,26 @@ impl Repository {
         }
     }
 
+    fn bind_homework(&self, task: &mut Homework, tab: u32, context: &Context) {
+        self.bind(&mut task.action, tab, context);
+        for file in &mut task.attachments {
+            self.bind(&mut file.action, tab, context);
+        }
+    }
+
+    fn bind_lesson_log(&self, log: &mut LessonLog, tab: u32, context: &Context) {
+        for task in &mut log.homework {
+            self.bind_homework(task, tab, context);
+        }
+        for lesson in &mut log.entries {
+            for entry in &mut lesson.entries {
+                for file in &mut entry.attachments {
+                    self.bind(&mut file.action, tab, context);
+                }
+            }
+        }
+    }
+
     fn check_action<'a>(
         &self,
         action: Option<&'a ActionHandle>,
@@ -676,16 +696,29 @@ impl Repository {
     }
 
     async fn call(&self, request: Request, context: &Context) -> Result<Value> {
+        self.preflight(&request, context)?;
+        Ok(self
+            .api()?
+            .call_at_generation(context.generation, request, context.member.as_ref())
+            .await?)
+    }
+
+    async fn call_once(&self, request: Request, context: &Context) -> Result<Value> {
+        self.preflight(&request, context)?;
+        Ok(self
+            .api()?
+            .call_once_at_generation(context.generation, request, context.member.as_ref())
+            .await?)
+    }
+
+    fn preflight(&self, request: &Request, context: &Context) -> Result<()> {
         self.ensure_active()?;
         if let Some(tab) = request.onglet {
             if !context.capabilities.allows(tab) {
                 return Err(RepositoryError::UnavailableTab(tab));
             }
         }
-        Ok(self
-            .api()?
-            .call_at_generation(context.generation, request, context.member.as_ref())
-            .await?)
+        Ok(())
     }
 
     async fn period_cache_key(&self, tab: u32, selection: &PeriodSelection) -> Result<String> {
@@ -1027,7 +1060,7 @@ impl Repository {
         self.prepare_timetable(&mut home.timetable, 7, &context)
             .await?;
         for task in &mut home.homework {
-            self.bind(&mut task.action, 7, &context);
+            self.bind_homework(task, 7, &context);
         }
         for news in &mut home.news {
             self.bind(&mut news.action, 7, &context);
@@ -1069,7 +1102,7 @@ impl Repository {
             .retain(|task| task.due.is_none_or(|date| (from..=to).contains(&date)));
         page.items.sort_by_key(|task| (task.due, task.order));
         for task in &mut page.items {
-            self.bind(&mut task.action, 88, &context);
+            self.bind_homework(task, 88, &context);
         }
         Ok(page)
     }
@@ -1083,9 +1116,7 @@ impl Repository {
                 .is_none_or(|date| (from..=to).contains(&date.date()))
         });
         log.entries.sort_by_key(|entry| entry.starts_at);
-        for task in &mut log.homework {
-            self.bind(&mut task.action, 89, &context);
-        }
+        self.bind_lesson_log(&mut log, 89, &context);
         Ok(log)
     }
 
@@ -1197,13 +1228,22 @@ impl Repository {
             data["estSousDiscussion"] = json!(true);
         }
         let value = self
-            .call(Request::new("ListeMessages", 131, data), context)
+            .call_once(Request::new("ListeMessages", 131, data), context)
             .await?;
-        let result = parse::messages(&value);
-        if result.refresh_error.as_ref().is_some_and(|message| !message.is_empty()) {
+        let mut result = parse::messages(&value);
+        if result
+            .refresh_error
+            .as_ref()
+            .is_some_and(|message| !message.is_empty())
+        {
             return Err(RepositoryError::StaleSelection);
         }
         required_rows(&value, "listeMessages")?;
+        for item in &mut result.items {
+            for file in &mut item.attachments {
+                self.bind(&mut file.action, 131, context);
+            }
+        }
         Ok(result)
     }
 
@@ -1306,7 +1346,7 @@ impl Repository {
         let data =
             json!({"genreRequeteActualite": 1, "modeAffActu": mode, "actualite": handle.raw});
         let value = self
-            .call(Request::new("PageActualites", 8, data), &context)
+            .call_once(Request::new("PageActualites", 8, data), &context)
             .await?;
         let details = parse::typed(&value["detailsActualite"])
             .as_object()
@@ -1489,7 +1529,7 @@ impl Repository {
 
     async fn write(&self, request: Request, context: &Context) -> Result<WriteOutcome> {
         let message = request.function == "SaisieMessage";
-        let result = match self.call(request, context).await {
+        let result = match self.call_once(request, context).await {
             Err(RepositoryError::Protocol(
                 error @ (pronote_protocol::Error::Transport(_)
                 | pronote_protocol::Error::Crypto(_)
@@ -1544,7 +1584,10 @@ impl Repository {
             .call(Request::new("GenerationPDF", 13, data), &context)
             .await?;
         write_report(&result)?;
-        if let Some(message) = parse::typed(&result["message"]).as_str().filter(|message| !message.is_empty()) {
+        if let Some(message) = parse::typed(&result["message"])
+            .as_str()
+            .filter(|message| !message.is_empty())
+        {
             return Err(RepositoryError::Refused(message.into()));
         }
         let path = parse::typed(&result["url"])
@@ -1564,6 +1607,24 @@ impl Repository {
             );
         }
         Ok(bytes)
+    }
+
+    /// Downloads a file selected from a current homework, lesson or message response.
+    pub async fn download_attachment(&self, attachment: &Attachment) -> Result<Vec<u8>> {
+        self.ensure_active()?;
+        let context = self.context().await?;
+        let action = self.check_action(attachment.action.as_ref(), &context)?;
+        if !context.capabilities.allows(action.tab) {
+            return Err(RepositoryError::UnavailableTab(action.tab));
+        }
+        let file = parse::reference(&action.raw);
+        if file.kind != Some(1) || file.id.is_empty() || file.label.is_empty() {
+            return Err(RepositoryError::Missing("downloadable file reference"));
+        }
+        Ok(self
+            .api()?
+            .download_attachment(context.generation, &file)
+            .await?)
     }
 
     /// Fetches the private calendar link on demand. Neither its parameters nor
@@ -1665,16 +1726,14 @@ impl Repository {
             data["pourTAF"] = json!(true);
         }
         let value = self
-            .call(
+            .call_once(
                 Request::new("donneesContenusCDT", action.tab, data),
                 context,
             )
             .await?;
         required_rows(&value, "ListeCahierDeTextes")?;
         let mut log = parse::lesson_log(&value);
-        for task in &mut log.homework {
-            self.bind(&mut task.action, action.tab, context);
-        }
+        self.bind_lesson_log(&mut log, action.tab, context);
         Ok(live_result(log))
     }
 }

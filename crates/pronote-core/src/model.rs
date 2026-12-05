@@ -285,6 +285,9 @@ pub struct Attachment {
     pub filename: Option<String>,
     /// Whether the attachment refers to another item on the instance.
     pub internal: bool,
+    /// Session provenance for opening a current file.
+    #[serde(skip)]
+    pub(crate) action: Option<crate::repository::ActionHandle>,
 }
 
 /// One scheduled lesson with its subjects, teaching staff, and room.

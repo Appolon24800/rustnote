@@ -12,7 +12,7 @@ use pronote_core::{
     accounts::{Account, AccountError},
     api::PronoteApi,
     fixtures::FixtureApi,
-    model::Reference,
+    model::{Attachment, Reference},
     parse,
     repository::{PeriodSelection, Repository, RepositoryError, WriteOutcome},
 };
@@ -116,6 +116,18 @@ impl PronoteApi for Scripted {
             "https://test.invalid/pronote/files/report.pdf"
         );
         Ok(b"%PDF-1.7".to_vec())
+    }
+
+    async fn download_attachment(
+        &self,
+        generation: u64,
+        file: &Reference,
+    ) -> Result<Vec<u8>, Error> {
+        assert_eq!(generation, self.generation());
+        assert_eq!(file.kind, Some(1));
+        assert!(file.id.starts_with("37#"));
+        assert!(!file.label.is_empty());
+        Ok(b"attachment".to_vec())
     }
 }
 
@@ -330,9 +342,10 @@ async fn writes_use_source_tabs_and_reject_cross_session_actions() {
         repo.set_homework_done(task, false).await,
         Err(RepositoryError::StaleSelection)
     ));
-    assert!(
-        matches!(repo.refresh_child_information().await, Err(RepositoryError::UnavailableTab(22)))
-    );
+    assert!(matches!(
+        repo.refresh_child_information().await,
+        Err(RepositoryError::UnavailableTab(22))
+    ));
     let calls = api.calls.lock().unwrap();
     let find = |name| calls.iter().find(|call| call.function == name).unwrap();
     assert_eq!(find("SaisieTAFFaitEleve").onglet, Some(7));
@@ -439,4 +452,31 @@ async fn calendar_secrets_are_never_written_into_display_cache() {
             .unwrap()
             .contains("icalsecurise"));
     }
+}
+
+#[tokio::test]
+async fn downloads_a_current_lesson_attachment_by_its_reference() {
+    let (account, cache, api) = setup(Space::Student).await;
+    let repo = Repository::new(account, cache, api.clone()).unwrap();
+    let date = NaiveDate::from_ymd_opt(2026, 9, 21).unwrap();
+    let timetable = repo.refresh_timetable_range(date, date).await.unwrap();
+    let lesson = timetable
+        .data
+        .lessons
+        .iter()
+        .find(|lesson| lesson.log.is_some())
+        .unwrap();
+    let details = repo.lesson_content(lesson).await.unwrap();
+    let file = &details.data.entries[0].entries[0].attachments[0];
+    assert_eq!(repo.download_attachment(file).await.unwrap(), b"attachment");
+    let cached: Attachment = serde_json::from_value(serde_json::to_value(file).unwrap()).unwrap();
+    assert!(matches!(
+        repo.download_attachment(&cached).await,
+        Err(RepositoryError::StaleSelection)
+    ));
+    api.generation.fetch_add(1, Ordering::SeqCst);
+    assert!(matches!(
+        repo.download_attachment(file).await,
+        Err(RepositoryError::StaleSelection)
+    ));
 }

@@ -308,6 +308,7 @@ fn attachment(value: &Value) -> Attachment {
         url: string(choose(value, &["url", "URL", "Lien"])),
         filename: string(choose(value, &["nomFichier", "nom"])),
         internal: flag(&value["estUnLienInterne"]),
+        action: Some(crate::repository::ActionHandle::unbound(value)),
     }
 }
 
