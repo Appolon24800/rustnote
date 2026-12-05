@@ -19,23 +19,22 @@ use std::sync::Arc;
 
 use chrono::{Datelike, Local, NaiveDate, NaiveDateTime};
 use pronote_core::{
-    accounts::{Account, AccountManager, Credential},
+    accounts::{Account, AccountError, AccountManager, Credential},
     api::{PronoteApi, SessionApi},
     model::{
         Discussion, Evaluation, Grade, GradeMark, Homework, Lesson, Reference, SchoolEvent,
-        SchoolEventKind, Subject,
+        SchoolEventKind, Subject, User,
     },
     parse,
-    repository::{PeriodSelection, Repository, RepositoryError},
-    sync::{Change, SyncResult},
+    repository::{Repository, RepositoryError},
+    sync::{Change, PendingNotification, SyncResult},
 };
-use pronote_protocol::{
-    transport, Error, InstanceParams, Request, Session, SessionConfig, Space, Transport,
-};
+use pronote_protocol::{transport, Error, InstanceParams, Request, Session, SessionConfig, Space};
 use pronote_store::Cache;
 use serde_json::Value;
 
 use super::{Channel, Notification, Route, Services};
+use crate::app::provider::{NotificationTarget, SchoolRoute, Scope};
 
 /// Requests one account may send in a run, sign-in included.
 pub const REQUEST_BUDGET: usize = 40;
@@ -95,9 +94,9 @@ pub struct Report {
     pub accounts: usize,
     /// Students refreshed: the student of each account and every child.
     pub students: usize,
-    /// Changes handed to [`Services::notify`].
+    /// Notifications the platform accepted.
     pub notifications: usize,
-    /// Requests sent or refused for lack of budget, sign-ins included.
+    /// Requests charged to the budget, including sign-ins.
     pub requests: usize,
     /// Accounts the instance refused to sign in. The user has to sign in to
     /// them again; a notification told them so.
@@ -164,16 +163,7 @@ impl Budget {
 /// The session of an account that signed in, with the students it refreshes.
 struct SignedIn {
     api: Arc<dyn PronoteApi>,
-    students: Vec<Student>,
-}
-
-/// One student whose data a session refreshes.
-#[derive(Debug, Clone, PartialEq, Eq)]
-struct Student {
-    /// Index among the children of a parent account. `None` for a student
-    /// account.
-    child: Option<usize>,
-    name: String,
+    user: User,
 }
 
 type BoxFuture<'a, T> = Pin<Box<dyn Future<Output = T> + Send + 'a>>;
@@ -204,7 +194,7 @@ impl SignIn for Network {
             // No browser opened this session, so it sends the agent of a
             // current browser and not the one of the in-app browser.
             let agent = transport::DEFAULT_USER_AGENT;
-            let transport: Arc<dyn Transport> = Arc::new(
+            let transport = Arc::new(
                 transport::ReqwestTransportBuilder::new()
                     .user_agent(agent)
                     .accept_language(pronote_i18n::accept_language())
@@ -218,7 +208,7 @@ impl SignIn for Network {
                 mobile: true,
                 user_agent: agent.into(),
                 accept_language: pronote_i18n::accept_language(),
-                transport: transport.clone(),
+                transport,
             })
             .await?;
             let info = session
@@ -227,8 +217,7 @@ impl SignIn for Network {
             if info.needs_pin {
                 return Err(Error::PinRequired);
             }
-            let api: Arc<dyn PronoteApi> =
-                Arc::new(SessionApi::new(session, account.space).with_transport(transport));
+            let api = Arc::new(SessionApi::new(session, account.space));
             SignedIn::open(account, api, budget).await
         })
     }
@@ -243,32 +232,14 @@ impl SignedIn {
         budget: Arc<Budget>,
     ) -> Result<Self, Error> {
         let user = parse::user(&api.user_params().await);
-        let students: Vec<Student> = if account.space == Space::Parent {
-            user.children
-                .iter()
-                .enumerate()
-                .map(|(index, child)| Student {
-                    child: Some(index),
-                    name: child.reference.label.trim().to_owned(),
-                })
-                .collect()
-        } else {
-            vec![Student {
-                child: None,
-                name: user.account.as_ref().map_or_else(
-                    || account.display_name.clone(),
-                    |resource| resource.reference.label.trim().to_owned(),
-                ),
-            }]
-        };
-        if students.is_empty() {
+        if account.space == Space::Parent && user.children.is_empty() {
             return Err(Error::Protocol(
                 "the parent account lists no child to refresh".into(),
             ));
         }
         Ok(Self {
-            api: meter(api, budget),
-            students,
+            api: Arc::new(Metered { api, budget }),
+            user,
         })
     }
 }
@@ -299,8 +270,20 @@ struct Metered {
     budget: Arc<Budget>,
 }
 
-fn meter(api: Arc<dyn PronoteApi>, budget: Arc<Budget>) -> Arc<dyn PronoteApi> {
-    Arc::new(Metered { api, budget })
+impl Metered {
+    async fn send(
+        &self,
+        request: impl Future<Output = Result<Value, Error>>,
+    ) -> Result<Value, Error> {
+        if !self.budget.take(1) {
+            return Err(Error::Transport(SPENT.to_owned()));
+        }
+        let result = request.await;
+        if result.as_ref().is_err_and(transient) {
+            self.budget.interrupted.store(true, Ordering::Release);
+        }
+        result
+    }
 }
 
 // The signatures are the ones `#[async_trait]` gave `PronoteApi`.
@@ -314,16 +297,42 @@ impl PronoteApi for Metered {
         'life0: 'async_trait,
         'life1: 'async_trait,
     {
-        Box::pin(async move {
-            if !self.budget.take(1) {
-                return Err(Error::Transport(SPENT.to_owned()));
-            }
-            let result = PronoteApi::call(self.api.as_ref(), request, member).await;
-            if result.as_ref().is_err_and(|error| transient(error)) {
-                self.budget.interrupted.store(true, Ordering::Release);
-            }
-            result
-        })
+        Box::pin(self.send(self.api.call(request, member)))
+    }
+
+    fn generation(&self) -> u64 {
+        self.api.generation()
+    }
+
+    fn call_at_generation<'life0, 'life1, 'async_trait>(
+        &'life0 self,
+        generation: u64,
+        request: Request,
+        member: Option<&'life1 Reference>,
+    ) -> Pin<Box<dyn Future<Output = Result<Value, Error>> + Send + 'async_trait>>
+    where
+        'life0: 'async_trait,
+        'life1: 'async_trait,
+    {
+        Box::pin(self.send(self.api.call_at_generation(generation, request, member)))
+    }
+
+    fn call_once_at_generation<'life0, 'life1, 'async_trait>(
+        &'life0 self,
+        generation: u64,
+        request: Request,
+        member: Option<&'life1 Reference>,
+    ) -> Pin<Box<dyn Future<Output = Result<Value, Error>> + Send + 'async_trait>>
+    where
+        'life0: 'async_trait,
+        'life1: 'async_trait,
+    {
+        Box::pin(
+            self.send(
+                self.api
+                    .call_once_at_generation(generation, request, member),
+            ),
+        )
     }
 
     fn params<'life0, 'async_trait>(
@@ -425,7 +434,9 @@ async fn refresh_account(
         }
     };
     let budget = Arc::new(Budget::new(budget));
-    budget.take(SIGN_IN_REQUESTS);
+    if !budget.take(SIGN_IN_REQUESTS) {
+        return;
+    }
     let signed = match sign_in.sign_in(account, &credential, budget.clone()).await {
         Ok(signed) => signed,
         Err(error) => {
@@ -450,42 +461,71 @@ async fn refresh_account(
         }
     };
     report.accounts += 1;
+    if budget.left() == 0 {
+        report.requests += budget.spent();
+        return;
+    }
 
-    // The child the user looks at comes first. The others start at the one
-    // the previous run did not reach, so each of them is refreshed in turn
-    // when the budget is too small for all.
-    let students = &signed.students;
-    let first = students
-        .iter()
-        .position(|student| student.child == account.selected_child)
-        .or_else(|| (!students.is_empty()).then_some(0));
-    let others: Vec<usize> = (0..students.len())
-        .filter(|index| Some(*index) != first)
-        .collect();
-    let cursor_key = format!("account/{}/sync/next-student", account.id);
+    if account.space != Space::Parent {
+        refresh_student(
+            stores,
+            account.clone(),
+            &signed.api,
+            None,
+            &budget,
+            today,
+            report,
+        )
+        .await;
+        report.requests += budget.spent();
+        return;
+    }
+
+    // Resume an unfinished roster before prioritizing the current selection.
+    let students = &signed.user.children;
+    let selected = account
+        .child_identity
+        .as_ref()
+        .and_then(|identity| identity.resolve(&signed.user).ok())
+        .and_then(|selected| {
+            students
+                .iter()
+                .position(|child| std::ptr::eq(child, selected))
+        });
+    let cursor_key = format!("account/{}/sync/next-child", account.id);
     let cursor = stores
         .cache
         .get(&cursor_key)
         .and_then(|(value, _)| value.parse::<usize>().ok())
+        .filter(|index| *index < students.len())
+        .or(selected)
         .unwrap_or(0);
-    let order: Vec<usize> = first
-        .into_iter()
-        .chain((0..others.len()).map(|offset| others[(cursor + offset) % others.len()]))
-        .collect();
 
-    let mut reached = 0;
-    for index in order {
+    let mut next = None;
+    for offset in 0..students.len() {
+        let index = (cursor + offset) % students.len();
         if budget.left() == 0 {
+            next = Some(index);
             break;
         }
-        if Some(index) != first {
-            reached += 1;
-        }
+        let per_student = match stores
+            .manager
+            .account_for_child(&account.id, &signed.user, index)
+        {
+            Ok(per_student) => per_student,
+            Err(error) => {
+                log::warn!("background sync: {}: {error}", account.display_name);
+                if !matches!(error, AccountError::ReselectChild) {
+                    report.outcome = report.outcome.combine(Outcome::Failed);
+                }
+                continue;
+            }
+        };
         refresh_student(
             stores,
-            account,
-            &students[index],
+            per_student,
             &signed.api,
+            Some(students[index].reference.label.trim()),
             &budget,
             today,
             report,
@@ -493,34 +533,33 @@ async fn refresh_account(
         .await;
     }
     report.requests += budget.spent();
-    if !others.is_empty() {
-        let next = ((cursor + reached) % others.len()).to_string();
-        if let Err(error) = stores
-            .cache
-            .put(&cursor_key, &next, Local::now().timestamp())
+    if let Some(next) = next {
+        if let Err(error) =
+            stores
+                .cache
+                .put(&cursor_key, &next.to_string(), Local::now().timestamp())
         {
             log::warn!("background sync: the order of the children was not saved: {error}");
         }
+    } else {
+        stores.cache.remove(&cursor_key);
     }
 }
 
 async fn refresh_student(
     stores: &Stores<'_>,
-    account: &Account,
-    student: &Student,
+    account: Account,
     api: &Arc<dyn PronoteApi>,
+    child_name: Option<&str>,
     budget: &Budget,
     today: NaiveDate,
     report: &mut Report,
 ) {
-    let mut per_student = account.clone();
-    per_student.selected_child = student.child;
-    let name = if account.space == Space::Parent {
-        format!("{} ({})", account.display_name, student.name)
-    } else {
-        account.display_name.clone()
-    };
-    let repository = match Repository::new(per_student.clone(), stores.cache.clone(), api.clone()) {
+    let name = child_name.map_or_else(
+        || account.display_name.clone(),
+        |child| format!("{} ({child})", account.display_name),
+    );
+    let repository = match Repository::new(account, stores.cache.clone(), api.clone()) {
         Ok(repository) => repository,
         Err(error) => {
             log::error!("background sync: {name}: {error}");
@@ -536,6 +575,9 @@ async fn refresh_student(
                     log::warn!("background sync: {name}: {error}; a later run tries again");
                     report.outcome = report.outcome.combine(Outcome::Retry);
                 }
+                RepositoryError::ConcurrentSync => {
+                    report.outcome = report.outcome.combine(Outcome::Retry);
+                }
                 RepositoryError::Store(_) | RepositoryError::Data(_) => {
                     log::error!("background sync: {name}: {error}");
                     report.outcome = report.outcome.combine(Outcome::Failed);
@@ -546,35 +588,26 @@ async fn refresh_student(
         }
     };
     report.students += 1;
-    announce(
-        stores,
-        &repository,
-        &per_student,
-        student,
-        &result,
-        budget,
-        report,
-    )
-    .await;
+    announce(stores, &repository, child_name, &result, budget, report);
 }
 
-async fn announce(
+fn announce(
     stores: &Stores<'_>,
     repository: &Repository,
-    per_student: &Account,
-    student: &Student,
+    child_name: Option<&str>,
     result: &SyncResult,
     budget: &Budget,
     report: &mut Report,
 ) {
-    let name = &per_student.display_name;
+    let account = repository.account();
+    let name = &account.display_name;
     let unread = result
         .failures
         .iter()
         .filter(|failure| !failure.message.contains(SPENT))
         .count();
-    if unread == 0 {
-        if let Err(error) = stores.manager.record_sync(per_student, result.finished_at) {
+    if unread == 0 && !result.observed.is_empty() {
+        if let Err(error) = stores.manager.record_sync(account, result.finished_at) {
             log::warn!("background sync: the time of the sync was not saved: {error}");
         }
     } else {
@@ -584,59 +617,36 @@ async fn announce(
         }
     }
 
-    let parent = per_student.space == Space::Parent;
-    let target = Target {
-        account: per_student,
-        child: student.child,
-        parent,
-        subtext: parent.then_some(student.name.as_str()),
-    };
-    for change in &result.changes {
-        let period = match change {
-            Change::ReportPublished(selection) => period_label(repository, *selection).await,
-            _ => None,
-        };
-        let Some(notification) = describe(change, &target, period.as_deref()) else {
-            continue;
-        };
-        report.notifications += 1;
-        if let Err(error) = stores.services.notify(notification) {
-            log::info!("background sync: a change could not be shown: {error}");
+    let scope = school_scope(account);
+    let mut delivered = Vec::new();
+    for pending in &result.pending {
+        match stores
+            .services
+            .notify(describe(pending, &scope, child_name))
+        {
+            Ok(()) => {
+                report.notifications += 1;
+                delivered.push(pending.id.clone());
+            }
+            Err(error) => log::info!("background sync: a change could not be shown: {error}"),
+        }
+    }
+    if !delivered.is_empty() {
+        if let Err(error) = repository.acknowledge_notifications(&delivered) {
+            log::warn!("background sync: notification delivery could not be saved: {error}");
+            report.outcome = report.outcome.combine(Outcome::Retry);
         }
     }
 }
 
-/// Name of the school period a published report is for, from the resource
-/// data the refresh saved just before.
-async fn period_label(repository: &Repository, selection: PeriodSelection) -> Option<String> {
-    let user = repository.user().await.ok()?.data;
-    let resource = if repository.account().space == Space::Parent {
-        user.children
-            .get(repository.account().selected_child.unwrap_or_default())?
-    } else {
-        user.account.as_ref()?
-    };
-    let periods = resource.periods.iter().find(|map| map.tab == 13)?;
-    let period = match selection {
-        PeriodSelection::Index(index) => periods.periods.get(index)?,
-        PeriodSelection::Default => periods
-            .default_period
+fn school_scope(account: &Account) -> Scope {
+    Scope {
+        account: account.id.clone(),
+        child: account
+            .child_identity
             .as_ref()
-            .and_then(|default| {
-                periods
-                    .periods
-                    .iter()
-                    .find(|period| period.reference.id == default.id)
-            })
-            .or_else(|| {
-                periods
-                    .periods
-                    .iter()
-                    .find(|period| period.active == Some(true))
-            })
-            .or_else(|| periods.periods.first())?,
-    };
-    Some(period.reference.label.trim().to_owned())
+            .map_or_else(|| "student".to_owned(), |child| child.id().to_string()),
+    }
 }
 
 /// Tells the user that an account needs them.
@@ -644,176 +654,135 @@ fn sign_in_again(services: &Arc<dyn Services>, account: &Account, report: &mut R
     report.rejected.push(account.display_name.clone());
     let notification = Notification {
         id: notification_id(&format!("{}/sign-in", account.id)),
-        title: pronote_i18n::tr("notify-sign-in"),
-        body: message(
-            "notify-sign-in-body",
-            &[("account", account.display_name.trim())],
-        ),
+        title: pronote_i18n::tr("sign-in"),
+        body: account.display_name.trim().to_owned(),
         subtext: None,
         channel: Channel::Sync,
-        route: Route::Settings,
+        route: if account.space != Space::Parent || account.child_identity.is_some() {
+            Route::Scoped(NotificationTarget {
+                scope: school_scope(account),
+                route: SchoolRoute::Settings,
+            })
+        } else {
+            Route::Settings
+        },
     };
-    report.notifications += 1;
-    if let Err(error) = services.notify(notification) {
-        log::info!("background sync: the refused sign-in could not be shown: {error}");
+    match services.notify(notification) {
+        Ok(()) => report.notifications += 1,
+        Err(error) => {
+            log::info!("background sync: the refused sign-in could not be shown: {error}")
+        }
     }
 }
 
-/// What a change concerns, for its text and its identifier.
-struct Target<'a> {
-    account: &'a Account,
-    /// Index of the child in a parent account.
-    child: Option<usize>,
-    /// Whether the account is a parent's, whose children act on their own.
-    parent: bool,
-    /// Line above the title: the child of a parent account.
-    subtext: Option<&'a str>,
-}
-
-/// The notification of one change. A student's own homework ticks give
-/// `None`: the user just did it, usually in this app.
-fn describe(change: &Change, target: &Target<'_>, period: Option<&str>) -> Option<Notification> {
-    // Channel, page, title and text of the notification.
-    let (channel, route, title, body): (Channel, Route, String, String) = match change {
+/// Formats the queued change using the active catalogue and school data.
+fn describe(pending: &PendingNotification, scope: &Scope, child: Option<&str>) -> Notification {
+    let (channel, route, title, body) = match &pending.change {
         Change::NewGrade(grade) => (
             Channel::Grades,
-            Route::Grades,
-            pronote_i18n::tr("notify-grade"),
+            SchoolRoute::Grades(None),
+            "tab-grades",
             grade_body(grade),
         ),
         Change::NewHomework(homework) => (
             Channel::Homework,
-            Route::Homework,
-            pronote_i18n::tr("notify-homework"),
+            SchoolRoute::Homework(None),
+            "tab-homework",
             homework_body(homework),
         ),
-        Change::HomeworkDone(homework) if target.parent => (
+        Change::HomeworkDone(homework) => (
             Channel::Homework,
-            Route::Homework,
-            pronote_i18n::tr("homework-done"),
+            SchoolRoute::Homework(None),
+            "homework-done",
             subject_of(homework),
         ),
-        Change::HomeworkUndone(homework) if target.parent => (
+        Change::HomeworkUndone(homework) => (
             Channel::Homework,
-            Route::Homework,
-            pronote_i18n::tr("homework-undone"),
+            SchoolRoute::Homework(None),
+            "homework-undone",
             subject_of(homework),
         ),
-        Change::HomeworkDone(_) | Change::HomeworkUndone(_) => return None,
         Change::NewAbsence(event) => (
             Channel::Attendance,
-            Route::Attendance,
-            pronote_i18n::tr("absence"),
+            SchoolRoute::Attendance(None),
+            "absence",
             event_body(event),
         ),
         Change::NewDelay(event) => (
             Channel::Attendance,
-            Route::Attendance,
-            pronote_i18n::tr("delay"),
+            SchoolRoute::Attendance(None),
+            "delay",
             event_body(event),
         ),
         Change::NewPunishment(event) => (
             Channel::Attendance,
-            Route::Attendance,
-            pronote_i18n::tr("punishment"),
+            SchoolRoute::Attendance(None),
+            "punishment",
             event_body(event),
         ),
-        Change::LessonCancelled(lesson) => (
-            Channel::Timetable,
-            Route::Timetable,
-            pronote_i18n::tr("notify-lesson-cancelled"),
-            lesson_body(lesson),
-        ),
-        Change::LessonModified(lesson) => (
-            Channel::Timetable,
-            Route::Timetable,
-            pronote_i18n::tr("notify-lesson-changed"),
-            lesson_body(lesson),
-        ),
+        Change::LessonCancelled(lesson) => lesson_notice(lesson, "cancelled"),
+        Change::LessonModified(lesson) => lesson_notice(lesson, "modified"),
+        Change::LessonMoved { after, .. } => lesson_notice(after, "modified"),
         Change::NewNews(item) => (
             Channel::News,
-            Route::News,
-            pronote_i18n::tr("notify-news"),
-            first_line(&item.body.plain_text()),
+            SchoolRoute::News(None),
+            "tab-news",
+            join_details([
+                item.reference.label.trim().to_owned(),
+                first_line(&item.preview.plain_text()),
+            ]),
         ),
         Change::NewMessage(discussion) => (
             Channel::Messages,
-            Route::Messages,
-            pronote_i18n::tr("new-message"),
+            SchoolRoute::Messages(None),
+            "new-message",
             message_body(discussion),
         ),
         Change::NewDiscussion(discussion) => (
             Channel::Messages,
-            Route::Messages,
-            pronote_i18n::tr("notify-discussion"),
+            SchoolRoute::Messages(None),
+            "tab-messages",
             message_body(discussion),
         ),
-        Change::ReportPublished(_) => (
+        Change::ReportPublished { label, .. } => (
             Channel::Grades,
-            Route::Reports,
-            pronote_i18n::tr("published"),
-            period.unwrap_or_default().to_owned(),
+            SchoolRoute::Reports(None),
+            "published",
+            label.trim().to_owned(),
         ),
         Change::EvaluationAdded(evaluation) => (
             Channel::Grades,
-            Route::Skills,
-            pronote_i18n::tr("notify-evaluation"),
+            SchoolRoute::Skills(None),
+            "evaluations",
             evaluation_body(evaluation),
         ),
     };
-    let child = target
-        .child
-        .map_or_else(|| "-".to_owned(), |child| child.to_string());
-    Some(Notification {
-        id: notification_id(&format!(
-            "{}/{}/{}",
-            target.account.id,
-            child,
-            identity(change)
-        )),
-        title,
+    Notification {
+        id: notification_id(&pending.id),
+        title: pronote_i18n::tr(title),
         body,
-        subtext: target.subtext.map(str::to_owned),
+        subtext: child.map(str::to_owned),
         channel,
-        route,
-    })
+        route: Route::Scoped(NotificationTarget {
+            scope: scope.clone(),
+            route,
+        }),
+    }
 }
 
-/// Names what a change is about without the references that change at each
-/// login, so that the same change keeps the same notification.
-fn identity(change: &Change) -> String {
-    match change {
-        Change::NewGrade(grade) => {
-            format!("grade/{}/{}", day(grade.date), label(&grade.subject))
-        }
-        Change::NewHomework(homework)
-        | Change::HomeworkDone(homework)
-        | Change::HomeworkUndone(homework) => format!(
-            "homework/{}/{}",
-            day(homework.due),
-            first_line(&homework.description.plain_text())
-        ),
-        Change::NewAbsence(event) | Change::NewDelay(event) | Change::NewPunishment(event) => {
-            format!("event/{:?}/{}", event.kind, moment(event.starts_at))
-        }
-        Change::LessonCancelled(lesson) | Change::LessonModified(lesson) => {
-            format!("lesson/{}", moment(lesson.starts_at))
-        }
-        Change::NewNews(item) => format!(
-            "news/{}/{}",
-            moment(item.published_at),
-            first_line(&item.body.plain_text())
-        ),
-        Change::NewMessage(discussion) | Change::NewDiscussion(discussion) => {
-            format!("discussion/{}", discussion.subject.trim())
-        }
-        Change::ReportPublished(selection) => format!("report/{selection}"),
-        Change::EvaluationAdded(evaluation) => format!(
-            "evaluation/{}/{}",
-            day(evaluation.date),
-            first_line(&evaluation.description.plain_text())
-        ),
-    }
+fn lesson_notice(
+    lesson: &Lesson,
+    title: &'static str,
+) -> (Channel, SchoolRoute, &'static str, String) {
+    (
+        Channel::Timetable,
+        SchoolRoute::Timetable {
+            date: lesson.starts_at.map(|time| time.date()),
+            lesson: None,
+        },
+        title,
+        lesson_body(lesson),
+    )
 }
 
 /// Identifier of a notification, from the text that names its change. FNV-1a
@@ -888,24 +857,18 @@ fn grade_body(grade: &Grade) -> String {
         .or(grade.default_scale.as_ref())
         .map(|scale| scale.raw.trim())
         .filter(|scale| !scale.is_empty());
-    let mark = match &grade.mark {
-        Some(mark) => match &mark.value {
-            GradeMark::Number(number) => Some(match scale {
-                Some(scale) => format!("{}/{}", decimal(*number, pronote_i18n::locale().id), scale),
-                None => decimal(*number, pronote_i18n::locale().id),
-            }),
-            _ => Some(mark.raw.trim().to_owned()).filter(|raw| !raw.is_empty()),
-        },
-        None => None,
-    };
-    match mark {
-        Some(mark) if !subject.is_empty() => message(
-            "notify-grade-body",
-            &[("subject", &subject), ("mark", &mark)],
-        ),
-        Some(mark) => mark,
-        None => subject,
-    }
+    let mark = grade.mark.as_ref().map_or_else(String::new, |mark| {
+        if let GradeMark::Number(number) = mark.value {
+            let score = decimal(number, pronote_i18n::locale().id);
+            if let Some(scale) = scale {
+                return message("grade-mark", &[("score", &score), ("scale", scale)]);
+            }
+            score
+        } else {
+            mark.raw.trim().to_owned()
+        }
+    });
+    join_details([subject, mark])
 }
 
 fn subject_of(homework: &Homework) -> String {
@@ -918,18 +881,10 @@ fn subject_of(homework: &Homework) -> String {
 }
 
 fn homework_body(homework: &Homework) -> String {
-    let subject = label(&homework.subject);
-    let detail = first_line(&homework.description.plain_text());
-    if subject.is_empty() {
-        detail
-    } else if detail.is_empty() {
-        subject
-    } else {
-        message(
-            "notify-homework-body",
-            &[("subject", &subject), ("detail", &detail)],
-        )
-    }
+    join_details([
+        label(&homework.subject),
+        first_line(&homework.description.plain_text()),
+    ])
 }
 
 /// The day of an attendance event and what is known about it: the subject, a
@@ -940,9 +895,9 @@ fn event_body(event: &SchoolEvent) -> String {
         .map(|at| date_text(at.date()))
         .unwrap_or_default();
     let minutes = (event.kind == SchoolEventKind::Delay)
-        .then(|| event.duration)
+        .then_some(event.duration)
         .flatten()
-        .filter(|minutes| *minutes > 0)
+        .filter(|minutes| *minutes > 0.0)
         .map(|minutes| message("minutes", &[("count", &minutes.to_string())]));
     let detail = [
         label(&event.subject),
@@ -953,14 +908,7 @@ fn event_body(event: &SchoolEvent) -> String {
     .into_iter()
     .find(|detail| !detail.is_empty())
     .unwrap_or_default();
-    if detail.is_empty() {
-        date
-    } else {
-        message(
-            "notify-date-detail",
-            &[("date", &date), ("detail", &detail)],
-        )
-    }
+    join_details([date, detail])
 }
 
 fn lesson_body(lesson: &Lesson) -> String {
@@ -974,39 +922,27 @@ fn lesson_body(lesson: &Lesson) -> String {
     let when = lesson
         .starts_at
         .map(|start| {
-            let clock = lesson.ends_at.map_or_else(
-                || clock(start),
-                |end| format!("{}–{}", clock(start), clock(end)),
+            let start_clock = clock(start);
+            let time = lesson.ends_at.map_or_else(
+                || message("time-format", &[("clock", &start_clock)]),
+                |end| {
+                    message(
+                        "lesson-time-range",
+                        &[("start", &start_clock), ("end", &clock(end))],
+                    )
+                },
             );
-            message(
-                "notify-date-time",
-                &[("date", &full_date(start.date())), ("clock", &clock)],
-            )
+            join_details([full_date(start.date()), time])
         })
         .unwrap_or_default();
-    if subject.is_empty() || when.is_empty() {
-        format!("{subject}{when}")
-    } else {
-        message(
-            "notify-lesson-body",
-            &[("subject", &subject), ("date", &when)],
-        )
-    }
+    join_details([subject, when])
 }
 
 fn message_body(discussion: &Discussion) -> String {
-    let subject = discussion.subject.trim();
-    let author = reference_label(discussion.initiator.as_ref());
-    if subject.is_empty() {
-        author
-    } else if author.is_empty() {
-        subject.to_owned()
-    } else {
-        message(
-            "notify-message-body",
-            &[("subject", subject), ("author", &author)],
-        )
-    }
+    join_details([
+        discussion.subject.trim().to_owned(),
+        reference_label(discussion.initiator.as_ref()),
+    ])
 }
 
 fn evaluation_body(evaluation: &Evaluation) -> String {
@@ -1029,25 +965,15 @@ fn evaluation_body(evaluation: &Evaluation) -> String {
     } else {
         levels
     };
-    if subject.is_empty() {
-        detail
-    } else if detail.is_empty() {
-        subject
-    } else {
-        message(
-            "notify-evaluation-body",
-            &[("subject", &subject), ("detail", &detail)],
-        )
-    }
+    join_details([subject, detail])
 }
 
-fn day(date: Option<NaiveDate>) -> String {
-    date.map(date_text).unwrap_or_default()
-}
-
-fn moment(time: Option<NaiveDateTime>) -> String {
-    time.map(|time| time.format("%Y-%m-%dT%H:%M").to_string())
-        .unwrap_or_default()
+fn join_details(parts: [String; 2]) -> String {
+    parts
+        .into_iter()
+        .filter(|part| !part.is_empty())
+        .collect::<Vec<_>>()
+        .join(" · ")
 }
 
 /// The date in the words of the active catalogue.
@@ -1098,6 +1024,7 @@ mod tests {
         secrets: Arc<MemorySecretStore>,
         cache: Arc<SqliteCache>,
         notifications: Mutex<Vec<Notification>>,
+        refuse_notifications: AtomicBool,
     }
 
     impl Recording {
@@ -1106,18 +1033,18 @@ mod tests {
                 secrets: Arc::default(),
                 cache: Arc::new(SqliteCache::in_memory().unwrap()),
                 notifications: Mutex::new(Vec::new()),
+                refuse_notifications: AtomicBool::new(false),
             })
         }
 
-        fn add(&self, name: &str, space: Space, child: Option<usize>) -> Account {
-            let mut account = Account::new(
+        fn add(&self, name: &str, space: Space) -> Account {
+            let account = Account::new(
                 name,
                 space,
                 "https://fixtures.invalid/pronote/",
                 "demonstration",
             );
-            account.selected_child = child;
-            AccountManager::new(self.cache.clone(), self.secrets.clone())
+            self.accounts()
                 .add(account, &Credential::Password("secret".into()))
                 .unwrap()
         }
@@ -1146,6 +1073,9 @@ mod tests {
         }
 
         fn notify(&self, notification: Notification) -> super::super::ServiceResult {
+            if self.refuse_notifications.load(Ordering::Acquire) {
+                return Err("notifications are disabled".into());
+            }
             self.notifications.lock().unwrap().push(notification);
             Ok(())
         }
@@ -1237,13 +1167,16 @@ mod tests {
     }
 
     fn snapshot_key(account: &Account) -> String {
-        format!("account/{}/sync/v1", account.id)
+        match account.child_identity.as_ref() {
+            Some(child) => format!("account/{}/child-id/{}/sync/v3", account.id, child.id()),
+            None => format!("account/{}/sync/v3", account.id),
+        }
     }
 
     #[tokio::test]
     async fn a_first_run_reads_the_account_and_shows_nothing() {
         let services = Recording::new();
-        let account = services.add("Demo", Space::Student, None);
+        let account = services.add("Demo", Space::Student);
         let report = refresh(&services, &fixtures(), REQUEST_BUDGET).await;
         assert_eq!(report.outcome, Outcome::Done, "{report}");
         assert_eq!((report.accounts, report.students), (1, 1));
@@ -1254,39 +1187,50 @@ mod tests {
             "{report}"
         );
         let (snapshot, _) = services.snapshot(&snapshot_key(&account));
-        for field in ["grades", "homework", "attendance", "news", "evaluations"] {
-            assert!(snapshot[field].is_array(), "{field} was not read");
-        }
+        assert!(snapshot["grades"].is_object());
+        assert!(snapshot["evaluations"].is_object());
+        assert!(snapshot["homework"].is_object());
+        assert!(snapshot["attendance"].is_array());
+        assert!(snapshot["seen_news"].is_array());
+        // The replay only covers part of the timetable and some other resources.
         assert!(services
             .accounts()
             .get(&account.id)
             .unwrap()
-            .last_sync
-            .is_some());
+            .last_sync()
+            .is_none());
     }
 
     #[tokio::test]
     async fn changes_since_the_last_run_become_notifications() {
         let services = Recording::new();
-        let account = services.add("Demo", Space::Student, None);
+        let account = services.add("Demo", Space::Student);
         // The assignments of the fixtures are due on 7 December.
         let today = NaiveDate::from_ymd_opt(2026, 11, 30).unwrap();
         let first = refresh_on(&services, &fixtures(), REQUEST_BUDGET, today).await;
         assert_eq!(first.notifications, 0, "{first}");
 
-        // Since then the school published a grade and an assignment.
+        // Compare with a baseline where one grade was missing and one assignment was done.
         let key = snapshot_key(&account);
         let (mut snapshot, at) = services.snapshot(&key);
-        for field in ["grades", "homework"] {
-            assert!(
-                snapshot[field]
-                    .as_array_mut()
-                    .is_some_and(|items| items.pop().is_some()),
-                "{field} has nothing to remove"
-            );
-        }
+        snapshot["grades"]
+            .as_object_mut()
+            .unwrap()
+            .values_mut()
+            .find_map(|period| period.as_array_mut()?.pop())
+            .expect("a grade to remove from the baseline");
+        snapshot["homework"]["items"][0]["done"] = Value::Bool(true);
         services.cache.put(&key, &snapshot.to_string(), at).unwrap();
 
+        services.refuse_notifications.store(true, Ordering::Release);
+        let blocked = refresh_on(&services, &fixtures(), REQUEST_BUDGET, today).await;
+        assert_eq!(blocked.notifications, 0);
+        let (snapshot, _) = services.snapshot(&key);
+        assert_eq!(snapshot["pending"].as_array().unwrap().len(), 2);
+
+        services
+            .refuse_notifications
+            .store(false, Ordering::Release);
         let report = refresh_on(&services, &fixtures(), REQUEST_BUDGET, today).await;
         assert_eq!(report.outcome, Outcome::Done, "{report}");
         assert_eq!(report.notifications, 2, "{report}");
@@ -1299,8 +1243,20 @@ mod tests {
             [Channel::Homework, Channel::Grades]
         );
         assert_eq!(
-            posted.iter().map(|posted| posted.route).collect::<Vec<_>>(),
-            [Route::Homework, Route::Grades]
+            posted
+                .iter()
+                .map(|posted| &posted.route)
+                .collect::<Vec<_>>(),
+            [
+                &Route::Scoped(NotificationTarget {
+                    scope: school_scope(&account),
+                    route: SchoolRoute::Homework(None),
+                }),
+                &Route::Scoped(NotificationTarget {
+                    scope: school_scope(&account),
+                    route: SchoolRoute::Grades(None),
+                }),
+            ]
         );
         for notification in &posted {
             assert!(!notification.title.is_empty());
@@ -1318,16 +1274,33 @@ mod tests {
     #[tokio::test]
     async fn a_parent_account_refreshes_every_child_after_one_sign_in() {
         let services = Recording::new();
-        let account = services.add("Parent", Space::Parent, Some(1));
+        let account = services.add("Parent", Space::Parent);
+        let api = FixtureApi::open(&fixtures().0, Space::Parent).unwrap();
+        let roster = parse::user(&api.user_params().await);
+        let manager = services.accounts();
+        let chosen = manager.select_child(&account.id, &roster, 1).unwrap();
+        let other = manager.account_for_child(&account.id, &roster, 0).unwrap();
+        let short = refresh(&services, &fixtures(), 8).await;
+        assert_eq!((short.accounts, short.students), (1, 1));
+        assert!(services.cache.get(&snapshot_key(&chosen)).is_some());
+        assert!(services.cache.get(&snapshot_key(&other)).is_none());
+        let resumed = refresh(&services, &fixtures(), 8).await;
+        assert_eq!((resumed.accounts, resumed.students), (1, 1));
+        assert!(services.cache.get(&snapshot_key(&other)).is_some());
+
         let report = refresh(&services, &fixtures(), REQUEST_BUDGET).await;
         assert_eq!(report.outcome, Outcome::Done, "{report}");
         assert_eq!((report.accounts, report.students), (1, 2));
+        assert_eq!(
+            manager.get(&account.id).unwrap().child_identity,
+            chosen.child_identity
+        );
         for child in 0..2 {
+            let scoped = manager
+                .account_for_child(&account.id, &roster, child)
+                .unwrap();
             assert!(
-                services
-                    .cache
-                    .get(&format!("account/{}/child/{child}/sync/v1", account.id))
-                    .is_some(),
+                services.cache.get(&snapshot_key(&scoped)).is_some(),
                 "child {child} was not refreshed"
             );
         }
@@ -1335,62 +1308,44 @@ mod tests {
     }
 
     #[test]
-    fn a_parent_is_told_about_a_child_and_a_student_is_not() {
-        let parent = Target {
-            account: &Account::new("Parent", Space::Parent, "https://x.invalid/", "p"),
-            child: Some(1),
-            parent: true,
-            subtext: Some("Léa Martin"),
+    fn homework_notifications_keep_the_queue_id_and_child_scope() {
+        let scope = Scope {
+            account: "account".into(),
+            child: "child".into(),
         };
-        let student = Target {
-            account: &Account::new("Student", Space::Student, "https://x.invalid/", "s"),
-            child: None,
-            parent: false,
-            subtext: None,
+        let done = PendingNotification {
+            id: "first".into(),
+            change: Change::HomeworkDone(Box::default()),
         };
-        let homework = Box::new(Homework::default());
-        let done = Change::HomeworkDone(homework.clone());
-        assert!(describe(&done, &student, None).is_none());
-        let told = describe(&done, &parent, None).expect("the parent hears about it");
+        let told = describe(&done, &scope, Some("Léa Martin"));
         assert_eq!(told.subtext.as_deref(), Some("Léa Martin"));
         assert_eq!(told.channel, Channel::Homework);
-        // Ticked, then unticked: the same assignment, so the newer
-        // notification replaces the older one.
         assert_eq!(
-            told.id,
-            describe(&Change::HomeworkUndone(homework.clone()), &parent, None)
-                .unwrap()
-                .id
+            told.route,
+            Route::Scoped(NotificationTarget {
+                scope: scope.clone(),
+                route: SchoolRoute::Homework(None),
+            })
         );
-        // The same change keeps its identifier, and another assignment has
-        // its own.
-        assert_eq!(told.id, describe(&done, &parent, None).unwrap().id);
-        let other = Box::new(Homework {
-            description: pronote_core::text::RichText::from_plain("Exercice 4"),
-            ..Homework::default()
-        });
-        assert_ne!(
-            told.id,
-            describe(&Change::HomeworkDone(other), &parent, None)
-                .unwrap()
-                .id
-        );
+        assert_eq!(told.id, describe(&done, &scope, None).id);
+        let other = PendingNotification {
+            id: "second".into(),
+            ..done
+        };
+        assert_ne!(told.id, describe(&other, &scope, None).id);
     }
 
     #[tokio::test]
     async fn the_budget_ends_the_requests_and_the_run_still_ends_well() {
         let services = Recording::new();
-        let account = services.add("Demo", Space::Student, None);
+        let account = services.add("Demo", Space::Student);
         let short = refresh(&services, &fixtures(), 8).await;
         assert_eq!(short.requests, 8);
         assert_eq!(short.outcome, Outcome::Done, "{short}");
         assert_eq!(short.students, 1);
         // What was read before the budget ran out is kept.
         let (snapshot, _) = services.snapshot(&snapshot_key(&account));
-        assert!(snapshot["lessons"]
-            .as_object()
-            .is_some_and(|weeks| !weeks.is_empty()));
-        assert!(snapshot["grades"].is_null());
+        assert!(snapshot["grades"].as_object().unwrap().is_empty());
 
         let full = refresh(&services, &fixtures(), REQUEST_BUDGET).await;
         assert_eq!(full.outcome, Outcome::Done, "{full}");
@@ -1398,13 +1353,13 @@ mod tests {
         // The rest was read for the first time: nothing to show yet.
         assert_eq!(full.notifications, 0);
         let (snapshot, _) = services.snapshot(&snapshot_key(&account));
-        assert!(snapshot["grades"].is_array());
+        assert!(!snapshot["grades"].as_object().unwrap().is_empty());
     }
 
     #[tokio::test]
     async fn a_network_problem_asks_for_another_run() {
         let services = Recording::new();
-        services.add("Demo", Space::Student, None);
+        services.add("Demo", Space::Student);
         let offline = refused(|| Error::Transport("connection refused".into()));
         let report = refresh(&services, &offline, REQUEST_BUDGET).await;
         assert_eq!(report.outcome, Outcome::Retry);
@@ -1416,7 +1371,7 @@ mod tests {
     #[tokio::test]
     async fn a_refused_sign_in_asks_the_user_to_sign_in_again() {
         let services = Recording::new();
-        services.add("Demo", Space::Student, None);
+        let account = services.add("Demo", Space::Student);
         let wrong = refused(|| Error::AuthFailed("identifiant ou mot de passe incorrect".into()));
         let report = refresh(&services, &wrong, REQUEST_BUDGET).await;
         assert_eq!(report.outcome, Outcome::Failed);
@@ -1424,7 +1379,13 @@ mod tests {
         let posted = services.notifications();
         assert_eq!(posted.len(), 1);
         assert_eq!(posted[0].channel, Channel::Sync);
-        assert_eq!(posted[0].route, Route::Settings);
+        assert_eq!(
+            posted[0].route,
+            Route::Scoped(NotificationTarget {
+                scope: school_scope(&account),
+                route: SchoolRoute::Settings,
+            })
+        );
         assert!(!posted[0].title.is_empty());
     }
 
