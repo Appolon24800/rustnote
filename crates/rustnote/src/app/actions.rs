@@ -421,6 +421,9 @@ impl State {
         let receipt = WriteReceipt { kind, record, done };
         let id = self.worker.detached(ui, async move { provider.write(worker_scope, mutation).await },
             move |id, result| Response::Write(epoch, id, scope, receipt, result));
+        if kind == WriteKind::Homework {
+            view::update_homework(ui, self, &key.2);
+        }
         self.writes.insert(key, id);
         self.reproject_overlays(ui);
     }
@@ -947,7 +950,10 @@ impl State {
             "lesson" => { self.open_record(ui, "lesson", id, true); return; }
             "homework" => { self.open_record(ui, "homework", id, true); return; }
             "grade" => { self.open_record(ui, "grade", id, true); return; }
-            "toggle-homework" => self.toggle_homework(ui, id),
+            "toggle-homework" => {
+                self.toggle_homework(ui, id);
+                return;
+            }
             "row" => match self.destination.as_str() {
                 "grades" => { self.open_record(ui, "grade", id, true); return; }
                 "teachers" => self.compose(ui, id, false),
@@ -977,8 +983,11 @@ impl State {
             "detail-primary" => match id {
                 "homework" => {
                     if let Some(Sheet::Record(route)) = self.sheets.last().cloned() {
-                        self.toggle_homework(ui, &route.id);
+                        if route.kind == "homework" && self.scope.as_ref() == Some(&route.scope) {
+                            self.toggle_homework(ui, &route.id);
+                        }
                     }
+                    return;
                 }
                 "account" => self.setup(ui, "welcome"),
                 "thread" => self.compose(ui, "", true),

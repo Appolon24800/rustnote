@@ -181,8 +181,11 @@ fn injected_controller_keeps_school_scopes_and_terminal_outcomes_separate() {
     assert_eq!(homework_title().unwrap(), "Exercices sur les fonctions affines");
     act("row", "h1");
     assert!(!session.get_sheet().checked);
+    let rows = page.get_rows();
     act("detail-primary", "homework");
     assert!(session.get_sheet().pending && session.get_sheet().checked);
+    assert!(page.get_rows() == rows);
+    assert!(rows.iter().find(|row| row.id == "h1").unwrap().pending);
     assert!(session.get_snackbar().is_empty());
     until(&headless, || provider.writes_started.load(Ordering::SeqCst) == 1);
     provider.block_write.notify_one();

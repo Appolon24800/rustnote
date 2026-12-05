@@ -1,7 +1,7 @@
 //! Projects provider records into Slint models, keeping formatting in Rust.
 
 use chrono::{Datelike, Days, NaiveDate, NaiveDateTime};
-use slint::{Color, ComponentHandle, ModelRc, SharedString, VecModel};
+use slint::{Color, ComponentHandle, Model, ModelRc, SharedString, VecModel};
 
 use crate::ui::{
     icon, App, Choice, Day, Detail, Entry, HomeData, PageData, Point, Session, Slot, Tick, WeekData,
@@ -384,6 +384,21 @@ fn homework_row(item: &Homework, today: NaiveDate, pending: Option<bool>) -> Ent
         state: i32::from(!item.done && item.due < today) * 2,
         ..entry(&item.id, "checklist", &item.title, &item.subject.name)
     }
+}
+
+pub(super) fn update_homework(ui: &App, state: &State, id: &str) {
+    let Some(data) = &state.data else { return };
+    if state.destination != "homework" {
+        return;
+    }
+    let page = ui.global::<PageData>();
+    let rows = page.get_rows();
+    let Some(item) = data.homework.iter().find(|row| row.id == id) else { return };
+    let Some((index, old)) = rows.iter().enumerate().find(|(_, row)| row.id == id) else { return };
+    rows.set_row_data(index, Entry {
+        group: old.group,
+        ..homework_row(item, state.today(), state.optimistic_homework.get(id).copied())
+    });
 }
 
 pub fn homework_detail(item: &Homework, pending: Option<bool>, can_write: bool) -> Detail {
