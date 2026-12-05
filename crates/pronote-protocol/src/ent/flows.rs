@@ -126,7 +126,9 @@ pub(super) async fn local_login(
     let Some(form) = candidates.next() else {
         return Ok(false);
     };
+    let (user_field, password_field) = adapter.fields();
     if candidates.next().is_some()
+        || !form.can_autofill(user_field, password_field)
         || form.method != Method::Post
         || validate_http_url(&form.action, false).is_err()
         || form.action.origin() != provider.origin()
@@ -135,7 +137,6 @@ pub(super) async fn local_login(
     {
         return Ok(false);
     }
-    let (user_field, password_field) = adapter.fields();
     let body = form.body(&[(user_field, identifiant), (password_field, password)]);
     let request =
         Request::post(form.action.clone(), body).with_header("Content-Type", FORM_CONTENT_TYPE);

@@ -137,7 +137,7 @@ async fn flow_kind_cas_ent27_submits_its_login_form_and_keeps_the_cookies() {
 #[tokio::test]
 async fn cas_flow_reports_refused_credentials() {
     let transport = new_transport();
-    let page = r#"<form class="cas__login-form" method="post" action="/login"><input name="username"><input name="password"></form>"#;
+    let page = r#"<form class="cas__login-form" method="post" action="/login"><input name="username"><input name="password" type="password"></form>"#;
     route(
         &transport,
         Method::Get,
@@ -215,7 +215,7 @@ async fn local_portal_credentials_require_a_current_post_form() {
         Method::Get,
         "://ent.iledefrance.fr/auth/login",
         MockReply::text(
-            r#"<form method="post"><input name="email"><input name="password"></form>"#,
+            r#"<form method="post"><input name="email"><input name="password" type="password"></form>"#,
         ),
     );
     route(
@@ -243,7 +243,7 @@ async fn form_flow_fills_the_form_it_finds() {
         Method::Get,
         "://www.laclasse.com/sso/login",
         MockReply::text(
-            r#"<form method="post" action="/sso/login"><input type="hidden" name="state" value="s1"><input type="hidden" name="service" value="https://x"><input name="username"><input name="password"><input type="hidden" name="keepconnected" value="false"></form>"#,
+            r#"<form method="post" action="/sso/login"><input type="hidden" name="state" value="s1"><input type="hidden" name="service" value="https://x"><input name="username"><input name="password" type="password"><input type="hidden" name="keepconnected" value="false"></form>"#,
         ),
     );
     route(
@@ -277,7 +277,7 @@ async fn form_flow_fills_the_form_it_finds() {
 
 #[tokio::test]
 async fn form_flow_reports_the_login_form_shown_again() {
-    let page = r#"<form method="post" action="/sso/login"><input name="username"><input name="password"></form>"#;
+    let page = r#"<form method="post" action="/sso/login"><input name="username"><input name="password" type="password"></form>"#;
     let transport = new_transport();
     route(
         &transport,
@@ -311,7 +311,7 @@ async fn oidc_exchange_submits_the_authorization_endpoint_login_form() {
         "://idp.example.fr/realms/mon-ent/protocol/openid-connect/auth",
         MockReply::text(
             r#"<form id="kc-form-login" method="post" action="https://idp.example.fr/realms/mon-ent/login-actions/authenticate?session_code=s&client_id=pronote">
-            <input type="hidden" name="session_code" value="s"><input name="username"><input name="password"><input type="hidden" name="credentialId" value=""></form>"#,
+            <input type="hidden" name="session_code" value="s"><input name="username"><input name="password" type="password"><input type="hidden" name="credentialId" value=""></form>"#,
         ),
     );
     route(
@@ -362,7 +362,7 @@ async fn unfamiliar_documents_actions_and_methods_never_get_credentials() {
     let start = super::route("ent-27").unwrap().start_url.as_str();
     let form = |method, action| {
         MockReply::text(format!(
-        "<form {method} action='{action}'><input name='username'><input name='password'></form>"
+        "<form {method} action='{action}'><input name='username'><input name='password' type='password'></form>"
     ))
     };
     for response in [
@@ -807,7 +807,7 @@ async fn a_custom_flow_can_run_through_the_trait() {
         password_field: "password".into(),
     };
     let transport = new_transport();
-    let page = r#"<form method="post" action="/do"><input type="hidden" name="csrf" value="t"><input name="login"><input name="password"></form>"#;
+    let page = r#"<form method="post" action="/do"><input type="hidden" name="csrf" value="t"><input name="login"><input name="password" type="password"></form>"#;
     route(
         &transport,
         Method::Get,
