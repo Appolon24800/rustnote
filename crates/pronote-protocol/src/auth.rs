@@ -164,30 +164,32 @@ pub fn decrypt_qr_code(qr: &QrCode, pin: &str) -> Result<(String, String)> {
 /// list whose `V` holds a JSON array of codes; a plain array or a single code
 /// are accepted too.
 pub fn double_auth_actions(data: &Value) -> Vec<i64> {
-    fn numbers(value: &Value) -> Vec<i64> {
+    checked_double_auth_actions(data).unwrap_or_default()
+}
+
+pub(crate) fn checked_double_auth_actions(data: &Value) -> Result<Vec<i64>> {
+    fn numbers(value: &Value) -> Option<Vec<i64>> {
         match value {
-            Value::Array(items) => items.iter().filter_map(|v| v.as_i64()).collect(),
-            Value::Number(n) => n.as_i64().into_iter().collect(),
-            Value::String(text) => {
-                let text = text.trim();
-                if let Ok(parsed) = serde_json::from_str::<Value>(text) {
-                    let found = numbers(&parsed);
-                    if !found.is_empty() {
-                        return found;
-                    }
-                }
-                text.trim_matches(|c| c == '[' || c == ']')
-                    .split(',')
-                    .filter_map(|item| item.trim().parse().ok())
-                    .collect()
-            }
-            Value::Object(fields) => fields.get("V").map(numbers).unwrap_or_default(),
-            _ => Vec::new(),
+            Value::Array(items) => items.iter().map(Value::as_i64).collect(),
+            Value::Number(number) => Some(vec![number.as_i64()?]),
+            _ => None,
         }
     }
-    data.get("actionsDoubleAuth")
-        .map(numbers)
-        .unwrap_or_default()
+
+    let Some(value) = data.get("actionsDoubleAuth").filter(|value| !value.is_null()) else {
+        return Ok(Vec::new());
+    };
+    let value = value.get("V").unwrap_or(value);
+    let list = if let Some(text) = value.as_str() {
+        serde_json::from_str(text).ok().as_ref().and_then(numbers)
+    } else {
+        numbers(value)
+    };
+    let list = list.ok_or_else(|| Error::Protocol("invalid double authentication actions".into()))?;
+    if list.iter().any(|action| !(0..=5).contains(action)) {
+        return Err(Error::Unsupported("unknown double authentication action".into()));
+    }
+    Ok(list)
 }
 
 /// Parses the body of an `Authentification` response.
@@ -203,7 +205,7 @@ pub fn parse_auth_response(data: &Value) -> Result<AuthInfo> {
             "the server did not open a session".into(),
         ));
     }
-    let actions = double_auth_actions(data);
+    let actions = checked_double_auth_actions(data)?;
     Ok(AuthInfo {
         label: data
             .get("libelleUtil")

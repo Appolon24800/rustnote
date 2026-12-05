@@ -368,6 +368,9 @@ pub struct LoginOptions {
     /// official app does, so that the account's notifications name the device.
     pub device_model: Option<String>,
     pub device_platform: Option<String>,
+    /// Authorizes the device-registration write if the server asks for it.
+    /// Automatic re-login never uses this permission.
+    pub register_device: bool,
 }
 
 /// Successful write metadata from the decoded `RapportSaisie` block.
@@ -550,6 +553,7 @@ pub struct Session {
     generation: u64,
     recovered: bool,
     credentials: Option<Credentials>,
+    re_enrollment_needed: bool,
     login_options: LoginOptions,
     member: Option<Value>,
     logged_in: bool,
@@ -593,6 +597,7 @@ impl Session {
             generation: NEXT_GENERATION.fetch_add(1, Ordering::Relaxed),
             recovered: false,
             credentials: None,
+            re_enrollment_needed: false,
             login_options: LoginOptions::default(),
             member: None,
             logged_in: false,
@@ -713,6 +718,15 @@ impl Session {
         self.generation
     }
 
+    /// Returns the current mobile token and stable device UUID for per-account
+    /// credential storage. The token can change after a successful re-login.
+    pub fn mobile_token(&self) -> Option<(&str, &str)> {
+        match self.credentials.as_ref()? {
+            Credentials::MobileToken { token, app_uuid, .. } => Some((token, app_uuid)),
+            _ => None,
+        }
+    }
+
     /// `identifiantNav` the instance assigned to this session, to pass back
     /// as [`SessionOptions::client_identifier`] on the next one.
     pub fn client_identifier(&self) -> Option<&str> {
@@ -783,8 +797,11 @@ impl Session {
         options: &LoginOptions,
     ) -> Result<AuthInfo> {
         let info = self.authenticate(credentials, options).await?;
-        self.credentials = Some(credentials.with_mobile_token(info.mobile_token.as_deref()));
-        self.login_options = options.clone();
+        self.re_enrollment_needed = matches!(credentials, Credentials::QrCode { .. })
+            && info.mobile_token.is_none();
+        self.credentials = (!self.re_enrollment_needed)
+            .then(|| credentials.with_mobile_token(info.mobile_token.as_deref()));
+        self.login_options = LoginOptions { register_device: false, ..options.clone() };
         self.logged_in = true;
         Ok(info)
     }
@@ -878,7 +895,7 @@ impl Session {
             .unwrap_or_default();
         self.key = auth::session_key_from_cle(cle, &challenge_key, &self.iv)?;
 
-        let actions = auth::double_auth_actions(&answer);
+        let actions = auth::checked_double_auth_actions(&answer)?;
         if !actions.is_empty() {
             if let Some(token) = self.double_auth(credentials, &actions, options).await? {
                 info.mobile_token = Some(token);
@@ -934,10 +951,15 @@ impl Session {
                     Some(json!({ "action": 0, "codePin": code })),
                 )
                 .await?;
-            if answer.get("result").and_then(Value::as_bool) != Some(true) {
-                return Err(Error::InvalidPin);
+            match answer.get("result").and_then(Value::as_bool) {
+                Some(true) => {}
+                Some(false) => return Err(Error::InvalidPin),
+                None => return Err(Error::MalformedReply { function: "SecurisationCompteDoubleAuth", status: 200 }),
             }
             code_pin = Some(code);
+        }
+        if !options.register_device {
+            return Err(Error::DeviceRegistrationRequired);
         }
         let device_name = options
             .device_name
@@ -953,14 +975,22 @@ impl Session {
         if let Some(code) = code_pin {
             registration["codePin"] = Value::String(code);
         }
-        let answer = self
-            .call_raw("SecurisationCompteDoubleAuth", Some(registration))
-            .await?;
-        Ok(answer
-            .get("jetonConnexionAppliMobile")
-            .and_then(Value::as_str)
-            .filter(|t| !t.is_empty())
-            .map(str::to_owned))
+        let function = "SecurisationCompteDoubleAuth";
+        let unknown = || Error::WriteOutcomeUnknown { function };
+        let answer = self.call_raw(function, Some(registration)).await.map_err(|error| {
+            if error.is_delivery_uncertain() { unknown() } else { error }
+        })?;
+        let token = match answer.get("jetonConnexionAppliMobile") {
+            Some(Value::String(text)) if !text.is_empty() => Some(text.clone()),
+            None | Some(Value::Null) => None,
+            Some(_) => return Err(unknown()),
+        };
+        match answer.get("result") {
+            Some(Value::Bool(true)) => Ok(token),
+            Some(Value::Bool(false)) => Err(Error::Refused("device registration refused".into())),
+            None if token.is_some() => Ok(token),
+            _ => Err(unknown()),
+        }
     }
 
     /// Records in each period the genre the tab period lists use, which the
@@ -1217,6 +1247,9 @@ impl Session {
         }
         let can_replay = self.can_replay(&request);
         if !self.wire_usable {
+            if self.re_enrollment_needed {
+                return Err(Error::ReEnrollmentRequired);
+            }
             if !request.is_consultation() || self.credentials.is_none() {
                 return Err(Error::SessionExpired);
             }
@@ -1226,6 +1259,9 @@ impl Session {
             return Err(Error::StaleReference);
         }
         match self.call_request(&request).await {
+            Err(error) if error.is_session_lost() && self.re_enrollment_needed => {
+                Err(Error::ReEnrollmentRequired)
+            }
             Err(error)
                 if request.is_consultation()
                     && error.is_session_lost()
@@ -1627,6 +1663,7 @@ mod tests {
         password: String,
         mode_comp_log: bool,
         double_auth: Vec<i64>,
+        mobile_token: Option<String>,
         /// Code of the `Erreur` the next data call answers.
         expire_next: Option<i64>,
         /// Every data call answers an expiry.
@@ -1861,6 +1898,9 @@ mod tests {
                             .join(",");
                         answer_data["cle"] =
                             Value::String(hex_upper(&aes_encrypt(&key, &iv, list.as_bytes())));
+                        if let Some(token) = &state.mobile_token {
+                            answer_data["jetonConnexionAppliMobile"] = json!(token);
+                        }
                         if !state.double_auth.is_empty() {
                             answer_data["actionsDoubleAuth"] = typed::ensemble(&state.double_auth);
                         }
@@ -2345,6 +2385,32 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn recovery_rotates_mobile_tokens_without_registering_the_device() {
+        let fake = Fake::new("", false, false);
+        let transport = new_transport();
+        fake.edit(|state| state.double_auth = vec![5]);
+        let mut session = opened(&fake, &transport).await;
+        let credentials = Credentials::MobileToken {
+            login: "demonstration".into(), token: "pronotevs".into(),
+            app_uuid: "UUID".into(), account_pin: None, device_name: None,
+        };
+        assert!(matches!(session.login(&credentials).await, Err(Error::DeviceRegistrationRequired)));
+        assert!(!fake.functions().iter().any(|name| name == "SecurisationCompteDoubleAuth"));
+        // Authorize registration once. The replacement token keeps the UUID.
+        session.login_with(&credentials, &LoginOptions { register_device: true, ..LoginOptions::default() }).await.unwrap();
+        assert_eq!(session.mobile_token(), Some(("TOKEN-2", "UUID")));
+        fake.edit(|state| {
+            state.expire_next = Some(10);
+            state.password = "TOKEN-2".into();
+            state.double_auth.clear();
+            state.mobile_token = Some("TOKEN-3".into());
+        });
+        session.call(Request::general("PageMenus", Value::Null)).await.unwrap();
+        assert_eq!(session.mobile_token(), Some(("TOKEN-3", "UUID")));
+        assert_eq!(fake.functions().iter().filter(|name| *name == "SecurisationCompteDoubleAuth").count(), 1);
+    }
+
+    #[tokio::test]
     async fn double_authentication_verifies_the_pin_and_registers_the_device() {
         for (actions, with_pin) in [("[3]", true), ("[5]", false)] {
             let fake = Fake::new("", false, false);
@@ -2384,6 +2450,7 @@ mod tests {
                     &LoginOptions {
                         account_pin: Some(PIN.into()),
                         device_name: Some("Mon téléphone".into()),
+                        register_device: true,
                         ..LoginOptions::default()
                     },
                 )
@@ -2490,6 +2557,7 @@ mod tests {
             generation: NEXT_GENERATION.fetch_add(1, Ordering::Relaxed),
             recovered: false,
             credentials: None,
+            re_enrollment_needed: false,
             login_options: LoginOptions::default(),
             member: None,
             logged_in: false,

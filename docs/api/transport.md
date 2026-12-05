@@ -76,7 +76,10 @@ and order before using a numbered reply. An envelope containing only
 state. Serialize calls on each session. Only functions known to be
 read-only can be replayed after signing in again. Custom functions and writes
 go out once. If a write's reply is lost or unreadable, the outcome is unknown.
-Read the affected state before deciding whether to send another write. The authentication response
+Read the affected state before deciding whether to send another write.
+Automatic re-login never registers a device. A caller can authorize device
+registration with `LoginOptions::register_device` and read the current
+mobile token and UUID through `Session::mobile_token` for account storage. The authentication response
 uses the pre-login transport key for the envelope and the password-derived
 key for its `cle` field. The next request uses the new transport key.
 

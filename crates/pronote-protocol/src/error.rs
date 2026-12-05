@@ -91,6 +91,14 @@ pub enum Error {
     #[error("the account requires its PIN to log in")]
     PinRequired,
 
+    /// The user must authorize registering this device.
+    #[error("the account requires explicit device registration")]
+    DeviceRegistrationRequired,
+
+    /// The QR code did not yield a reusable token.
+    #[error("the account needs a new mobile enrollment")]
+    ReEnrollmentRequired,
+
     /// The PIN given for the account's double authentication is wrong.
     #[error("invalid account PIN")]
     InvalidPin,
