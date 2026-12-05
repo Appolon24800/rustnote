@@ -81,8 +81,7 @@ pub(crate) fn snackbar_timeout_ms() -> u64 {
             &[(default as jint).into(), SNACKBAR_CONTENT.into()],
         )?
         .i()?;
-        // A negative answer is not a timeout. The system gives at least the
-        // duration it is asked about.
+        // A negative answer is not a timeout.
         Ok(u64::try_from(millis).ok())
     });
     match timeout {

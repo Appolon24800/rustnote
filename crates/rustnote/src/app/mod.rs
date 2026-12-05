@@ -1427,10 +1427,11 @@ pub fn appearance_changed(ui: &App) {
     ui.global::<Backend>().invoke_appearance_changed();
 }
 
-/// Shortest time a snackbar stays: the duration of Material Design, long
-/// enough to read a line and reach its action. A recommendation below it is
-/// too short to read the message, so it is not followed.
-const MIN_SNACKBAR_TIMEOUT: Duration = Duration::from_secs(4);
+/// Shortest time a snackbar stays. A snackbar is the only confirmation of a
+/// write, and it often carries the action to undo or retry it: eight seconds
+/// is long enough to read the line and reach the action. A recommendation of
+/// the system below it is not followed.
+const MIN_SNACKBAR_TIMEOUT: Duration = Duration::from_secs(8);
 
 /// The time a snackbar stays for a recommendation of the system, in
 /// milliseconds: that time as it is, never shortened, and never under the

@@ -440,28 +440,36 @@ fn system_motion_and_timeout_reach_the_interface(headless: &Headless, platform: 
     });
     assert!(motion(), "the start reads the motion setting of the system");
 
-    // A snackbar stays as long as the system recommends, not a fixed time.
+    // A recommendation under eight seconds is not followed: a snackbar stays
+    // long enough to read the line and reach its action.
     show_snackbar();
     assert_eq!(
         platform.urls().last().unwrap(),
         "https://example.invalid/a.pdf"
     );
-    headless.advance(3_500);
+    headless.advance(7_500);
     assert_eq!(snackbar(), t("open-failed"));
     headless.advance(1_000);
     assert!(snackbar().is_empty());
 
-    // A change of the system settings reaches the interface that runs.
+    // A change of the system settings reaches the interface that runs, and
+    // a recommendation above eight seconds is the time the snackbar stays.
     platform.reduced_motion.store(false, Ordering::SeqCst);
-    platform.snackbar_timeout_ms.store(5_000, Ordering::SeqCst);
+    platform.snackbar_timeout_ms.store(9_000, Ordering::SeqCst);
     platform.motion_setting_changed();
     assert!(!motion());
     show_snackbar();
+    headless.advance(8_500);
+    assert_eq!(
+        snackbar(),
+        t("open-failed"),
+        "a recommendation above eight seconds is followed"
+    );
     // A snackbar that is up when the time changes stays for the new time,
     // counted from the change.
     platform.snackbar_timeout_ms.store(6_000, Ordering::SeqCst);
     platform.motion_setting_changed();
-    headless.advance(5_500);
+    headless.advance(7_500);
     assert_eq!(snackbar(), t("open-failed"));
     headless.advance(1_000);
     assert!(snackbar().is_empty());
@@ -956,12 +964,13 @@ fn an_opened_download_is_shared_from_the_disk_or_reported_gone() {
 
 #[test]
 fn snackbar_time_is_the_recommendation_of_the_system() {
-    // The time the system asks for is the time the snackbar stays, also
-    // above the former fixed eight seconds.
+    // The time the system asks for is the time the snackbar stays.
     assert_eq!(snackbar_duration(10_000), Duration::from_secs(10));
-    assert_eq!(snackbar_duration(4_000), Duration::from_secs(4));
-    // A recommendation too short to read the message is not followed.
-    assert_eq!(snackbar_duration(0), Duration::from_secs(4));
+    assert_eq!(snackbar_duration(8_000), Duration::from_secs(8));
+    // A shorter recommendation is not followed: eight seconds is the least
+    // time to read the line and reach its action.
+    assert_eq!(snackbar_duration(4_000), Duration::from_secs(8));
+    assert_eq!(snackbar_duration(0), Duration::from_secs(8));
     assert_eq!(snackbar_duration(u64::MAX), Duration::from_millis(u64::MAX));
 }
 

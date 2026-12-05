@@ -200,8 +200,10 @@ const DOWNLOADS_DIR: &str = "downloads";
 /// opens the file. The interface shows its own message for that case.
 pub const NO_APP_FOR_FILE: &str = "no app can open";
 
-/// Snackbar duration of Material Design when the system recommends none:
-/// long enough to read a line and reach its action.
+/// The duration of a snackbar in Material Design, and the recommendation
+/// when the system gives none. On Android 10 and later it is the duration
+/// the system adjusts. The interface keeps a snackbar longer than that when
+/// it carries the confirmation of a write.
 const DEFAULT_SNACKBAR_TIMEOUT_MS: u64 = 4_000;
 
 pub trait Services: Send + Sync {
@@ -310,8 +312,6 @@ pub trait Services: Send + Sync {
         if let Err(error) = builder.create(&dir) {
             log::warn!("download directory {}: {error}", dir.display());
         }
-        dir.join(download_name(name))
-    }
         #[cfg(unix)]
         {
             use std::os::unix::fs::PermissionsExt;
@@ -321,6 +321,8 @@ pub trait Services: Send + Sync {
                 log::warn!("download directory {}: {error}", dir.display());
             }
         }
+        dir.join(download_name(name))
+    }
 
     /// Opens a downloaded file in another app: the one the system picks for
     /// `mime_type`, or a chooser when several can. The file must be under
@@ -472,8 +474,6 @@ mod tests {
     }
 
     #[test]
-    fn other_platforms_refuse_to_hand_files_over() {
-    #[test]
     #[cfg(unix)]
     fn the_download_directory_is_private_to_the_user() {
         use std::os::unix::fs::PermissionsExt;
@@ -490,6 +490,8 @@ mod tests {
         assert_eq!(mode, 0o700);
     }
 
+    #[test]
+    fn other_platforms_refuse_to_hand_files_over() {
         let services = desktop::DesktopServices::new();
         let file = Path::new("/tmp/x.pdf");
 
