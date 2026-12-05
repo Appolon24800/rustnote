@@ -31,9 +31,23 @@ pub struct SessionAttributes {
     pub rsa_iv: bool,
     /// `d`: demonstration instance.
     pub demo: bool,
+    /// `g`: access mode. Modes 3 through 5 can carry delegated credentials.
+    pub access_mode: Option<i64>,
     /// `e`, `f`: identifiant and password handed over by an ENT.
     pub ent_identifiant: Option<String>,
     pub ent_password: Option<String>,
+}
+
+impl SessionAttributes {
+    /// Credentials of a supported delegated session, if the page supplied both.
+    pub(crate) fn delegated_credentials(&self) -> Option<(&str, &str)> {
+        if !matches!(self.access_mode, Some(3..=5)) {
+            return None;
+        }
+        let login = self.ent_identifiant.as_deref().filter(|value| !value.trim().is_empty())?;
+        let password = self.ent_password.as_deref().filter(|value| !value.trim().is_empty())?;
+        Some((login, password))
+    }
 }
 
 /// Text of the `Start({...})` argument, without the outer braces.
@@ -209,6 +223,7 @@ pub fn parse_start_attributes(html: &str) -> Result<SessionAttributes> {
         skip_compress: flag("CoA").map(|v| !v).or(flag("sCoA")).unwrap_or(true),
         rsa_iv: flag("http").unwrap_or(false),
         demo: flag("d").unwrap_or(false),
+        access_mode: number("g").ok(),
         ent_identifiant: text("e"),
         ent_password: text("f"),
     })

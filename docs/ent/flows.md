@@ -21,6 +21,10 @@ The adapters do not submit credentials to a second issuer or send SAML
 assertions. An instance-selected redirect alone does not choose an
 issuer for headless sign-in. In that case the browser starts on the
 instance page. HTTP-only catalogue entries cannot start sign-in.
+Completion requires a delegated access mode and both credentials in the
+expected espace page. `BrowserFlow::validate_callback` checks the HTTPS
+origin and exact espace path. A host must still authenticate the browser
+transaction before accepting cookies or a mobile token.
 
 The sections below describe the observed provider flows and browser steps.
 

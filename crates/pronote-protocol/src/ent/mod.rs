@@ -69,16 +69,34 @@ pub fn flow_kind(route_id: &str) -> Option<EntFlowKind> {
 /// Outcome of an ENT login that needs a browser.
 #[derive(Clone)]
 pub enum BrowserFlow {
-    /// Open `url` in the system browser; the login ends on `redirect_url`
-    /// or any URL starting with `redirect_prefix`.
+    /// Open `url` in an isolated browser profile for this transaction.
     OpenInBrowser {
         /// The page the user signs in on.
         url: Url,
         /// The espace page the sign-in returns to.
         redirect_url: Option<Url>,
-        /// The start of the URLs the sign-in can return to.
+        /// Legacy field. The protocol never accepts a URL prefix as a callback.
         redirect_prefix: Option<String>,
     },
+}
+
+impl BrowserFlow {
+    /// Checks the callback URL against the configured HTTPS origin and espace.
+    /// The host still needs to authenticate the browser transaction before
+    /// handling any cookie or token from it.
+    pub fn validate_callback(&self, callback: &Url) -> Result<()> {
+        validate_http_url(callback, false)?;
+        let Self::OpenInBrowser { redirect_url, .. } = self;
+        if redirect_url.as_ref().is_some_and(|expected| {
+            validate_http_url(expected, false).is_ok()
+                && expected.path_segments().and_then(Iterator::last).and_then(Space::from_page).is_some()
+                && flows::is_callback(callback, expected)
+        }) {
+            Ok(())
+        } else {
+            Err(Error::UnsafeDestination)
+        }
+    }
 }
 
 /// What an ENT sign-in needs from the host.
@@ -255,12 +273,7 @@ fn delegated_page(response: &Response, expected: &Url) -> Result<bool> {
     Ok(attributes.session_id > 0
         && Some(attributes.space)
             == space.genre(page.is_some_and(|name| name.starts_with("mobile.")))
-        && attributes
-            .ent_identifiant
-            .is_some_and(|value| !value.trim().is_empty())
-        && attributes
-            .ent_password
-            .is_some_and(|value| !value.trim().is_empty()))
+        && attributes.delegated_credentials().is_some())
 }
 
 /// The browser step for a page the client cannot sign in to by itself.

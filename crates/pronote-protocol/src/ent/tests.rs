@@ -36,7 +36,7 @@ fn route(transport: &MockTransport, method: Method, fragment: &str, reply: MockR
 
 /// The instance's espace page, as an ENT hands back to it.
 fn espace_page() -> MockReply {
-    MockReply::text("<body onload='try { Start ({h:\"77\", a:6, e:\"JETON\", f:\"CLEF\"}) }'>")
+    MockReply::text("<body onload='try { Start ({h:\"77\", a:6, g:3, e:\"JETON\", f:\"CLEF\"}) }'>")
         .with_header("Set-Cookie", "session=abc; Path=/pronote")
         .at(espace())
 }
@@ -453,7 +453,7 @@ async fn delegated_login_answers_a_browser_step_for_an_unknown_ent() {
         &transport,
         Method::Get,
         "/pronote/mobile.eleve.html",
-        MockReply::text("<body onload='Start ({h:\"5\",a:6,e:\"E\",f:\"F\"})'>"),
+        MockReply::text("<body onload='Start ({h:\"5\",a:6,g:3,e:\"E\",f:\"F\"})'>"),
     );
     let step = login_delegated(&*transport, &espace(), "a", "b")
         .await
@@ -544,6 +544,24 @@ async fn flow_kind_keycloak_and_oidc_need_a_browser() {
         ));
     }
     assert_eq!(transport.request_count(), 0, "the credentials are not used");
+}
+
+#[tokio::test]
+async fn callback_requires_the_instance_space_and_complete_delegated_mode() {
+    let EntStep::Browser(flow) = browser_step(espace(), Some(espace())) else { unreachable!() };
+    assert!(flow.validate_callback(&espace()).is_ok());
+    for bad in ["https://inst.example.fr:444/pronote/mobile.eleve.html",
+        "https://inst.example.fr/pronote/mobile.eleve.html-extra",
+        "https://inst.example.fr/pronote/mobile.parent.html",
+        "http://inst.example.fr/pronote/mobile.eleve.html"] {
+        assert_eq!(flow.validate_callback(&Url::parse(bad).unwrap()), Err(Error::UnsafeDestination));
+    }
+    for attributes in ["h:17,a:7,g:3,e:'x',f:'y'", "h:17,a:6,g:0,e:'x',f:'y'",
+        "h:17,a:6,g:3,e:'x'", "h:17,a:6,e:'x',f:'y'"] {
+        let transport = new_transport();
+        transport.push(MockReply::text(format!(r#"<body onload="Start({{{attributes}}})">"#)));
+        assert!(matches!(login_delegated(&*transport, &espace(), "", "").await, Err(Error::Unsupported(_))));
+    }
 }
 
 #[tokio::test]

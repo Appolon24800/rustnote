@@ -606,8 +606,9 @@ impl Session {
     /// GETs the espace page and runs `FonctionParametres`. Used by
     /// [`Session::open_with`] and by the automatic re-login.
     async fn handshake(&mut self) -> Result<()> {
-        let expected_space = self.config.space.genre(self.config.mobile)
-            .ok_or_else(|| Error::Unsupported("unknown wire number for the requested desktop space".into()))?;
+        let expected_space = self.config.space.genre(self.config.mobile).ok_or_else(|| {
+            Error::Unsupported("unknown wire number for the requested desktop space".into())
+        })?;
         let page = self.config.space.page(self.config.mobile);
         if let Some(lcid) = language_cookie(&self.config.accept_language) {
             self.transport.set_cookie(&self.root, "ielang", &lcid);
@@ -636,7 +637,9 @@ impl Session {
         let html = response.text()?;
         self.attributes = html::parse_start_attributes(&html)?;
         if self.attributes.space != expected_space || self.attributes.session_id <= 0 {
-            return Err(Error::Protocol("the espace page carries an invalid session or space".into()));
+            return Err(Error::Protocol(
+                "the espace page carries an invalid session or space".into(),
+            ));
         }
         self.order = 1;
         self.key = md5(b"");
@@ -774,7 +777,11 @@ impl Session {
         self.finish_login(credentials, options).await
     }
 
-    async fn finish_login(&mut self, credentials: &Credentials, options: &LoginOptions) -> Result<AuthInfo> {
+    async fn finish_login(
+        &mut self,
+        credentials: &Credentials,
+        options: &LoginOptions,
+    ) -> Result<AuthInfo> {
         let info = self.authenticate(credentials, options).await?;
         self.credentials = Some(credentials.with_mobile_token(info.mobile_token.as_deref()));
         self.login_options = options.clone();
@@ -789,34 +796,19 @@ impl Session {
         credentials: &Credentials,
         options: &LoginOptions,
     ) -> Result<AuthInfo> {
-        let mut identifiant = credentials.login().to_owned();
-        let mut password = credentials.secret().to_owned();
-        let mut pour_ent = false;
-        let mut app_uuid = String::new();
-        let mut qr_mode = false;
-        let mut token_mode = false;
-        match credentials {
-            // The espace page handed the ENT credentials over; the user's own
-            // ones were for the ENT.
-            Credentials::Password { pour_ent: true, .. } => {
-                identifiant = self.attributes.ent_identifiant.clone().ok_or_else(|| {
-                    Error::AuthFailed(
-                        "the espace page carried no ENT credentials; run the ENT flow on the same transport first".into(),
-                    )
-                })?;
-                password = self.attributes.ent_password.clone().unwrap_or_default();
-                pour_ent = true;
-            }
-            Credentials::Password { .. } => {}
-            Credentials::QrCode { app_uuid: uuid, .. } => {
-                app_uuid = uuid.clone();
-                qr_mode = true;
-            }
-            Credentials::MobileToken { app_uuid: uuid, .. } => {
-                app_uuid = uuid.clone();
-                token_mode = true;
-            }
-        }
+        let pour_ent = matches!(credentials, Credentials::Password { pour_ent: true, .. });
+        let (login, password) = if pour_ent {
+            self.attributes.delegated_credentials().ok_or_else(|| {
+                Error::AuthFailed("the espace page carries no complete delegated credentials".into())
+            })?
+        } else {
+            (credentials.login(), credentials.secret())
+        };
+        let mut identifiant = login.to_owned();
+        let password = password.to_owned();
+        let app_uuid = credentials.app_uuid().unwrap_or_default();
+        let qr_mode = matches!(credentials, Credentials::QrCode { .. });
+        let token_mode = matches!(credentials, Credentials::MobileToken { .. });
         let appareil = match (&options.device_model, &options.device_platform) {
             (Some(model), Some(platform)) => json!({ "modele": model, "platforme": platform }),
             _ => Value::Null,
@@ -1024,7 +1016,9 @@ impl Session {
             // The sender compresses the hex encoding of the JSON bytes.
             deflate_raw(hex_lower(&text).as_bytes())
         };
-        Ok(Value::String(hex_upper(&aes_encrypt(&self.key, &self.iv, &bytes))))
+        Ok(Value::String(hex_upper(&aes_encrypt(
+            &self.key, &self.iv, &bytes,
+        ))))
     }
 
     /// Decodes an inbound payload. Compressed replies inflate to JSON bytes.
@@ -1036,22 +1030,28 @@ impl Session {
     ) -> Result<Value> {
         let (key, iv) = cipher.unwrap_or((self.key, self.iv));
         if self.attributes.skip_encrypt && self.attributes.skip_compress {
-            return data_sec.as_object().map(|object| Value::Object(object.clone()))
+            return data_sec
+                .as_object()
+                .map(|object| Value::Object(object.clone()))
                 .ok_or_else(|| Error::Protocol("expected a clear dataSec object".into()));
         }
         let Value::String(hex) = data_sec else {
             return Err(Error::Protocol("expected an encoded dataSec string".into()));
         };
         if !self.attributes.skip_compress && hex.len() > (crypto::MAX_DEFLATE_INPUT + 16) * 2 {
-            return Err(Error::ResponseTooLarge { limit: crypto::MAX_DEFLATE_INPUT });
+            return Err(Error::ResponseTooLarge {
+                limit: crypto::MAX_DEFLATE_INPUT,
+            });
         }
-        let mut bytes = from_hex(hex).ok_or_else(|| Error::Crypto("invalid encoded reply".into()))?;
+        let mut bytes =
+            from_hex(hex).ok_or_else(|| Error::Crypto("invalid encoded reply".into()))?;
         if !self.attributes.skip_encrypt {
             bytes = aes_decrypt(&key, &iv, &bytes)
                 .ok_or_else(|| Error::Crypto("invalid encoded reply".into()))?;
         }
         if !self.attributes.skip_compress {
-            bytes = inflate_raw(&bytes).map_err(|_| Error::Crypto("invalid encoded reply".into()))?;
+            bytes =
+                inflate_raw(&bytes).map_err(|_| Error::Crypto("invalid encoded reply".into()))?;
         }
         serde_json::from_slice::<serde_json::Map<String, Value>>(&bytes)
             .map(Value::Object)
@@ -1096,7 +1096,8 @@ impl Session {
         .with_header("Content-Type", "application/json")
         .for_instance(self.options.allow_insecure_http)
         .following_redirects(false);
-        self.order = order.checked_add(2)
+        self.order = order
+            .checked_add(2)
             .ok_or_else(|| Error::Protocol("request order exhausted".into()))?;
         self.wire_usable = false;
         let response = self.transport.request(request).await?;
@@ -1109,33 +1110,42 @@ impl Session {
                 body: String::new(),
             });
         }
-        let malformed = || Error::MalformedReply { function, status: response.status };
+        let malformed = || Error::MalformedReply {
+            function,
+            status: response.status,
+        };
         let mut answer = response.json().map_err(|_| malformed())?;
-        let unnumbered_error = answer.as_object().is_some_and(|fields| {
-            fields.len() == 1 && fields.contains_key("Erreur")
-        });
+        let unnumbered_error = answer
+            .as_object()
+            .is_some_and(|fields| fields.len() == 1 && fields.contains_key("Erreur"));
         if !unnumbered_error {
             if answer.get("session").and_then(Value::as_i64) != Some(self.attributes.session_id)
                 || answer.get("id").and_then(Value::as_str) != Some(function)
             {
                 return Err(malformed());
             }
-        // The server's number must be ours plus one, which proves key and IV.
-        let (key, iv) = cipher.unwrap_or((self.key, self.iv));
-        let echoed = answer
-            .get("no")
-            .and_then(Value::as_str)
-            .filter(|text| text.len() <= 64)
-            .and_then(from_hex)
-            .and_then(|no| aes_decrypt(&key, &iv, &no))
-            .and_then(|no| String::from_utf8(no).ok())
-            .and_then(|no| no.trim().parse::<i64>().ok());
+            // The server's number must be ours plus one, which proves key and IV.
+            let (key, iv) = cipher.unwrap_or((self.key, self.iv));
+            let echoed = answer
+                .get("no")
+                .and_then(Value::as_str)
+                .filter(|text| text.len() <= 64)
+                .and_then(from_hex)
+                .and_then(|no| aes_decrypt(&key, &iv, &no))
+                .and_then(|no| String::from_utf8(no).ok())
+                .and_then(|no| no.trim().parse::<i64>().ok());
             if echoed != Some(order + 1) {
-                return Err(Error::Crypto(format!("{function} returned an invalid order (HTTP {})", response.status)));
+                return Err(Error::Crypto(format!(
+                    "{function} returned an invalid order (HTTP {})",
+                    response.status
+                )));
             }
         }
         if let Some(error) = answer.get("Erreur") {
-            let code = error.get("G").and_then(Value::as_i64).ok_or_else(malformed)?;
+            let code = error
+                .get("G")
+                .and_then(Value::as_i64)
+                .ok_or_else(malformed)?;
             let error = Error::from_server_error(code, "", "");
             self.wire_usable = !unnumbered_error && !error.is_session_lost();
             return Err(error);
@@ -1216,7 +1226,11 @@ impl Session {
             return Err(Error::StaleReference);
         }
         match self.call_request(&request).await {
-            Err(error) if request.is_consultation() && error.is_session_lost() && self.credentials.is_some() => {
+            Err(error)
+                if request.is_consultation()
+                    && error.is_session_lost()
+                    && self.credentials.is_some() =>
+            {
                 self.recover_consultation(&request, can_replay).await
             }
             other => other,
@@ -1227,11 +1241,13 @@ impl Session {
         request.is_consultation()
             && self.space() != Space::Parent
             && request.member.is_none()
-            && (request.data.is_null() || request.data.as_object().is_some_and(|data| {
-                data.is_empty() || (request.function == "PageMenus"
-                    && data.len() == 1
-                    && data.get("date").is_some_and(Value::is_string))
-            }))
+            && (request.data.is_null()
+                || request.data.as_object().is_some_and(|data| {
+                    data.is_empty()
+                        || (request.function == "PageMenus"
+                            && data.len() == 1
+                            && data.get("date").is_some_and(Value::is_string))
+                }))
     }
 
     async fn recover_consultation(&mut self, request: &Request, can_replay: bool) -> Result<Reply> {
@@ -1285,7 +1301,10 @@ impl Session {
         if self.space() == Space::Parent {
             let children = self.children();
             if let Some((id, kind)) = &request.member {
-                if !children.iter().any(|child| child.get("N") == Some(id) && child["G"].as_i64() == Some(*kind)) {
+                if !children
+                    .iter()
+                    .any(|child| child.get("N") == Some(id) && child["G"].as_i64() == Some(*kind))
+                {
                     return Err(Error::StaleReference);
                 }
             } else if self.member.is_none() && (self.recovered || !children.is_empty()) {
@@ -1309,34 +1328,66 @@ impl Session {
                     error
                 }
             })?;
-        let report = answer.pointer("/dataSec/RapportSaisie").filter(|value| !value.is_null());
+        let report = answer
+            .pointer("/dataSec/RapportSaisie")
+            .filter(|value| !value.is_null());
         let flag = |value: &Value| value.as_bool() == Some(true) || value.as_i64() == Some(1);
-        if answer.pointer("/dataSec/Signature/Erreur").is_some_and(flag)
-            || report.and_then(|report| report.get("_erreurSaisie_")).is_some_and(flag)
+        if answer
+            .pointer("/dataSec/Signature/Erreur")
+            .is_some_and(flag)
+            || report
+                .and_then(|report| report.get("_erreurSaisie_"))
+                .is_some_and(flag)
             || (request.function == "SaisieParametresiCal"
-                && report.and_then(|report| report.get("message")).and_then(Value::as_str).is_some_and(|text| !text.is_empty()))
+                && report
+                    .and_then(|report| report.get("message"))
+                    .and_then(Value::as_str)
+                    .is_some_and(|text| !text.is_empty()))
         {
-            return Err(Error::Refused(format!("{} refused (HTTP 200)", request.function)));
+            return Err(Error::Refused(format!(
+                "{} refused (HTTP 200)",
+                request.function
+            )));
         }
         let rapport_saisie = if let Some(report) = report {
             if !report.is_object() {
-                return Err(Error::WriteOutcomeUnknown { function: request.function });
+                return Err(Error::WriteOutcomeUnknown {
+                    function: request.function,
+                });
             }
-            if let Some(messages) = report.get("_messagesErreur_").filter(|value| !value.is_null()) {
-                return if messages.as_array().is_some_and(|items| items.iter().all(Value::is_string)) {
-                    Err(Error::WriteCancelled { function: request.function })
+            if let Some(messages) = report
+                .get("_messagesErreur_")
+                .filter(|value| !value.is_null())
+            {
+                return if messages
+                    .as_array()
+                    .is_some_and(|items| items.iter().all(Value::is_string))
+                {
+                    Err(Error::WriteCancelled {
+                        function: request.function,
+                    })
                 } else {
-                    Err(Error::WriteOutcomeUnknown { function: request.function })
+                    Err(Error::WriteOutcomeUnknown {
+                        function: request.function,
+                    })
                 };
             }
-            let warning = report.get("messageCorps").or_else(|| report.get("messageToast"))
+            let warning = report
+                .get("messageCorps")
+                .or_else(|| report.get("messageToast"))
                 .and_then(Value::as_str)
                 .filter(|message| !message.is_empty())
                 .map(|message| WriteWarning {
-                    title: report.get("messageTitre").and_then(Value::as_str).map(str::to_owned),
+                    title: report
+                        .get("messageTitre")
+                        .and_then(Value::as_str)
+                        .map(str::to_owned),
                     message: message.to_owned(),
                 });
-            Some(WriteReport { raw: report.clone(), warning })
+            Some(WriteReport {
+                raw: report.clone(),
+                warning,
+            })
         } else {
             None
         };
@@ -1370,8 +1421,9 @@ impl Session {
     /// is an element of [`Session::children`]. The genre the periods take in
     /// requests is read again from that child's period lists.
     pub fn select_member(&mut self, member: Value) {
-        self.member = self.children().into_iter()
-            .find(|child| child.get("N").is_some() && child["N"] == member["N"] && child["G"] == member["G"]);
+        self.member = self.children().into_iter().find(|child| {
+            child.get("N").is_some() && child["N"] == member["N"] && child["G"] == member["G"]
+        });
         self.enrich_period_genres();
     }
 
@@ -1381,7 +1433,9 @@ impl Session {
         self.wire_usable = false;
         let credentials = self.credentials.as_ref().ok_or(Error::SessionExpired)?;
         let mut replacement = Self::open_with(self.config.clone(), &self.options).await?;
-        replacement.finish_login(credentials, &self.login_options).await?;
+        replacement
+            .finish_login(credentials, &self.login_options)
+            .await?;
         replacement.require_fresh_references();
         *self = replacement;
         Ok(())
@@ -1401,11 +1455,10 @@ impl Session {
         if !self.wire_usable {
             return Err(Error::SessionExpired);
         }
-        self.call_detailed_in_generation(Request::new(
-            "Navigation",
-            7,
-            json!({ "onglet": 7, "ongletPrec": 7 }),
-        ), self.generation)
+        self.call_detailed_in_generation(
+            Request::new("Navigation", 7, json!({ "onglet": 7, "ongletPrec": 7 })),
+            self.generation,
+        )
         .await
         .map(|_| ())
     }
@@ -2258,7 +2311,7 @@ mod tests {
 
     #[tokio::test]
     async fn ent_login_uses_the_handed_over_credentials() {
-        let fake = Fake::new(r#", "e":"JETON-E", "f":"CLEF-F""#, false, false);
+        let fake = Fake::new(r#", "g":3, "e":"JETON-E", "f":"CLEF-F""#, false, false);
         fake.edit(|s| {
             s.password = "CLEF-F".into();
         });
@@ -2510,7 +2563,11 @@ mod tests {
         assert_eq!(only_compress.encode_data_sec(&body).unwrap(), body);
 
         let both_session = session_with(
-            SessionAttributes { skip_encrypt: false, skip_compress: false, ..Default::default() },
+            SessionAttributes {
+                skip_encrypt: false,
+                skip_compress: false,
+                ..Default::default()
+            },
             key,
             iv,
         );
@@ -2520,8 +2577,14 @@ mod tests {
             inflate_raw(&buffer).unwrap()
         };
         let expected = unpack_send(both);
-        assert_eq!(expected, hex_lower(&serde_json::to_vec(&body).unwrap()).as_bytes());
-        assert_eq!(inflate_raw(&from_hex(compressed).unwrap()).unwrap(), expected);
+        assert_eq!(
+            expected,
+            hex_lower(&serde_json::to_vec(&body).unwrap()).as_bytes()
+        );
+        assert_eq!(
+            inflate_raw(&from_hex(compressed).unwrap()).unwrap(),
+            expected
+        );
         assert_eq!(unpack_send(mine.as_str().unwrap()), expected);
         assert!(both_session.decode_data_sec(&mine, None).is_err());
         assert!(only_encrypt.decode_data_sec(&body, None).is_err());
@@ -2544,13 +2607,28 @@ mod tests {
         // used separately for the encrypted variant.
         let compressed = "AB564A492C4954B2AA56AA50B252CACF56AAAD0500";
         let encrypted = "B586AE02CAEB67678CAAF8D183EEA882579005838CFB2BE800D10BBC660B20B7";
-        let key = from_hex("00112233445566778899aabbccddeeff").unwrap().try_into().unwrap();
-        let iv = from_hex("0f0e0d0c0b0a09080706050403020100").unwrap().try_into().unwrap();
+        let key = from_hex("00112233445566778899aabbccddeeff")
+            .unwrap()
+            .try_into()
+            .unwrap();
+        let iv = from_hex("0f0e0d0c0b0a09080706050403020100")
+            .unwrap()
+            .try_into()
+            .unwrap();
         for (cipher, skip_encrypt) in [(compressed, true), (encrypted, false)] {
-            let session = session_with(SessionAttributes {
-                skip_encrypt, skip_compress: false, ..Default::default()
-            }, key, iv);
-            assert_eq!(session.decode_data_sec(&json!(cipher), None).unwrap(), json!({"data":{"x":"ok"}}));
+            let session = session_with(
+                SessionAttributes {
+                    skip_encrypt,
+                    skip_compress: false,
+                    ..Default::default()
+                },
+                key,
+                iv,
+            );
+            assert_eq!(
+                session.decode_data_sec(&json!(cipher), None).unwrap(),
+                json!({"data":{"x":"ok"}})
+            );
         }
     }
 
@@ -2568,9 +2646,15 @@ mod tests {
             Ok(reply)
         }
 
-        fn cookie_header(&self, url: &Url) -> Option<String> { self.0.cookie_header(url) }
-        fn set_cookie(&self, url: &Url, name: &str, value: &str) { self.0.set_cookie(url, name, value); }
-        fn clear_cookies(&self) { self.0.clear_cookies(); }
+        fn cookie_header(&self, url: &Url) -> Option<String> {
+            self.0.cookie_header(url)
+        }
+        fn set_cookie(&self, url: &Url, name: &str, value: &str) {
+            self.0.set_cookie(url, name, value);
+        }
+        fn clear_cookies(&self) {
+            self.0.clear_cookies();
+        }
     }
 
     #[tokio::test]
@@ -2594,10 +2678,18 @@ mod tests {
         assert_eq!(session.order, order + 2);
         assert!(!session.is_logged_in());
         let count = transport.request_count();
-        assert_eq!(session.call_once(Request::general("SaisieMessage", json!({}))).await, Err(Error::SessionExpired));
+        assert_eq!(
+            session
+                .call_once(Request::general("SaisieMessage", json!({})))
+                .await,
+            Err(Error::SessionExpired)
+        );
         assert_eq!(transport.request_count(), count);
         fake.edit(|state| state.refuse_access = Some(5));
-        assert!(session.call(Request::general("PageMenus", json!({}))).await.is_err());
+        assert!(session
+            .call(Request::general("PageMenus", json!({})))
+            .await
+            .is_err());
         assert_eq!(session.attributes().session_id, old_id);
         assert!(!session.is_logged_in());
     }
@@ -2724,16 +2816,26 @@ mod tests {
         let transport = new_transport();
         let mut session = logged(&fake, &transport).await;
         let request = || Request::general("SaisieAgenda", json!({}));
-        fake.edit(|state| state.report_next = Some(json!({"_erreurSaisie_": true, "_messagesErreur_": ["private"]})));
+        fake.edit(|state| {
+            state.report_next =
+                Some(json!({"_erreurSaisie_": true, "_messagesErreur_": ["private"]}))
+        });
         let failure = session.call_detailed_once(request()).await.unwrap_err();
         assert!(matches!(failure, Error::Refused(_)));
         assert!(!format!("{failure:?} {failure}").contains("private"));
         for messages in [json!([]), json!(["private"])] {
             fake.edit(|state| state.report_next = Some(json!({"_messagesErreur_": messages})));
-            assert_eq!(session.call_detailed_once(request()).await,
-                Err(Error::WriteCancelled { function: "SaisieAgenda" }));
+            assert_eq!(
+                session.call_detailed_once(request()).await,
+                Err(Error::WriteCancelled {
+                    function: "SaisieAgenda"
+                })
+            );
         }
-        fake.edit(|state| state.report_next = Some(json!({"messageTitre": "Notice", "messageCorps": "Warning", "record": true})));
+        fake.edit(|state| {
+            state.report_next =
+                Some(json!({"messageTitre": "Notice", "messageCorps": "Warning", "record": true}))
+        });
         let reply = session.call_detailed_once(request()).await.unwrap();
         let report = reply.rapport_saisie.unwrap();
         assert_eq!(report.warning.unwrap().message, "Warning");
@@ -2789,20 +2891,27 @@ mod tests {
         ] {
             let transport = new_transport();
             transport.push(page);
-            assert!(Session::open(config(transport.clone(), Space::Student)).await.is_err());
+            assert!(Session::open(config(transport.clone(), Space::Student))
+                .await
+                .is_err());
             assert_eq!(transport.request_count(), 1);
         }
 
         for (field, value) in [
-            ("session", Value::Null), ("session", json!(0)), ("session", json!("1001")),
-            ("session", json!(2)), ("id", json!("OtherFunction")),
+            ("session", Value::Null),
+            ("session", json!(0)),
+            ("session", json!("1001")),
+            ("session", json!(2)),
+            ("id", json!("OtherFunction")),
         ] {
             let fake = Fake::new("", false, false);
             let transport = new_transport();
             let responder = fake.clone();
             transport.route(
-                |request| serde_json::from_slice::<Value>(&request.body)
-                    .is_ok_and(|value| value["id"] == "PageMenus"),
+                |request| {
+                    serde_json::from_slice::<Value>(&request.body)
+                        .is_ok_and(|value| value["id"] == "PageMenus")
+                },
                 move |request| {
                     let reply = responder.handle_appelfonction(request);
                     let mut answer: Value = serde_json::from_slice(&reply.body).unwrap();
@@ -2813,8 +2922,15 @@ mod tests {
                 },
             );
             let mut session = logged(&fake, &transport).await;
-            assert_eq!(session.call(Request::general("PageMenus", Value::Null)).await,
-                Err(Error::MalformedReply { function: "PageMenus", status: 200 }));
+            assert_eq!(
+                session
+                    .call(Request::general("PageMenus", Value::Null))
+                    .await,
+                Err(Error::MalformedReply {
+                    function: "PageMenus",
+                    status: 200
+                })
+            );
             assert!(!session.is_logged_in());
             assert_eq!(fake.state(|state| state.logins), 1);
         }
@@ -2919,7 +3035,10 @@ mod tests {
             .call(Request::new("DernieresNotes", 198, json!({})).with_member("46#a", 4))
             .await
             .unwrap();
-        assert_eq!(fake.calls().pop().unwrap().2["membre"], json!({"N": "46#a", "G": 4}));
+        assert_eq!(
+            fake.calls().pop().unwrap().2["membre"],
+            json!({"N": "46#a", "G": 4})
+        );
 
         let generation = session.generation();
         let old_child = session.member().unwrap().clone();
@@ -2928,19 +3047,39 @@ mod tests {
             s.user_params["ressource"]["listeRessources"]["V"][1]["N"] = json!("46#new");
         });
         let request = Request::new("DernieresNotes", 198, json!({}));
-        assert_eq!(session.call(request.clone()).await, Err(Error::StaleReference));
+        assert_eq!(
+            session.call(request.clone()).await,
+            Err(Error::StaleReference)
+        );
         assert_ne!(session.generation(), generation);
         assert!(session.member().is_none());
         session.select_member(old_child);
         let before = fake.calls().len();
-        assert_eq!(session.call_detailed_in_generation(request.clone(), generation).await,
-            Err(Error::StaleReference));
-        assert_eq!(session.call_detailed_in_generation(request.clone().with_member("46#b", 4), session.generation()).await,
-            Err(Error::StaleReference));
+        assert_eq!(
+            session
+                .call_detailed_in_generation(request.clone(), generation)
+                .await,
+            Err(Error::StaleReference)
+        );
+        assert_eq!(
+            session
+                .call_detailed_in_generation(
+                    request.clone().with_member("46#b", 4),
+                    session.generation()
+                )
+                .await,
+            Err(Error::StaleReference)
+        );
         assert_eq!(fake.calls().len(), before);
         session.select_member(session.children().remove(1));
-        session.call_detailed_in_generation(request, session.generation()).await.unwrap();
-        assert_eq!(fake.calls().pop().unwrap().2["membre"], json!({"N": "46#new", "G": 4}));
+        session
+            .call_detailed_in_generation(request, session.generation())
+            .await
+            .unwrap();
+        assert_eq!(
+            fake.calls().pop().unwrap().2["membre"],
+            json!({"N": "46#new", "G": 4})
+        );
     }
 
     #[tokio::test]
