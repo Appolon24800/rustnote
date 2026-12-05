@@ -261,9 +261,11 @@ impl Instance {
         ));
         wire.order += 2;
         wire.key = next_key;
+        // The report of a write travels in the secured section, beside the
+        // data: the session refuses the write from there.
         let mut reply = json!({"id": name, "session": id, "no": no, "dataSec": {"data": payload}});
         if let Some(report) = report {
-            reply["RapportSaisie"] = report;
+            reply["dataSec"]["RapportSaisie"] = report;
         }
         MockReply::json(&reply)
     }
