@@ -637,6 +637,27 @@ pub struct GradeValue {
     pub value: GradeMark,
 }
 
+/// Display form of a grade: either a stable localisation key for special
+/// PRONOTE grade states or a plain value to show as-is.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum GradeLabel {
+    /// Stable localisation key for a special grade state (`|1` to `|8`) or empty mark.
+    Key(&'static str),
+    /// Plain numeric or literal grade value to display directly.
+    Value(String),
+}
+
+impl GradeValue {
+    /// Maps this grade to a stable localisation key for special states (`|1` to `|8`
+    /// and empty) or its trimmed literal value otherwise.
+    pub fn label(&self) -> GradeLabel {
+        match self.value.label_key() {
+            Some(key) => GradeLabel::Key(key),
+            None => GradeLabel::Value(self.raw.trim().to_owned()),
+        }
+    }
+}
+
 /// Student and class grades with bounds and scales when published.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
@@ -2081,6 +2102,25 @@ pub enum GradeMark {
     Empty,
     /// Other text used in place of a grade.
     Other,
+}
+
+impl GradeMark {
+    /// Returns the stable localisation key for a special grade state (`|1` to `|8`)
+    /// or an empty mark, and `None` for numeric marks, unknown codes, or other text.
+    pub fn label_key(&self) -> Option<&'static str> {
+        match self {
+            Self::Absent => Some("grade-absent"),
+            Self::Exempt => Some("grade-excused"),
+            Self::NotGraded => Some("grade-ungraded"),
+            Self::Unfit => Some("grade-unfit"),
+            Self::NotReturned => Some("grade-not-returned"),
+            Self::AbsentZero => Some("grade-absent-zero"),
+            Self::NotReturnedZero => Some("grade-not-returned-zero"),
+            Self::Congratulations => Some("grade-congratulations"),
+            Self::Empty => Some("grade-missing"),
+            Self::Number(_) | Self::Code(_) | Self::Other => None,
+        }
+    }
 }
 
 /// Attendance and discipline kinds reported by the school.

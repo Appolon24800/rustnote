@@ -14,7 +14,9 @@ use pronote_core::{
     fixtures::FixtureApi,
     model::{Attachment, Reference},
     parse,
-    repository::{PeriodSelection, Repository, RepositoryError, WriteOutcome},
+    repository::{
+        PeriodSelection, QuestionAnswer, Repository, RepositoryError, SurveyAnswer, WriteOutcome,
+    },
 };
 use pronote_protocol::{Error, InstanceParams, Request, Space};
 use pronote_store::{Cache, SqliteCache};
@@ -24,6 +26,7 @@ use url::Url;
 struct Scripted {
     fixtures: FixtureApi,
     calls: Mutex<Vec<Request>>,
+    once_calls: Mutex<Vec<&'static str>>,
     user: Mutex<Value>,
     generation: AtomicU64,
     send_reply: Mutex<Option<Result<Value, Error>>>,
@@ -38,14 +41,41 @@ fn news_row() -> Value {
     })
 }
 
+fn survey_row() -> Value {
+    json!({
+        "N": "live-survey", "G": 0, "L": "School trip", "estSondage": true,
+        "genrePublic": 4, "public": {"_T": 24, "V": {"N": "audience-student", "G": 4}},
+        "estPublic": true, "supprimee": false, "validationDirecte": true,
+        "listeQuestions": {"_T": 24, "V": [
+            {
+                "N": "q-keep", "G": 0, "genreReponse": 1,
+                "reponse": {"N": "rep-keep", "avecReponse": true, "valeurReponse": "Old snapshot answer"}
+            },
+            {
+                "N": "q-text", "G": 0, "genreReponse": 1,
+                "reponse": {"N": "rep-text", "avecReponse": false}
+            },
+            {
+                "N": "q-choice", "G": 0, "genreReponse": 3,
+                "listeChoix": {"_T": 24, "V": [
+                    {"N": "c1", "L": "Monday"},
+                    {"N": "c2", "L": "Tuesday"},
+                    {"N": "c3", "L": "Wednesday"}
+                ]},
+                "reponse": {"N": "rep-choice", "avecReponse": false}
+            }
+        ]}
+    })
+}
+
 #[async_trait]
 impl PronoteApi for Scripted {
     async fn call(&self, mut request: Request, member: Option<&Reference>) -> Result<Value, Error> {
         request.member = member.map(|member| (json!(member.id), member.kind.unwrap()));
         self.calls.lock().unwrap().push(request.clone());
         match request.function {
-            "SaisieTAFFaitEleve" | "SaisieAccueil" | "SaisieActualites" => Ok(json!({})),
-            "SaisieMessage" => self
+            "SaisieTAFFaitEleve" => Ok(json!({})),
+            "SaisieAccueil" | "SaisieActualites" | "SaisieMessage" => self
                 .send_reply
                 .lock()
                 .unwrap()
@@ -66,18 +96,25 @@ impl PronoteApi for Scripted {
                 {"N": "denied", "L": "Other", "G": 3, "avecDiscussion": false}
             ]})),
             "PageActualites" if request.data["genreRequeteActualite"] == 1 => {
+                if request.data["actualite"]["N"] == "live-survey" {
+                    return Ok(json!({
+                        "genreRequeteActualite": 1,
+                        "detailsActualite": {
+                            "listeQuestions": survey_row()["listeQuestions"]
+                        }
+                    }));
+                }
                 Ok(json!({"genreRequeteActualite": 1, "detailsActualite": {
                     "listeQuestions": [{"N": "question", "genreReponse": 0, "titre": "Notice", "texte": "<p>Hello</p>",
                         "listePiecesJointes": [{"N": "37#fixture-news-file", "G": 1, "L": "News.pdf"}]}]
                 }}))
             }
-            "PageActualites" => {
-                Ok(json!({"listeModesAff": [{"G": 0, "listeActualites": [news_row()]}]}))
-            }
+            "PageActualites" => Ok(
+                json!({"listeModesAff": [{"G": 0, "listeActualites": [news_row(), survey_row()]}]}),
+            ),
             "PageAccueil" => {
                 let mut value = self.fixtures.call(request, member).await?;
-                value["actualites"] =
-                    json!({"listeModesAff": [{"G": 0, "listeActualites": [news_row()]}]});
+                value["actualites"] = json!({"listeModesAff": [{"G": 0, "listeActualites": [news_row(), survey_row()]}]});
                 value["travailAFaire"]["listeTAF"]["V"][0]["genreRendu"] = json!(0);
                 Ok(value)
             }
@@ -105,6 +142,7 @@ impl PronoteApi for Scripted {
         request: Request,
         member: Option<&Reference>,
     ) -> Result<Value, Error> {
+        self.once_calls.lock().unwrap().push(request.function);
         self.call_at_generation(generation, request, member).await
     }
 
@@ -155,6 +193,7 @@ async fn setup(space: Space) -> (Account, Arc<SqliteCache>, Arc<Scripted>) {
         Arc::new(Scripted {
             fixtures,
             calls: Mutex::new(Vec::new()),
+            once_calls: Mutex::new(Vec::new()),
             user: Mutex::new(raw),
             generation: AtomicU64::default(),
             send_reply: Mutex::new(None),
@@ -586,4 +625,462 @@ async fn downloads_a_current_lesson_attachment_by_its_reference() {
         repo.download_attachment(file).await,
         Err(RepositoryError::StaleSelection)
     ));
+}
+
+#[tokio::test]
+async fn reply_to_discussion_sends_exact_wire_request_and_decodes_outcomes() {
+    let (account, cache, api) = setup(Space::Parent).await;
+    let repo = Repository::new(account, cache, api.clone()).unwrap();
+    let inbox = repo.refresh_discussions(false).await.unwrap();
+    let detail = repo.messages(&inbox.data.rows[0]).await.unwrap().data;
+    let reply = detail.reply_context.as_ref().unwrap();
+    let action = &detail.reply_actions[0];
+
+    assert!(matches!(
+        repo.reply_to_discussion(reply, Some(action), "   ").await,
+        Err(RepositoryError::Missing("message body"))
+    ));
+
+    *api.send_reply.lock().unwrap() = Some(Ok(json!({"RapportSaisie": {"messageToast": "Sent"}})));
+    assert!(matches!(
+        repo.reply_to_discussion(reply, Some(action), "Thanks!")
+            .await
+            .unwrap(),
+        WriteOutcome::Accepted { notice: Some(notice) } if notice == "Sent"
+    ));
+
+    *api.send_reply.lock().unwrap() = Some(Ok(json!({"RapportSaisie": {"EDTMessage": "Queued"}})));
+    assert!(matches!(
+        repo.reply_to_discussion(reply, None, "Follow up")
+            .await
+            .unwrap(),
+        WriteOutcome::Accepted { notice: Some(notice) } if notice == "Queued"
+    ));
+
+    *api.send_reply.lock().unwrap() = Some(Ok(json!({
+        "RapportSaisie": {"listeMessagesDesactivation": [{"titre": "School", "message": "Closed"}]}
+    })));
+    assert!(matches!(
+        repo.reply_to_discussion(reply, Some(action), "Blocked")
+            .await
+            .unwrap(),
+        WriteOutcome::DeliveryBlocked(notices) if notices.len() == 1
+    ));
+
+    *api.send_reply.lock().unwrap() = Some(Ok(json!({
+        "RapportSaisie": {"messageRefusDest": {"titre": "Notice", "message": "Refused"}}
+    })));
+    assert!(matches!(
+        repo.reply_to_discussion(reply, Some(action), "Refused")
+            .await
+            .unwrap(),
+        WriteOutcome::RecipientRefused(_)
+    ));
+
+    *api.send_reply.lock().unwrap() = Some(Ok(json!({
+        "RapportSaisie": {"_messagesErreur_": ["Discussion is closed"]}
+    })));
+    assert!(matches!(
+        repo.reply_to_discussion(reply, Some(action), "Closed").await,
+        Err(RepositoryError::Refused(message)) if message == "Discussion is closed"
+    ));
+
+    *api.send_reply.lock().unwrap() = Some(Err(Error::Transport("reset".into())));
+    assert!(matches!(
+        repo.reply_to_discussion(reply, Some(action), "Uncertain")
+            .await,
+        Err(RepositoryError::WriteUncertain(_))
+    ));
+
+    api.generation.fetch_add(1, Ordering::SeqCst);
+    assert!(matches!(
+        repo.reply_to_discussion(reply, Some(action), "Stale").await,
+        Err(RepositoryError::StaleSelection)
+    ));
+
+    let calls = api.calls.lock().unwrap();
+    let sends: Vec<_> = calls
+        .iter()
+        .filter(|call| call.function == "SaisieMessage")
+        .collect();
+    assert_eq!(sends.len(), 6);
+    assert_eq!(sends[0].onglet, Some(131));
+    assert_eq!(
+        sends[0].data,
+        json!({
+            "contenu": "Thanks!",
+            "messagePourReponse": {
+                "N": "85#8b79c74f837075ce12056923f93a0a1ce51dec12",
+                "G": 0
+            },
+            "bouton": {
+                "G": 2,
+                "L": "Fixture text"
+            }
+        })
+    );
+    assert_eq!(
+        sends[1].data,
+        json!({
+            "contenu": "Follow up",
+            "messagePourReponse": {
+                "N": "85#8b79c74f837075ce12056923f93a0a1ce51dec12",
+                "G": 0
+            }
+        })
+    );
+    assert_eq!(
+        api.once_calls
+            .lock()
+            .unwrap()
+            .iter()
+            .filter(|name| **name == "SaisieMessage")
+            .count(),
+        6
+    );
+}
+
+#[tokio::test]
+async fn set_discussion_read_sends_exact_wire_request_and_decodes_outcomes() {
+    let (account, cache, api) = setup(Space::Parent).await;
+    let repo = Repository::new(account, cache, api.clone()).unwrap();
+    let inbox = repo.refresh_discussions(false).await.unwrap();
+    let discussion = &inbox.data.rows[0];
+
+    assert!(matches!(
+        repo.set_discussion_read(discussion, true).await.unwrap(),
+        WriteOutcome::Accepted { notice: None }
+    ));
+
+    *api.send_reply.lock().unwrap() =
+        Some(Ok(json!({"RapportSaisie": {"messageToast": "Unread"}})));
+    assert!(matches!(
+        repo.set_discussion_read(discussion, false).await.unwrap(),
+        WriteOutcome::Accepted { notice: Some(notice) } if notice == "Unread"
+    ));
+
+    *api.send_reply.lock().unwrap() = Some(Ok(json!({
+        "RapportSaisie": {"listeMessagesDesactivation": [{"message": "Disabled"}]}
+    })));
+    assert!(matches!(
+        repo.set_discussion_read(discussion, true).await.unwrap(),
+        WriteOutcome::DeliveryBlocked(_)
+    ));
+
+    *api.send_reply.lock().unwrap() = Some(Ok(json!({
+        "RapportSaisie": {"_erreurSaisie_": true}
+    })));
+    assert!(matches!(
+        repo.set_discussion_read(discussion, true).await,
+        Err(RepositoryError::Refused(_))
+    ));
+
+    *api.send_reply.lock().unwrap() = Some(Err(Error::Transport("timeout".into())));
+    assert!(matches!(
+        repo.set_discussion_read(discussion, true).await,
+        Err(RepositoryError::WriteUncertain(_))
+    ));
+
+    api.generation.fetch_add(1, Ordering::SeqCst);
+    assert!(matches!(
+        repo.set_discussion_read(discussion, true).await,
+        Err(RepositoryError::StaleSelection)
+    ));
+
+    let expected_possessions: Vec<_> = discussion
+        .possessions
+        .iter()
+        .map(|possession| json!({"N": possession.id}))
+        .collect();
+    let calls = api.calls.lock().unwrap();
+    let writes: Vec<_> = calls
+        .iter()
+        .filter(|call| call.function == "SaisieMessage")
+        .collect();
+    assert_eq!(writes.len(), 5);
+    assert_eq!(writes[0].onglet, Some(131));
+    assert_eq!(
+        writes[0].data,
+        json!({
+            "commande": "pourLu",
+            "lu": true,
+            "listePossessionsMessages": expected_possessions,
+        })
+    );
+    assert_eq!(writes[1].data["lu"], false);
+    assert_eq!(
+        api.once_calls
+            .lock()
+            .unwrap()
+            .iter()
+            .filter(|name| **name == "SaisieMessage")
+            .count(),
+        5
+    );
+}
+
+#[tokio::test]
+async fn answer_survey_sends_only_changed_answers_by_stable_reference() {
+    let (account, cache, api) = setup(Space::Student).await;
+    let repo = Repository::new(account, cache, api.clone()).unwrap();
+
+    let news = repo.refresh_news().await.unwrap().data;
+    let ordinary = &news.modes[0].items[0];
+    let survey = repo.news_detail(&news.modes[0].items[1]).await.unwrap();
+    let questions = &survey.details.as_ref().unwrap().components;
+    let q_text = questions[1].reference.clone();
+    let q_choice = questions[2].reference.clone();
+
+    assert!(matches!(
+        repo.answer_survey(&survey, &[]).await,
+        Err(RepositoryError::Missing("survey answer"))
+    ));
+    assert!(matches!(
+        repo.answer_survey(
+            ordinary,
+            &[QuestionAnswer {
+                question: q_text.clone(),
+                answer: SurveyAnswer::Text("ignored".into()),
+            }]
+        )
+        .await,
+        Err(RepositoryError::Refused(_))
+    ));
+    assert!(matches!(
+        repo.answer_survey(
+            &survey,
+            &[QuestionAnswer {
+                question: q_text.clone(),
+                answer: SurveyAnswer::Choice(vec![1]),
+            }]
+        )
+        .await,
+        Err(RepositoryError::Refused(_))
+    ));
+    assert!(matches!(
+        repo.answer_survey(
+            &survey,
+            &[QuestionAnswer {
+                question: q_choice.clone(),
+                answer: SurveyAnswer::Choice(vec![4]),
+            }]
+        )
+        .await,
+        Err(RepositoryError::Refused(_))
+    ));
+    assert!(matches!(
+        repo.answer_survey(
+            &survey,
+            &[
+                QuestionAnswer {
+                    question: q_text.clone(),
+                    answer: SurveyAnswer::Text("a".into()),
+                },
+                QuestionAnswer {
+                    question: q_text.clone(),
+                    answer: SurveyAnswer::Text("b".into()),
+                },
+            ]
+        )
+        .await,
+        Err(RepositoryError::Refused(_))
+    ));
+    assert!(matches!(
+        repo.answer_survey(
+            &survey,
+            &[QuestionAnswer {
+                question: Reference {
+                    id: "unknown".into(),
+                    ..Reference::default()
+                },
+                answer: SurveyAnswer::NotAnswered,
+            }]
+        )
+        .await,
+        Err(RepositoryError::Missing("survey question"))
+    ));
+
+    *api.send_reply.lock().unwrap() = Some(Ok(json!({"RapportSaisie": {"messageToast": "Saved"}})));
+    assert!(matches!(
+        repo.answer_survey(
+            &survey,
+            &[
+                QuestionAnswer {
+                    question: q_text.clone(),
+                    answer: SurveyAnswer::Text("New comment".into()),
+                },
+                QuestionAnswer {
+                    question: q_choice.clone(),
+                    answer: SurveyAnswer::Choice(vec![1, 3]),
+                },
+            ]
+        )
+        .await
+        .unwrap(),
+        WriteOutcome::Accepted { notice: Some(notice) } if notice == "Saved"
+    ));
+
+    assert!(matches!(
+        repo.answer_survey(
+            &survey,
+            &[QuestionAnswer {
+                question: q_text.clone(),
+                answer: SurveyAnswer::NotAnswered,
+            }]
+        )
+        .await
+        .unwrap(),
+        WriteOutcome::Accepted { notice: None }
+    ));
+
+    *api.send_reply.lock().unwrap() = Some(Ok(json!({
+        "RapportSaisie": {"_messagesErreur_": ["Survey closed"]}
+    })));
+    assert!(matches!(
+        repo.answer_survey(
+            &survey,
+            &[QuestionAnswer {
+                question: q_text.clone(),
+                answer: SurveyAnswer::Text("Late".into()),
+            }]
+        )
+        .await,
+        Err(RepositoryError::Refused(message)) if message == "Survey closed"
+    ));
+
+    *api.send_reply.lock().unwrap() = Some(Err(Error::Transport("timeout".into())));
+    assert!(matches!(
+        repo.answer_survey(
+            &survey,
+            &[QuestionAnswer {
+                question: q_text.clone(),
+                answer: SurveyAnswer::Text("Retry".into()),
+            }]
+        )
+        .await,
+        Err(RepositoryError::WriteUncertain(_))
+    ));
+
+    // Survey opened from home uses SaisieAccueil on tab 7.
+    let home = repo.refresh_home().await.unwrap().data;
+    let home_survey = &home.news[1];
+    assert!(matches!(
+        repo.answer_survey(
+            home_survey,
+            &[QuestionAnswer {
+                question: q_choice.clone(),
+                answer: SurveyAnswer::Choice(vec![2]),
+            }]
+        )
+        .await
+        .unwrap(),
+        WriteOutcome::Accepted { .. }
+    ));
+
+    api.generation.fetch_add(1, Ordering::SeqCst);
+    assert!(matches!(
+        repo.answer_survey(
+            &survey,
+            &[QuestionAnswer {
+                question: q_text,
+                answer: SurveyAnswer::Text("Stale".into()),
+            }]
+        )
+        .await,
+        Err(RepositoryError::StaleSelection)
+    ));
+
+    let calls = api.calls.lock().unwrap();
+    let survey_writes: Vec<_> = calls
+        .iter()
+        .filter(|call| call.function == "SaisieAccueil")
+        .collect();
+    assert_eq!(survey_writes.len(), 5);
+    assert_eq!(
+        api.once_calls
+            .lock()
+            .unwrap()
+            .iter()
+            .filter(|name| **name == "SaisieAccueil")
+            .count(),
+        5
+    );
+    assert_eq!(survey_writes[0].onglet, Some(7));
+    let sent_row = &survey_writes[0].data["listeActualites"][0];
+    assert_eq!(sent_row["N"], "live-survey");
+    assert_eq!(sent_row["E"], 2);
+    assert_eq!(sent_row["lue"], true);
+    assert_eq!(sent_row["genrePublic"], 4);
+    assert_eq!(sent_row["public"], survey_row()["public"]);
+    assert_eq!(
+        sent_row["listeQuestions"],
+        json!([
+            {
+                "N": "q-text",
+                "G": 0,
+                "E": 2,
+                "genreReponse": 1,
+                "reponse": {
+                    "N": "rep-text",
+                    "avecReponse": true,
+                    "valeurReponse": "New comment"
+                }
+            },
+            {
+                "N": "q-choice",
+                "G": 0,
+                "E": 2,
+                "genreReponse": 3,
+                "reponse": {
+                    "N": "rep-choice",
+                    "avecReponse": true,
+                    "valeurReponse": {"_T": 26, "V": "[1,3]"}
+                }
+            }
+        ])
+    );
+    assert!(!serde_json::to_string(sent_row)
+        .unwrap()
+        .contains("Old snapshot answer"));
+    assert_eq!(
+        survey_writes[1].data["listeActualites"][0]["listeQuestions"],
+        json!([{
+            "N": "q-text",
+            "G": 0,
+            "E": 2,
+            "genreReponse": 1,
+            "reponse": {
+                "N": "rep-text",
+                "avecReponse": false
+            }
+        }])
+    );
+
+    let home_write = survey_writes[4];
+    assert_eq!(home_write.onglet, Some(7));
+    assert_eq!(
+        home_write.data,
+        json!({
+            "listeActualites": [{
+                "N": "live-survey",
+                "G": 0,
+                "L": "School trip",
+                "E": 2,
+                "lue": true,
+                "genrePublic": 4,
+                "public": survey_row()["public"],
+                "listeQuestions": [{
+                    "N": "q-choice",
+                    "G": 0,
+                    "E": 2,
+                    "genreReponse": 3,
+                    "reponse": {
+                        "N": "rep-choice",
+                        "avecReponse": true,
+                        "valeurReponse": {"_T": 26, "V": "[2]"}
+                    }
+                }]
+            }]
+        })
+    );
 }
