@@ -633,12 +633,14 @@ pub fn set_homework_file(homework_id: &str, file_id: &str, uploaded: bool) -> Re
 // Grades
 // ---------------------------------------------------------------------------
 
-/// `DernieresNotes` for one period.
+/// `DernieresNotes` for one period, sent as the period list of the grades
+/// tab gives it ([`periods_for_tab`]): the tab's genre, not the one
+/// `FonctionParametres` lists, which differs on recent instances.
 pub fn grades(period: &PeriodRef) -> Request {
     Request::new(
         "DernieresNotes",
         onglet::NOTES,
-        json!({ "Periode": period.element() }),
+        json!({ "Periode": period.tab_element() }),
     )
 }
 
@@ -788,12 +790,13 @@ pub fn competences_report_pdf(period: &PeriodRef) -> Request {
 // Evaluations
 // ---------------------------------------------------------------------------
 
-/// `DernieresEvaluations` for one period.
+/// `DernieresEvaluations` for one period, with the genre of the evaluations
+/// tab's period list.
 pub fn evaluations(period: &PeriodRef) -> Request {
     Request::new(
         "DernieresEvaluations",
         onglet::EVALUATIONS,
-        json!({ "periode": period.element() }),
+        json!({ "periode": period.tab_element() }),
     )
 }
 
@@ -844,7 +847,8 @@ pub fn themes() -> Request {
 // ---------------------------------------------------------------------------
 
 /// `PagePresence`: absences, delays, punishments and exclusions of one
-/// period.
+/// period, between its dates. The period carries the genre of the attendance
+/// tab's period list.
 pub fn presence(period: &PeriodRef) -> Request {
     Request::new(
         "PagePresence",
@@ -852,7 +856,7 @@ pub fn presence(period: &PeriodRef) -> Request {
         json!({
             "DateDebut": typed::day(period.start),
             "DateFin": typed::day(period.end),
-            "periode": period.element(),
+            "periode": period.tab_element(),
         }),
     )
 }
@@ -1702,7 +1706,7 @@ mod tests {
         let period = period();
         assert_eq!(
             data(&grades(&period)),
-            json!({"Periode": {"N": "105#t1", "L": "Trimestre 1", "G": 1}})
+            json!({"Periode": {"N": "105#t1", "L": "Trimestre 1", "G": 2}})
         );
         assert_eq!(grades(&period).onglet, Some(198));
         assert_eq!(
@@ -1773,9 +1777,11 @@ mod tests {
     fn evaluations_and_presence_payloads() {
         let params = user_params();
         let period = period();
+        // The period carries the genre of the tab's own list (2 here), not
+        // the one FonctionParametres gives (1).
         assert_eq!(
             data(&evaluations(&period)),
-            json!({"periode": {"N": "105#t1", "L": "Trimestre 1", "G": 1}})
+            json!({"periode": {"N": "105#t1", "L": "Trimestre 1", "G": 2}})
         );
         assert_eq!(evaluations(&period).onglet, Some(201));
         let relations = [json!({"N": "119#a"}), json!({"N": "119#b", "G": 9})];
@@ -1812,7 +1818,7 @@ mod tests {
         );
         assert_eq!(
             presence_data["periode"],
-            json!({"N": "105#t1", "L": "Trimestre 1", "G": 1})
+            json!({"N": "105#t1", "L": "Trimestre 1", "G": 2})
         );
         assert_eq!(presence(&period).onglet, Some(19));
         let year = json!({"G": 1, "L": "Année"});

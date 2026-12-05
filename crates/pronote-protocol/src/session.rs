@@ -72,8 +72,11 @@ pub struct PeriodRef {
     /// (1 trimester, 2 semester, 3 year, 0 none).
     #[serde(default)]
     pub genre: Option<i64>,
-    /// Genre of the same period in the period lists of the tabs that show
-    /// grades and reports. Reports need this one. Filled after [`Session::login`].
+    /// Genre (`G`) of the period in the period lists the tabs carry
+    /// (`listeOngletsPourPeriodes` of `ParametresUtilisateur`). Grades,
+    /// evaluations, attendance and reports are sent with this genre, which
+    /// differs from the one `FonctionParametres` gives on recent instances.
+    /// Filled after [`Session::login`]; `None` when no tab lists the period.
     #[serde(default)]
     pub tab_genre: Option<i64>,
 }
