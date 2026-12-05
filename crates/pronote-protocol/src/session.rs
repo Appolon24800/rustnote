@@ -637,6 +637,9 @@ impl Session {
         if response.final_url.origin() != url.origin() || response.final_url.path() != url.path() {
             return Err(Error::UnsafeDestination);
         }
+        if std::str::from_utf8(&response.body).is_ok_and(html::is_ip_suspended) {
+            return Err(Error::IpSuspended);
+        }
         if response.status != 200 {
             return Err(Error::Http {
                 status: response.status,
@@ -1168,7 +1171,11 @@ impl Session {
         if response.final_url != url {
             return Err(Error::UnsafeDestination);
         }
+        let suspended = || std::str::from_utf8(&response.body).is_ok_and(html::is_ip_suspended);
         if response.status != 200 {
+            if suspended() {
+                return Err(Error::IpSuspended);
+            }
             return Err(Error::Http {
                 status: response.status,
                 body: String::new(),
@@ -1178,7 +1185,7 @@ impl Session {
             function,
             status: response.status,
         };
-        let mut answer = response.json().map_err(|_| malformed())?;
+        let mut answer = response.json().map_err(|_| if suspended() { Error::IpSuspended } else { malformed() })?;
         let unnumbered_error = answer
             .as_object()
             .is_some_and(|fields| fields.len() == 1 && fields.contains_key("Erreur"));
@@ -1299,6 +1306,7 @@ impl Session {
             Err(error)
                 if request.is_consultation()
                     && error.is_session_lost()
+                    && !matches!(error, Error::StaleReferenceOnServer { .. })
                     && self.credentials.is_some() =>
             {
                 self.recover_consultation(&request, can_replay).await
@@ -1543,7 +1551,8 @@ impl Session {
             return Ok(());
         }
         match self.call_raw("SaisieDeconnexion", None).await {
-            Ok(_) | Err(Error::SessionExpired) => Ok(()),
+            Ok(_) => Ok(()),
+            Err(error) if error.is_session_expired() => Ok(()),
             Err(error) => Err(error),
         }
     }
@@ -2008,10 +2017,10 @@ mod tests {
                         json!({"data": params, "Signature": {"onglet": 0}}),
                     )
                 }
-                _ if !state.logged_in => Self::erreur(&mut state, 22),
+                _ if !state.logged_in => Self::erreur(&mut state, 10),
                 _ => {
                     if let Some(code) = state.expire_next.take().or(if state.always_expire {
-                        Some(22)
+                        Some(10)
                     } else {
                         None
                     }) {
@@ -2922,7 +2931,7 @@ mod tests {
 
     #[tokio::test]
     async fn an_expired_session_logs_in_again_once() {
-        for code in [22, 10, 8, 13, 20] {
+        for code in [8, 10, 12, 13] {
             let fake = Fake::new("", false, false);
             let transport = new_transport();
             let mut session = logged(&fake, &transport).await;
@@ -3055,13 +3064,34 @@ mod tests {
         let transport = new_transport();
         let mut session = logged(&fake, &transport).await;
         session.credentials = None;
-        fake.edit(|s| s.expire_next = Some(22));
+        fake.edit(|s| s.expire_next = Some(10));
         let error = session
             .call(Request::general("X", Value::Null))
             .await
             .unwrap_err();
         assert!(error.is_session_expired());
         assert_eq!(fake.state(|s| s.logins), 1);
+    }
+
+    #[tokio::test]
+    async fn stale_objects_and_ip_suspension_do_not_trigger_replay() {
+        let fake = Fake::new("", false, false);
+        let transport = new_transport();
+        let mut session = logged(&fake, &transport).await;
+        fake.edit(|state| state.expire_next = Some(22));
+        assert_eq!(session.call(Request::general("PageMenus", Value::Null)).await,
+            Err(Error::StaleReferenceOnServer { code: 22 }));
+        assert_eq!(fake.state(|state| state.logins), 1);
+
+        let fake = Fake::new("", false, false);
+        let transport = new_transport();
+        transport.route(
+            |request| serde_json::from_slice::<Value>(&request.body).is_ok_and(|value| value["id"] == "PageMenus"),
+            |_| MockReply::status(403).with_body("<html>Votre adresse IP a été suspendue</html>"),
+        );
+        let mut session = logged(&fake, &transport).await;
+        assert_eq!(session.call(Request::general("PageMenus", Value::Null)).await, Err(Error::IpSuspended));
+        assert_eq!(fake.state(|state| state.logins), 1);
     }
 
     #[tokio::test]
@@ -3379,7 +3409,7 @@ mod tests {
         );
         // A logout the server answers with an expiry is still a logout.
         let session = logged(&fake, &transport).await;
-        fake.edit(|s| s.expire_next = Some(22));
+        fake.edit(|s| s.expire_next = Some(10));
         session.logout().await.unwrap();
     }
 

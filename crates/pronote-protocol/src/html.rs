@@ -161,7 +161,7 @@ pub fn is_ip_suspended(html: &str) -> bool {
         // "IP" near "suspend" in either order, within one stretch of text.
         Regex::new(r"(?i)\bip\b[^<]{0,160}uspend|uspend[^<]{0,160}\bip\b").expect("valid regex")
     });
-    start_argument(html).is_none() && pattern.is_match(html)
+    pattern.is_match(html) && start_argument(html).is_none()
 }
 
 /// Extracts the `Start({...})` argument from the espace page.
