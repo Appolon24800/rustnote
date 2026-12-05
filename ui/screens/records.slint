@@ -77,7 +77,7 @@ export component Records inherits VerticalLayout {
                 Label { text: PageData.summary; color: Session.destination == "menus" ? Palette.on-tertiary-container : Palette.on-primary-container; font-size: Type.title-medium; font-weight: 700; wrap: word-wrap; overflow: clip; }
                 if PageData.summary-value != "": Label { text: PageData.summary-value; color: Session.destination == "menus" ? Palette.on-tertiary-container : Palette.on-primary-container; font-size: Type.display-small; font-weight: 700; }
                 if PageData.levels.length > 0: LevelBar { levels: PageData.levels; }
-                Label { text: PageData.summary-meta; color: Session.destination == "menus" ? Palette.on-tertiary-container : Palette.on-primary-container; font-size: Type.body-small; wrap: word-wrap; }
+                if PageData.summary-meta != "": Label { text: PageData.summary-meta; color: Session.destination == "menus" ? Palette.on-tertiary-container : Palette.on-primary-container; font-size: Type.body-small; wrap: word-wrap; }
             }
             if PageData.summary-tag != "": VerticalLayout { alignment: center; Badge { label: PageData.summary-tag; } }
         }

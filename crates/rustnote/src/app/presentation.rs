@@ -424,9 +424,13 @@ fn lesson_row(item: &Lesson, grid: &Timetable, now: NaiveDateTime, timeline: boo
             "calendar",
             &item.subject.name,
             if timeline {
-                format!("{} · {}", item.room, item.teacher)
+                joined([item.room.as_str().into(), item.teacher.as_str().into()])
             } else {
-                format!("{} · {} · {}", times(item, grid), item.room, item.teacher)
+                joined([
+                    times(item, grid),
+                    item.room.as_str().into(),
+                    item.teacher.as_str().into(),
+                ])
             },
         )
     }

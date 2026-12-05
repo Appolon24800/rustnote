@@ -410,10 +410,11 @@ export component RecordRow inherits Rectangle {
                     }
                 }
                 if root.item.value != "": VerticalLayout {
+                    horizontal-stretch: 0;
                     alignment: center;
                     spacing: 3px;
-                    Label { text: root.item.value; color: Palette.primary; horizontal-alignment: right; font-size: Type.title-medium; font-weight: 700; }
-                    if root.item.tag != "": Label { text: root.item.tag; color: Palette.on-surface-variant; horizontal-alignment: right; font-size: Type.label-small; }
+                    Label { min-width: self.preferred-width; text: root.item.value; color: Palette.primary; horizontal-alignment: right; font-size: Type.title-medium; font-weight: 700; }
+                    if root.item.tag != "": Label { min-width: self.preferred-width; text: root.item.tag; color: Palette.on-surface-variant; horizontal-alignment: right; font-size: Type.label-small; }
                 }
                 if root.item.value == "" && root.item.tag != "": VerticalLayout {
                     alignment: center;
