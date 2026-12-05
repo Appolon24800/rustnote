@@ -460,7 +460,13 @@ impl Repository {
                                         });
                                         None
                                     } else {
-                                        Some(messages.items.iter().map(message_fingerprint).collect())
+                                        Some(
+                                            messages
+                                                .items
+                                                .iter()
+                                                .map(message_fingerprint)
+                                                .collect(),
+                                        )
                                     }
                                 }),
                         };
@@ -707,15 +713,18 @@ fn homework_changes(
             && in_overlap(new)
             && same_homework_subject(old, new)
             && (old.due == new.due
-                || old.assigned.is_some_and(|assigned| Some(assigned) == new.assigned)
+                || old
+                    .assigned
+                    .is_some_and(|assigned| Some(assigned) == new.assigned)
                 || (!old.description.blocks.is_empty() && old.description == new.description))
     }) {
         homework_done_change(old, new, changes);
     }
     for task in &new {
-        if in_overlap(task) && task
-            .assigned
-            .is_some_and(|date| previous.from < date && date <= current.from)
+        if in_overlap(task)
+            && task
+                .assigned
+                .is_some_and(|date| previous.from < date && date <= current.from)
             && !old.iter().any(|other| same_homework_subject(other, task))
         {
             changes.push(Change::NewHomework(Box::new((*task).clone())));
@@ -872,11 +881,13 @@ fn discussion_changes(
             }
         } else if !possessions(&thread.root).is_empty()
             && before.iter().all(|old| !matching(old, thread))
-            && (same_session && before.iter().all(|old| {
-                !possessions(&old.root).is_empty()
-                    && (old.root.subject != thread.root.subject
-                        || old.root.initiator != thread.root.initiator)
-            }) || observed_on.is_some_and(|date| thread_started_after(thread, date)))
+            && (same_session
+                && before.iter().all(|old| {
+                    !possessions(&old.root).is_empty()
+                        && (old.root.subject != thread.root.subject
+                            || old.root.initiator != thread.root.initiator)
+                })
+                || observed_on.is_some_and(|date| thread_started_after(thread, date)))
         {
             changes.push(Change::NewDiscussion(Box::new(thread.root.clone())));
         }
@@ -884,11 +895,16 @@ fn discussion_changes(
 }
 
 fn thread_started_after(thread: &ThreadObservation, date: NaiveDate) -> bool {
-    let count = thread.root.message_count.and_then(|count| usize::try_from(count).ok());
+    let count = thread
+        .root
+        .message_count
+        .and_then(|count| usize::try_from(count).ok());
     thread.fingerprints.as_ref().is_some_and(|messages| {
         !messages.is_empty()
             && Some(messages.len()) == count
-            && messages.iter().all(|message| message.at.is_some_and(|at| at.date() > date))
+            && messages
+                .iter()
+                .all(|message| message.at.is_some_and(|at| at.date() > date))
     })
 }
 
@@ -968,7 +984,10 @@ fn lesson_changes(
             && old.starts_at.is_some()
             && new.starts_at.is_some()
             && old.groups.iter().any(|row| !row.reference.label.is_empty())
-            && old.teachers.iter().any(|row| !row.reference.label.is_empty())
+            && old
+                .teachers
+                .iter()
+                .any(|row| !row.reference.label.is_empty())
             && labels(old.teachers.iter().map(|row| &row.reference))
                 == labels(new.teachers.iter().map(|row| &row.reference))
     }));
@@ -1104,8 +1123,14 @@ mod tests {
         };
         let mut seen = Vec::new();
         let mut poll = |session, item| {
-            observe_period(&mut seen, vec![item], session, |item| &item.reference, news_key)
-                .count()
+            observe_period(
+                &mut seen,
+                vec![item],
+                session,
+                |item| &item.reference,
+                news_key,
+            )
+            .count()
         };
         assert_eq!(poll("first", item("a", "Original title")), 1);
         assert_eq!(poll("second", item("b", "Edited title")), 0);
@@ -1304,20 +1329,40 @@ mod tests {
             &mut changes,
         );
         assert!(changes.is_empty());
-        discussion_changes(std::slice::from_ref(&previous), &[replacement], true, None, &mut changes);
+        discussion_changes(
+            std::slice::from_ref(&previous),
+            &[replacement],
+            true,
+            None,
+            &mut changes,
+        );
         assert!(matches!(changes.as_slice(), [Change::NewMessage(_)]));
 
         let mut new_thread = thread(
-            json!([{"N": "different"}, {"N": "fresh"}]), 2, "Same subject",
+            json!([{"N": "different"}, {"N": "fresh"}]),
+            2,
+            "Same subject",
             &["new message", "new reply"],
         );
         for message in new_thread.fingerprints.as_mut().unwrap() {
             message.at = date(3).and_hms_opt(9, 0, 0);
         }
         changes.clear();
-        discussion_changes(std::slice::from_ref(&previous), std::slice::from_ref(&new_thread), false, Some(date(3)), &mut changes);
+        discussion_changes(
+            std::slice::from_ref(&previous),
+            std::slice::from_ref(&new_thread),
+            false,
+            Some(date(3)),
+            &mut changes,
+        );
         assert!(changes.is_empty());
-        discussion_changes(&[previous], &[new_thread], false, Some(date(2)), &mut changes);
+        discussion_changes(
+            &[previous],
+            &[new_thread],
+            false,
+            Some(date(2)),
+            &mut changes,
+        );
         assert!(matches!(changes.as_slice(), [Change::NewDiscussion(_)]));
     }
 }

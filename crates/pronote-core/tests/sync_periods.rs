@@ -171,6 +171,9 @@ async fn keeps_prior_term_baselines_and_detects_one_real_report_publication() {
     let new_year = newer.sync(following.date(9, 21)).await.unwrap();
     assert!(new_year.changes.is_empty());
     assert_eq!(new_year.pending, updated.pending);
-    assert!(matches!(repo.sync(day).await, Err(RepositoryError::ObsoleteSchoolYear)));
+    assert!(matches!(
+        repo.sync(day).await,
+        Err(RepositoryError::ObsoleteSchoolYear)
+    ));
     assert_eq!(newer.pending_notifications().unwrap(), updated.pending);
 }

@@ -374,27 +374,42 @@ impl AccountManager {
         self.update(|index, tx| {
             if index.accounts.iter().any(|entry| entry.id == account.id)
                 || tx.get(&removed_key(&account.id))?.is_some()
-                || index.pending_additions.get(&account.id).is_some_and(|pending| pending != &account)
+                || index
+                    .pending_additions
+                    .get(&account.id)
+                    .is_some_and(|pending| pending != &account)
             {
                 return Err(StoreError::Unavailable("account ID already used".into()).into());
             }
-            index.pending_additions.insert(account.id.clone(), account.clone());
+            index
+                .pending_additions
+                .insert(account.id.clone(), account.clone());
             Ok(())
         })?;
         self.finish_addition(&account.id, Some(&secret))?
             .ok_or(AccountError::Unknown(account.id))
     }
 
-    fn finish_addition(&self, id: &str, secret: Option<&str>) -> Result<Option<Account>, AccountError> {
+    fn finish_addition(
+        &self,
+        id: &str,
+        secret: Option<&str>,
+    ) -> Result<Option<Account>, AccountError> {
         self.update(|index, _| {
             let Some(account) = index.pending_additions.get(id) else {
-                return Ok(index.accounts.iter().find(|account| account.id == id).cloned());
+                return Ok(index
+                    .accounts
+                    .iter()
+                    .find(|account| account.id == id)
+                    .cloned());
             };
             let key = account_key(id);
             match secret {
                 Some(secret) => self.secrets.set(&key, secret)?,
                 None => {
-                    let Some(stored) = self.secrets.try_get(&key)? else { return Ok(None); };
+                    let Some(stored) = self.secrets.try_get(&key)? else {
+                        return Ok(None);
+                    };
                     serde_json::from_str::<Credential>(&stored).map_err(|_| AccountError::Data)?;
                 }
             }
@@ -424,7 +439,9 @@ impl AccountManager {
                 if index.selected.as_deref() == Some(id) {
                     index.selected = index.accounts.first().map(|account| account.id.clone());
                 }
-            } else if index.pending_additions.remove(id).is_none() && tx.get(&removed_key(id))?.is_none() {
+            } else if index.pending_additions.remove(id).is_none()
+                && tx.get(&removed_key(id))?.is_none()
+            {
                 return Err(AccountError::Unknown(id.into()));
             }
             tx.remove_prefix(&cache_prefix(id))?;

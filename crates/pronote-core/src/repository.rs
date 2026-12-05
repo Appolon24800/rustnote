@@ -466,7 +466,10 @@ fn checked_range(from: NaiveDate, to: NaiveDate) -> Result<()> {
 
 fn lesson_detail_key(lesson: &Lesson, tab: u32) -> Option<String> {
     fn labels<'a>(rows: impl Iterator<Item = &'a Reference>) -> Vec<&'a str> {
-        let mut labels: Vec<_> = rows.map(|row| row.label.trim()).filter(|label| !label.is_empty()).collect();
+        let mut labels: Vec<_> = rows
+            .map(|row| row.label.trim())
+            .filter(|label| !label.is_empty())
+            .collect();
         labels.sort_unstable();
         labels
     }
@@ -1093,13 +1096,20 @@ impl Repository {
         let params = self.instance_params().await?;
         let width = parse::typed(&params.raw["General"]["PlacesParJour"]).as_i64();
         parse::apply_slot_boundaries(timetable, parse::slot_boundaries(&params.raw), width);
-        let keys: Vec<_> = timetable.lessons.iter().map(|lesson| lesson_detail_key(lesson, tab)).collect();
+        let keys: Vec<_> = timetable
+            .lessons
+            .iter()
+            .map(|lesson| lesson_detail_key(lesson, tab))
+            .collect();
         let mut occurrences = HashMap::new();
         for key in keys.iter().flatten() {
             *occurrences.entry(key.as_str()).or_insert(0) += 1;
         }
         for (lesson, key) in timetable.lessons.iter_mut().zip(&keys) {
-            lesson.detail_key = key.as_ref().filter(|key| occurrences[key.as_str()] == 1).cloned();
+            lesson.detail_key = key
+                .as_ref()
+                .filter(|key| occurrences[key.as_str()] == 1)
+                .cloned();
             self.bind(&mut lesson.action, tab, context);
         }
         Ok(())
@@ -1757,7 +1767,8 @@ impl Repository {
         let fetch = async {
             let context = self.context().await?;
             let action = self.check_action(lesson.action.as_ref(), &context)?;
-            self.lesson_detail(action, &context, action.raw.clone(), false).await
+            self.lesson_detail(action, &context, action.raw.clone(), false)
+                .await
         };
         match lesson.detail_key.as_ref() {
             Some(key) => self.load(key, HOUR, self.api.is_some(), fetch).await,
@@ -1783,7 +1794,9 @@ impl Repository {
         } else {
             parse::typed(&action.raw["cahierDeTextes"]).clone()
         };
-        self.lesson_detail(action, &context, target, for_homework).await.map(live_result)
+        self.lesson_detail(action, &context, target, for_homework)
+            .await
+            .map(live_result)
     }
 
     async fn lesson_detail(

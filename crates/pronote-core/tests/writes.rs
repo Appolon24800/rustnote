@@ -550,9 +550,16 @@ async fn downloads_a_current_lesson_attachment_by_its_reference() {
     assert_eq!(repo.download_attachment(file).await.unwrap(), b"attachment");
     let offline = repo.offline_view();
     let cached_timetable = offline.timetable_range(date, date).await.unwrap().data;
-    let cached_lesson = cached_timetable.lessons.iter().find(|row| row.reference.id == lesson.reference.id).unwrap();
+    let cached_lesson = cached_timetable
+        .lessons
+        .iter()
+        .find(|row| row.reference.id == lesson.reference.id)
+        .unwrap();
     let cached_log = offline.lesson_content(cached_lesson).await.unwrap().data;
-    assert_eq!(cached_log.entries[0].entries[0].attachments[0].reference, file.reference);
+    assert_eq!(
+        cached_log.entries[0].entries[0].attachments[0].reference,
+        file.reference
+    );
     let cached: Attachment = serde_json::from_value(serde_json::to_value(file).unwrap()).unwrap();
     assert!(matches!(
         repo.download_attachment(&cached).await,

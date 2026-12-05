@@ -86,7 +86,9 @@ fn account() -> Account {
 #[tokio::test]
 async fn adapters_must_opt_in_to_sending_session_bound_requests() {
     let api = TestApi::new();
-    let result = api.call_once_at_generation(0, Request::new("PageAccueil", 7, Value::Null), None).await;
+    let result = api
+        .call_once_at_generation(0, Request::new("PageAccueil", 7, Value::Null), None)
+        .await;
     assert!(matches!(result, Err(Error::Unsupported(_))));
     assert_eq!(api.fixtures.request_count(), 0);
 }
@@ -130,9 +132,15 @@ async fn cache_only_ignores_network_lock_and_forced_reads_share_one_flight() {
     let other_api = TestApi::new();
     let other = Repository::new(account.clone(), cache.clone(), other_api.clone()).unwrap();
     let mut refresh_left = std::pin::pin!(left.refresh_home());
-    assert!(matches!(refresh_left.as_mut().poll(&mut context), Poll::Pending));
+    assert!(matches!(
+        refresh_left.as_mut().poll(&mut context),
+        Poll::Pending
+    ));
     let mut different_session = std::pin::pin!(other.refresh_home());
-    assert!(matches!(different_session.as_mut().poll(&mut context), Poll::Ready(Ok(_))));
+    assert!(matches!(
+        different_session.as_mut().poll(&mut context),
+        Poll::Ready(Ok(_))
+    ));
     assert_eq!(other_api.fixtures.request_count(), 1);
     api.gate.notify_waiters();
     refresh_left.await.unwrap();
@@ -276,9 +284,18 @@ async fn invalidation_prevents_stale_fallback_after_transport_failure() {
     let mut refresh = std::pin::pin!(repo.home());
     let mut context = Context::from_waker(Waker::noop());
     assert!(matches!(refresh.as_mut().poll(&mut context), Poll::Pending));
-    cache.put(&format!("account/{}/metadata/invalidation", account.id), "write", 1).unwrap();
+    cache
+        .put(
+            &format!("account/{}/metadata/invalidation", account.id),
+            "write",
+            1,
+        )
+        .unwrap();
     api.gate.notify_waiters();
-    assert!(matches!(refresh.await, Err(RepositoryError::RefreshSuperseded)));
+    assert!(matches!(
+        refresh.await,
+        Err(RepositoryError::RefreshSuperseded)
+    ));
 }
 
 #[tokio::test]

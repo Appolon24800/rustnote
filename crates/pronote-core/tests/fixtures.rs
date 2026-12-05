@@ -60,7 +60,11 @@ fn retains_screen_fields_from_real_fixtures() {
             .assignments
             .iter()
             .all(|grade| grade.subject.is_some() && grade.scale.is_some()));
-        let quiz = grades.assignments.iter().find_map(|grade| grade.quiz.as_ref()).unwrap();
+        let quiz = grades
+            .assignments
+            .iter()
+            .find_map(|grade| grade.quiz.as_ref())
+            .unwrap();
         assert_eq!(quiz.execution.kind, Some(56));
         assert_eq!(quiz.quiz.as_ref().unwrap().kind, Some(55));
         assert_eq!(quiz.correction_published, Some(false));

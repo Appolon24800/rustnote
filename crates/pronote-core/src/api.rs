@@ -101,7 +101,6 @@ impl SessionApi {
             retired: AtomicBool::new(false),
         }
     }
-
 }
 
 fn with_member(mut request: Request, member: Option<&Reference>) -> Result<Request, Error> {
@@ -165,7 +164,9 @@ impl PronoteApi for SessionApi {
             || !url.username().is_empty()
             || url.password().is_some()
         {
-            return Err(Error::Protocol("invalid document origin or credentials".into()));
+            return Err(Error::Protocol(
+                "invalid document origin or credentials".into(),
+            ));
         }
         session.download(url.as_str()).await
     }
