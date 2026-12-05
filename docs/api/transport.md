@@ -14,7 +14,9 @@ and session data. HTTPS redirects cannot downgrade to HTTP.
 
 The HTTP transport reads in chunks with an 8 MiB limit after HTTP
 decompression, or 64 MiB for file downloads. Protocol DEFLATE has separate
-4 MiB compressed and 16 MiB inflated limits.
+4 MiB compressed and 16 MiB inflated limits. Downloads and their redirects
+stay on the instance origin. External links can be handed to the browser
+without using the authenticated transport.
 
 ## Open a session
 

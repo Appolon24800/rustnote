@@ -1514,28 +1514,37 @@ impl Session {
         }
     }
 
-    /// Downloads a file the instance handed out, such as the `url` of a
-    /// `GenerationPDF` answer: absolute, or relative to the instance root.
+    /// Downloads a file from the exact instance origin, such as a
+    /// `GenerationPDF` result. The request and all redirects stay on that origin.
     pub async fn download(&self, url: &str) -> Result<Vec<u8>> {
-        let url = self
-            .root
-            .join(url)
-            .map_err(|e| Error::Protocol(format!("invalid file URL: {e}")))?;
-        let response = self
-            .transport
-            .request(
-                HttpRequest::get(url)
-                    .for_instance(self.options.allow_insecure_http)
-                    .for_file(),
-            )
-            .await?;
+        let url = self.root.join(url)
+            .map_err(|_| Error::Protocol("invalid file URL".into()))?;
+        self.validate_file_url(&url)?;
+        let response = self.transport.request(
+            HttpRequest::get(url).for_instance(self.options.allow_insecure_http).for_file()
+        ).await?;
+        self.validate_file_url(&response.final_url)?;
         if response.status != 200 {
-            return Err(Error::Http {
-                status: response.status,
-                body: String::new(),
-            });
+            return Err(Error::Http { status: response.status, body: String::new() });
         }
         Ok(response.body)
+    }
+
+    fn validate_file_url(&self, url: &Url) -> Result<()> {
+        crate::transport::validate_http_url(url, self.options.allow_insecure_http)?;
+        if url.origin() != self.root.origin() {
+            return Err(Error::UnsafeDestination);
+        }
+        if url.path().strip_prefix(self.root.path()).is_some_and(|path| path.starts_with("FichiersExternes/")) {
+            let mut session = url.query_pairs().filter(|(key, _)| key.eq_ignore_ascii_case("session"));
+            if !self.is_logged_in()
+                || session.next().and_then(|(_, id)| id.parse::<i64>().ok()) != Some(self.attributes.session_id)
+                || session.next().is_some()
+            {
+                return Err(Error::StaleReference);
+            }
+        }
+        Ok(())
     }
 
     /// URL that downloads a file published in this session: an attachment
@@ -1547,6 +1556,18 @@ impl Session {
     /// attachments (`G` 2 to 4) open through their own services and have no
     /// download URL.
     pub fn attachment_url(&self, attachment: &Value) -> Result<Url> {
+        if self.recovered {
+            return Err(Error::StaleReference);
+        }
+        self.attachment_url_in_generation(attachment, self.generation)
+    }
+
+    /// Builds an attachment URL from a reference read in the supplied session
+    /// generation.
+    pub fn attachment_url_in_generation(&self, attachment: &Value, generation: u64) -> Result<Url> {
+        if generation != self.generation || !self.is_logged_in() {
+            return Err(Error::StaleReference);
+        }
         /// A stored link: the path segment is the literal `link`.
         const LINK: i64 = 0;
         /// A file of the instance.
@@ -3305,12 +3326,16 @@ mod tests {
             transport.requests().last().unwrap().header("Cookie"),
             Some("ielang=1033")
         );
-        let error = session
-            .download("https://cdn.test/x.pdf")
-            .await
-            .unwrap_err();
-        assert!(matches!(error, Error::Http { status: 404, .. }));
+        let before = transport.request_count();
+        for foreign in ["https://cdn.test/x.pdf", "//cdn.test/x.pdf", "https://inst.test:444/x.pdf", "http://inst.test/x.pdf"] {
+            assert_eq!(session.download(foreign).await, Err(Error::UnsafeDestination));
+        }
+        assert_eq!(transport.request_count(), before);
+        transport.route_url("/bounce", MockReply::status(302).redirect(302, "https://cdn.test/x.pdf"));
+        assert_eq!(session.download("/bounce").await, Err(Error::UnsafeDestination));
+        assert_eq!(transport.request_count(), before + 1);
         assert!(session.download("http://[::1").await.is_err());
+        assert_eq!(session.download("FichiersExternes/opaque/a?Session=1").await, Err(Error::StaleReference));
     }
 
     #[tokio::test]
