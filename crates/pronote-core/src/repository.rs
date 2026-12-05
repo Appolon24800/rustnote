@@ -1063,15 +1063,15 @@ impl Repository {
         Ok(())
     }
 
-    async fn fetch_home(&self) -> Result<Home> {
+    async fn fetch_home(&self, date: Option<NaiveDate>) -> Result<Home> {
         let context = self.context().await?;
-        let payload = self
-            .call(
-                Request::new("PageAccueil", 7, json!({"avecConseilDeClasse": true})),
-                &context,
-            )
-            .await?;
+        let request = match date {
+            Some(date) => api::home_on(date, self.week_of(date).await?),
+            None => api::home(),
+        };
+        let payload = self.call(request, &context).await?;
         let mut home = parse::home(&payload);
+        home.requested_date = date;
         home.child = self
             .account
             .child_identity
@@ -1878,8 +1878,10 @@ macro_rules! resource {
 
 impl Repository {
     resource!(home, refresh_home, Home, (), "home", 5 * MINUTE, |repo| {
-        repo.fetch_home().await
+        repo.fetch_home(None).await
     });
+    resource!(home_on, refresh_home_on, Home, (date: NaiveDate), format!("home/{date}"),
+        5 * MINUTE, |repo| repo.fetch_home(Some(date)).await);
     resource!(timetable_week, refresh_timetable_week, Timetable, (week: i64),
         format!("timetable/week/{week}"), 15 * MINUTE, |repo| repo.fetch_timetable_week(week).await);
     resource!(timetable_range, refresh_timetable_range, Timetable, (from: NaiveDate, to: NaiveDate),

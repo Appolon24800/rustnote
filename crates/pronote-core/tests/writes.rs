@@ -323,6 +323,19 @@ async fn reordered_or_removed_child_cannot_redirect_a_saved_partition() {
 }
 
 #[tokio::test]
+async fn dated_home_preserves_the_request_and_uses_its_own_cache_entry() {
+    let (account, cache, api) = setup(Space::Student).await;
+    let repo = Repository::new(account, cache, api.clone()).unwrap();
+    let day = NaiveDate::from_ymd_opt(2026, 9, 21).unwrap();
+    assert_eq!(repo.refresh_home_on(day).await.unwrap().data.requested_date, Some(day));
+    assert_eq!(repo.offline_view().home_on(day).await.unwrap().data.requested_date, Some(day));
+    assert!(repo.offline_view().home().await.is_err());
+    let calls = api.calls.lock().unwrap();
+    assert_eq!(calls[0].data["dateGrille"], json!({"_T": 7, "V": "21/09/2026"}));
+    assert_eq!(calls[0].data["incidents"]["numeroSemaine"], 4);
+}
+
+#[tokio::test]
 async fn writes_use_source_tabs_and_reject_cross_session_actions() {
     let (account, cache, api) = setup(Space::Student).await;
     let repo = Repository::new(account.clone(), cache.clone(), api.clone()).unwrap();

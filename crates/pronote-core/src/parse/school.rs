@@ -272,6 +272,7 @@ pub fn home(v: &Value) -> Home {
     .collect();
     Home {
         date: date(&v["dateSelectionnee"]),
+        requested_date: None,
         next_date: date(&v["prochaineDate"]),
         widgets,
         child: None,

@@ -1897,6 +1897,8 @@ pub struct Exam {
 pub struct Home {
     /// Date or time supplied by the school.
     pub date: Option<NaiveDate>,
+    /// Date explicitly selected when loading the dashboard.
+    pub requested_date: Option<NaiveDate>,
     /// Next date.
     pub next_date: Option<NaiveDate>,
     /// State of each known widget by its wire key.
