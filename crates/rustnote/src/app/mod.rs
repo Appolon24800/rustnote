@@ -700,6 +700,10 @@ impl State {
 
     fn select_scope(&mut self, ui: &App, account: String, child: Option<String>) {
         self.clear_scope(ui);
+        if let Some(temporary) = self.temporary_account.take_if(|id| id != &account) {
+            self.roster.retain(|row| row.id != temporary);
+            self.remembered_children.remove(&temporary);
+        }
         self.account = account;
         self.child = child
             .or_else(|| {
@@ -769,10 +773,11 @@ impl State {
                 }
                 self.apply_appearance(ui);
                 self.default_account = startup.account.clone().unwrap_or_default();
-                if let Some(target) = self.pending_intent.take().filter(|target| {
-                    self.identity_for(&target.scope.account, &target.scope.child)
-                        .is_some()
-                }) {
+                if let Some(target) = self
+                    .pending_intent
+                    .take()
+                    .filter(|target| self.can_open_target(target))
+                {
                     self.receive_intent(ui, target);
                 } else if let Some(account) = startup.account {
                     self.select_scope(ui, account, startup.child);
@@ -825,13 +830,21 @@ impl State {
             } else {
                 None
             },
-            route: self.current_route(),
+            route: if can_restore {
+                self.current_route()
+            } else {
+                None
+            },
             language: Some(self.language.clone()),
-            periods: self.periods.clone(),
-            week_offset: self.week,
-            day: self.day,
-            day_list: self.day_list,
-            filter: self.filter,
+            periods: if can_restore {
+                self.periods.clone()
+            } else {
+                HashMap::new()
+            },
+            week_offset: if can_restore { self.week } else { 0 },
+            day: if can_restore { self.day } else { 0 },
+            day_list: can_restore && self.day_list,
+            filter: if can_restore { self.filter } else { 0 },
             theme_mode: self.appearance.mode,
             theme_seed: self.appearance.seed,
             reduced_motion: self.appearance.reduced,

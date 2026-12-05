@@ -44,7 +44,11 @@ impl Drop for EndRead<'_> {
 
 impl DataProvider for TestProvider {
     fn accounts(&self) -> Request<'_, Resource<Vec<ClientInfo>>> {
-        self.mock.accounts()
+        Box::pin(async {
+            let mut roster = mock::roster();
+            roster[1].children[0].access.tabs.remove("skills");
+            Ok(Resource::fresh(roster))
+        })
     }
 
     fn startup(&self) -> Request<'_, Startup> {
@@ -306,6 +310,19 @@ fn injected_controller_keeps_school_scopes_and_terminal_outcomes_separate() {
     .unwrap();
     assert_eq!(session.get_name(), "Nina Martin");
     assert_eq!(homework_title().unwrap(), "Règlement du tournoi");
+    deliver_notification(
+        ui,
+        &NotificationTarget {
+            scope: Scope {
+                account: "parent".into(),
+                child: "lea".into(),
+            },
+            route: SchoolRoute::Skills(None),
+        },
+    )
+    .unwrap();
+    assert_eq!(session.get_name(), "Nina Martin");
+    assert_eq!(session.get_destination(), "homework");
 
     // The failed task returns a terminal error even when it panics on the worker.
     provider.fail_news.store(true, Ordering::SeqCst);

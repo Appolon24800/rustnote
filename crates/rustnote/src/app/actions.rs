@@ -252,10 +252,7 @@ impl State {
             self.pending_intent = Some(target);
             return;
         }
-        if self
-            .identity_for(&target.scope.account, &target.scope.child)
-            .is_none()
-        {
+        if !self.can_open_target(&target) {
             return;
         }
         if self.scope.as_ref() != Some(&target.scope) {
@@ -264,11 +261,22 @@ impl State {
             self.setup.clear();
             self.setup_ticket = None;
             self.credentials.password = String::new();
+            let session = ui.global::<Session>();
+            session.set_password(SharedString::default());
+            session.set_searching(false);
         }
         if self.scope.is_some() {
             self.pending_route = Some(target.route);
             self.activate_route(ui, 0);
         }
+    }
+
+    pub(super) fn can_open_target(&self, target: &NotificationTarget) -> bool {
+        let (page, _, _) = route_target(&target.route);
+        self.identity_for(&target.scope.account, &target.scope.child)
+            .is_some_and(|(_, student)| {
+                matches!(page, "home" | "settings") || student.access.tabs.contains(page)
+            })
     }
 
     pub(super) fn activate_route(&mut self, ui: &App, filter: usize) {
@@ -294,10 +302,13 @@ impl State {
             date: Some(date), ..
         } = route
         {
-            self.week = ((timetable::monday(*date) - timetable::monday(self.today())).num_days()
-                / 7)
-            .clamp(-130, 130) as i32;
-            self.day = date.weekday().num_days_from_monday() as usize;
+            let today = self.today();
+            let days = date.signed_duration_since(today).num_days();
+            if days.unsigned_abs() <= 130 * 7 {
+                self.week =
+                    ((timetable::monday(*date) - timetable::monday(today)).num_days() / 7) as i32;
+                self.day = date.weekday().num_days_from_monday() as usize;
+            }
         }
         let period_tab = match page.as_str() {
             "grades" => Some(PeriodTab::Grades),
@@ -991,8 +1002,8 @@ impl State {
                 let id = result.data.id.clone();
                 self.roster.retain(|row| row.id != id);
                 self.roster.push(result.data);
-                self.temporary_account = (!self.credentials.remember).then(|| id.clone());
-                self.select_scope(ui, id, None);
+                self.select_scope(ui, id.clone(), None);
+                self.temporary_account = (!self.credentials.remember).then_some(id);
                 if self.scope.is_some() {
                     self.setup = "success".into();
                 }
@@ -1120,9 +1131,6 @@ impl State {
             {
                 if self.account == value && self.scope.is_some() {
                     return;
-                }
-                if let Some(temporary) = self.temporary_account.take_if(|id| id != value) {
-                    self.roster.retain(|row| row.id != temporary);
                 }
                 self.select_scope(
                     ui,
