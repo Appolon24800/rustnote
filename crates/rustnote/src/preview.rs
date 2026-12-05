@@ -213,7 +213,26 @@ pub fn screenshot_all(
     Ok(())
 }
 
-/// Captures public demo data loaded by the production controller.
+/// Pages of the live capture. The first seven are the pages of the bottom
+/// navigation and its first drawer entries; the others are captured in the
+/// same sign-in once those are on disk.
+const LIVE_PAGES: [&str; 11] = [
+    "home",
+    "timetable",
+    "homework",
+    "grades",
+    "attendance",
+    "messages",
+    "menus",
+    "skills",
+    "reports",
+    "teachers",
+    "identity",
+];
+
+/// Captures public demo data loaded by the production controller. Each page
+/// is written as soon as its data settled, so a page the instance refuses
+/// costs its own capture and not the ones after it.
 pub fn screenshot_live(dir: &Path) -> anyhow::Result<()> {
     std::fs::create_dir_all(dir)?;
     let scale = std::env::var("RUSTNOTE_PREVIEW_SCALE")
@@ -228,17 +247,8 @@ pub fn screenshot_live(dir: &Path) -> anyhow::Result<()> {
     let frame = Shot::new("home-live");
     headless.resize(frame.width, frame.height);
     crate::app::boot(ui)?;
-    let session = ui.global::<Session>();
-    let backend = ui.global::<Backend>();
-    for page in [
-        "home",
-        "timetable",
-        "homework",
-        "grades",
-        "attendance",
-        "messages",
-        "menus",
-    ] {
+    let mut failed = Vec::new();
+    for page in LIVE_PAGES {
         let shot = Shot::new(&format!("{page}-live"));
         if only
             .as_deref()
@@ -246,33 +256,47 @@ pub fn screenshot_live(dir: &Path) -> anyhow::Result<()> {
         {
             continue;
         }
-        let deadline = Instant::now() + Duration::from_secs(30);
-        headless.wait_until(deadline, || {
-            anyhow::ensure!(
-                session.get_setup_error().is_empty(),
-                "{}",
-                session.get_setup_error()
-            );
-            Ok(session.get_setup().is_empty() && !session.get_name().is_empty())
-        })?;
-        backend.invoke_finish_navigation(page.into());
-        headless.wait_until(deadline, || {
-            if session.get_destination() != page
-                || session.get_loading()
-                || session.get_refreshing()
-            {
-                return Ok(false);
-            }
-            anyhow::ensure!(
-                session.get_error().is_empty(),
-                "{page}: {}",
-                session.get_error()
-            );
-            Ok(true)
-        })?;
-        headless.capture(dir, &shot)?;
-        log::info!("wrote {}", dir.join(format!("{}.png", shot.name)).display());
+        if let Err(error) = capture_live_page(&headless, dir, &shot, page) {
+            log::error!("{}: {error:#}", shot.name);
+            failed.push(shot.name);
+        }
     }
+    anyhow::ensure!(failed.is_empty(), "not captured: {}", failed.join(", "));
+    Ok(())
+}
+
+/// Waits for the sign-in and for the data of one page, then writes its capture.
+fn capture_live_page(
+    headless: &Headless,
+    dir: &Path,
+    shot: &Shot,
+    page: &str,
+) -> anyhow::Result<()> {
+    let ui = headless.ui();
+    let session = ui.global::<Session>();
+    let deadline = Instant::now() + Duration::from_secs(30);
+    headless.wait_until(deadline, || {
+        anyhow::ensure!(
+            session.get_setup_error().is_empty(),
+            "{}",
+            session.get_setup_error()
+        );
+        Ok(session.get_setup().is_empty() && !session.get_name().is_empty())
+    })?;
+    ui.global::<Backend>().invoke_finish_navigation(page.into());
+    headless.wait_until(deadline, || {
+        if session.get_destination() != page || session.get_loading() || session.get_refreshing() {
+            return Ok(false);
+        }
+        anyhow::ensure!(
+            session.get_error().is_empty(),
+            "{page}: {}",
+            session.get_error()
+        );
+        Ok(true)
+    })?;
+    headless.capture(dir, shot)?;
+    log::info!("wrote {}", dir.join(format!("{}.png", shot.name)).display());
     Ok(())
 }
 
