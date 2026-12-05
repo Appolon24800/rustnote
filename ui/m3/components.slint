@@ -281,7 +281,7 @@ export component RecordRow inherits Rectangle {
             interactive: root.interactive;
             horizontal-stretch: 1;
             border-radius: Shape.medium;
-            accessible-role: root.item.toggle ? switch : button;
+            accessible-checkable: root.item.toggle;
             accessible-checked: root.item.checked;
             ink: root.boxed && root.item.state == 3 ? Palette.on-primary-container : Palette.on-surface;
             activated => { root.opened(root.item.id); }
