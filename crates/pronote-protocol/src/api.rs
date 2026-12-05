@@ -1270,13 +1270,22 @@ pub fn file_stem(label: &str) -> String {
 
 /// URL of one of the personal calendar exports (`iCal.liste` of a
 /// `PageInfosPerso` answer), to open in a calendar application. `root` is
-/// the instance root. `None` when the entry is not a personal link.
+/// the HTTPS instance root. The returned subscription URL contains a private
+/// token. `None` when the entry is not a personal link or the root is invalid.
 pub fn calendar_url(
     root: &str,
     params: &InstanceParams,
     personal_info: &Value,
     index: usize,
 ) -> Option<String> {
+    let mut root = url::Url::parse(root).ok()?;
+    crate::transport::validate_http_url(&root, false).ok()?;
+    if root.query().is_some() || root.fragment().is_some() {
+        return None;
+    }
+    if !root.path().ends_with('/') {
+        root.path_segments_mut().ok()?.push("");
+    }
     let entry = typed::list_items(personal_info.pointer("/iCal/liste").unwrap_or(&Value::Null))
         .get(index)?;
     let token = entry
@@ -1293,16 +1302,16 @@ pub fn calendar_url(
         calendar_kind::TIMETABLE => format!("Edt_{}", file_stem(label)),
         _ => file_stem(label),
     };
-    let mut url = format!(
-        "{}/ical/{name}.ics?icalsecurise={token}&version={}",
-        root.trim_end_matches('/'),
-        params.version.as_deref().unwrap_or_default()
-    );
-    if let Some(extra) = entry.get("paramSuppl").and_then(Value::as_str) {
-        url.push_str("&param=");
-        url.push_str(extra);
+    let mut url = root.join(&format!("ical/{name}.ics")).ok()?;
+    {
+        let mut query = url.query_pairs_mut();
+        query.append_pair("icalsecurise", token);
+        query.append_pair("version", params.version.as_deref().unwrap_or_default());
+        if let Some(extra) = entry.get("paramSuppl").and_then(Value::as_str) {
+            query.append_pair("param", extra);
+        }
     }
-    Some(url)
+    Some(url.into())
 }
 
 /// `FicheEleve`: identity, schooling and responsibles of a student. Reserved
@@ -2071,6 +2080,22 @@ mod tests {
                 "lue": true, "saisieActualite": false, "marqueLueSeulement": true
             })
         );
+    }
+
+    #[test]
+    fn calendar_tokens_and_versions_are_encoded_as_query_values() {
+        let private = "a&b=# c+?";
+        let params = InstanceParams { version: Some("v&1".into()), ..Default::default() };
+        let info = json!({"iCal": {"liste": [{"L": "Personal", "paramICal": private, "paramSuppl": "a+b"}]}});
+        let link = calendar_url("https://school.example/pronote", &params, &info, 0).unwrap();
+        let url = url::Url::parse(&link).unwrap();
+        assert_eq!(url.path(), "/pronote/ical/personal.ics");
+        assert_eq!(url.fragment(), None);
+        let query = url.query_pairs().into_owned().collect::<Vec<_>>();
+        assert_eq!(query, [("icalsecurise".into(), private.into()), ("version".into(), "v&1".into()),
+            ("param".into(), "a+b".into())]);
+        assert!(calendar_url("http://school.example", &params, &info, 0).is_none());
+        assert!(calendar_url("https://user:password@school.example", &params, &info, 0).is_none());
     }
 
     #[test]
