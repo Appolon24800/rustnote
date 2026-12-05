@@ -83,6 +83,25 @@ fn unread(data: &SchoolData, destination: &str) -> u32 {
     }
 }
 
+/// The given name of a student, for the greeting. PRONOTE writes
+/// "SURNAME Given name", so a leading word in capitals is the surname. A name
+/// in the other order, or written in capitals throughout, keeps its first word.
+fn given_name(name: &str) -> Option<&str> {
+    let words: Vec<&str> = name.split_whitespace().collect();
+    let first = *words.first()?;
+    let capitalized = |word: &str| word.chars().any(|character| character.is_lowercase());
+    Some(if capitalized(first) {
+        first
+    } else {
+        words
+            .iter()
+            .skip(1)
+            .copied()
+            .find(|word| capitalized(word))
+            .unwrap_or(first)
+    })
+}
+
 pub fn nav(ui: &App, state: &State) {
     let session = ui.global::<Session>();
     let selected = state.destination.as_str();
@@ -142,7 +161,7 @@ pub fn home(ui: &App, state: &State, data: &SchoolData) {
     let home = ui.global::<HomeData>();
     let name = state
         .identity()
-        .and_then(|(_, student)| student.name.split_whitespace().next())
+        .and_then(|(_, student)| given_name(&student.name))
         .unwrap_or_default();
     home.set_greeting(args("greeting", &[("name", name)]));
     let now = state.now();
@@ -506,7 +525,19 @@ fn due(item: &Homework, today: NaiveDate) -> SharedString {
     }
 }
 
+/// Title and subtitle of an assignment. PRONOTE names a theme for some
+/// assignments only; the others show their subject as the title.
+fn homework_heading(item: &Homework) -> (SharedString, SharedString) {
+    let subject = item.subject.name.as_str().into();
+    if item.title.trim().is_empty() || item.title.trim() == item.subject.name.trim() {
+        (subject, SharedString::default())
+    } else {
+        (item.title.as_str().into(), subject)
+    }
+}
+
 fn homework_row(item: &Homework, today: NaiveDate, pending: Option<bool>) -> Entry {
+    let (title, subtitle) = homework_heading(item);
     Entry {
         checked: pending.unwrap_or(item.done),
         pending: pending.is_some(),
@@ -519,7 +550,7 @@ fn homework_row(item: &Homework, today: NaiveDate, pending: Option<bool>) -> Ent
         },
         tint: theme::subject_tint(item.subject.color),
         critical: !item.done && item.due < today,
-        ..entry(&item.id, "checklist", &item.title, &item.subject.name)
+        ..entry(&item.id, "checklist", title, subtitle)
     }
 }
 
@@ -550,8 +581,9 @@ pub(super) fn update_homework(ui: &App, state: &State, id: &str) {
 }
 
 pub fn homework_detail(item: &Homework, pending: Option<bool>, can_write: bool) -> Detail {
+    let (title, subtitle) = homework_heading(item);
     Detail {
-        subtitle: item.subject.name.as_str().into(),
+        subtitle,
         summary: full_date(item.due),
         body: item.description.as_str().into(),
         checked: pending.unwrap_or(item.done),
@@ -569,7 +601,7 @@ pub fn homework_detail(item: &Homework, pending: Option<bool>, can_write: bool) 
         },
         tint: theme::subject_tint(item.subject.color),
         attachments: files(&item.attachments),
-        ..detail(DetailKind::Homework, "checklist", &item.title)
+        ..detail(DetailKind::Homework, "checklist", title)
     }
 }
 
@@ -1468,6 +1500,13 @@ pub fn page(ui: &App, state: &State, data: &SchoolData) {
             _ => "empty-records",
         }
     }));
+    // An empty page keeps the symbol of its destination, as the navigation shows it.
+    scene.set_empty_icon(icon(
+        DESTINATIONS
+            .iter()
+            .find(|(id, _)| *id == dest)
+            .map_or("", |(_, glyph)| *glyph),
+    ));
     scene.set_can_reset(state.filter != 0 || !state.query.is_empty());
     scene.set_rows(list(rows));
 }
