@@ -206,7 +206,8 @@ fn applies_slot_grid_only_when_the_lesson_has_no_explicit_end() {
         {"N": "grid", "DateDuCours": "21/09/2026 08:00:00", "place": 0, "duree": 2},
         {"N": "explicit", "DateDuCours": "22/09/2026 08:00:00", "DateDuCoursFin": "22/09/2026 08:55:00",
          "place": 3, "duree": 2, "listeVisios": {"_T": 24, "V": [{"libelleLien": "Meeting", "url": "https://school.invalid/meeting"}]}},
-        {"N": "unknown", "DateDuCours": "23/09/2026 08:00:00", "place": 6, "duree": 7}
+        {"N": "unknown", "DateDuCours": "23/09/2026 08:00:00", "place": 6, "duree": 7},
+        {"N": "invalid", "DateDuCours": "24/09/2026 08:00:00", "place": -1, "duree": 1}
     ]}));
     let slots = parse::slot_boundaries(&json!({"General": {
         "ListeHeures": {"_T": 24, "V": [{"L": "08h00"}, {"L": "08h30"}, {"L": "09h00"}]},
@@ -217,6 +218,7 @@ fn applies_slot_grid_only_when_the_lesson_has_no_explicit_end() {
     assert_eq!(end(0), NaiveTime::from_hms_opt(8, 50, 0));
     assert_eq!(end(1), NaiveTime::from_hms_opt(8, 55, 0));
     assert!(end(2).is_none());
+    assert!(end(3).is_none());
     assert_eq!(
         timetable.lessons[1].meetings[0].label.as_deref(),
         Some("Meeting")

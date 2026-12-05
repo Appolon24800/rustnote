@@ -152,9 +152,13 @@ pub fn apply_slot_boundaries(
         lesson.ends_at = (|| {
             let start = lesson.starts_at?;
             let width = slots_per_day.filter(|width| *width > 0)?;
-            let first = lesson.slot?.checked_rem_euclid(width)?;
+            let first = lesson.slot.filter(|slot| *slot >= 0)? % width;
             let length = lesson.slot_count.filter(|length| *length > 0)?;
-            let index = usize::try_from(first.checked_add(length - 1)?).ok()?;
+            let last = first.checked_add(length - 1)?;
+            if last >= width {
+                return None;
+            }
+            let index = usize::try_from(last).ok()?;
             let time = slots.get(index)?.end?;
             let end = start.date().and_time(time);
             (end > start).then_some(end)
