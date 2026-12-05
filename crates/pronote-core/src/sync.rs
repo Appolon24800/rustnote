@@ -2,7 +2,7 @@
 
 use std::collections::BTreeMap;
 
-use chrono::{DateTime, Days, NaiveDate, Utc};
+use chrono::{DateTime, Days, NaiveDate, NaiveDateTime, Utc};
 use serde::{Deserialize, Serialize};
 
 use crate::{
@@ -106,7 +106,7 @@ pub struct SyncResult {
 struct Snapshot {
     year: NaiveDate,
     revision: String,
-    grades: BTreeMap<String, Vec<Grade>>,
+    grades: BTreeMap<String, Vec<PeriodRecord<Grade>>>,
     homework: Option<HomeworkObservation>,
     attendance: Option<Vec<SchoolEvent>>,
     seen_attendance: Vec<SchoolEvent>,
@@ -117,7 +117,7 @@ struct Snapshot {
     inbox_session: String,
     reports: BTreeMap<String, bool>,
     reports_observed_on: Option<NaiveDate>,
-    evaluations: BTreeMap<String, Vec<Evaluation>>,
+    evaluations: BTreeMap<String, Vec<PeriodRecord<Evaluation>>>,
     pending: Vec<PendingNotification>,
 }
 
@@ -130,9 +130,21 @@ struct HomeworkObservation {
 }
 
 #[derive(Deserialize, Serialize)]
+struct PeriodRecord<T> {
+    session: String,
+    item: T,
+}
+
+#[derive(Deserialize, Serialize)]
 struct ThreadObservation {
     root: Discussion,
-    fingerprints: Option<Vec<String>>,
+    fingerprints: Option<Vec<MessageFingerprint>>,
+}
+
+#[derive(Clone, Deserialize, PartialEq, Serialize)]
+struct MessageFingerprint {
+    at: Option<NaiveDateTime>,
+    content: String,
 }
 
 impl Snapshot {
@@ -207,7 +219,7 @@ impl Repository {
         let _guard = self.sync_lock.lock().await;
         // Validate the roster even if every poll later returns incomplete data.
         let capabilities = self.sync_capabilities().await?;
-        let year = self.school_year().await?;
+        let (year, last_date) = self.school_year().await?;
         let key = self.snapshot_key()?;
         let previous = self.cache.try_get(&key)?;
         let mut snapshot = previous
@@ -249,7 +261,11 @@ impl Repository {
 
         if capabilities.allows(16) {
             let mut observed = BTreeMap::new();
-            for number in (week - 1).max(1)..=week.saturating_add(1) {
+            let first_week = (week - 1).max(1);
+            let last_week = last_date.map_or(week + 1, |end| {
+                (week + 1).min(1 + (end - year).num_days().div_euclid(7))
+            });
+            for number in first_week..=last_week {
                 if let Some(mut timetable) =
                     refresh!("timetable", self.refresh_timetable_week(number))
                 {
@@ -261,27 +277,32 @@ impl Repository {
                     observed.insert(number, timetable.lessons);
                 }
             }
-            let shared = observed
-                .keys()
-                .filter(|number| snapshot.lessons.contains_key(number))
-                .copied()
-                .collect::<Vec<_>>();
-            let before = shared
-                .iter()
-                .flat_map(|number| snapshot.lessons[number].iter())
-                .collect::<Vec<_>>();
-            let after = shared
-                .iter()
-                .flat_map(|number| observed[number].iter())
-                .collect::<Vec<_>>();
-            let same_session = shared.iter().all(|number| snapshot.lesson_sessions.get(number) == Some(&session));
-            lesson_changes(&before, &after, same_session, &mut changes);
-            snapshot.lesson_sessions.extend(observed.keys().map(|number| (*number, session.clone())));
-            snapshot.lessons.extend(observed);
-            snapshot.lessons.retain(|number, _| {
-                (week.saturating_sub(1)..=week.saturating_add(1)).contains(number)
-            });
-            snapshot.lesson_sessions.retain(|number, _| snapshot.lessons.contains_key(number));
+            // A course may have moved into a week that failed to load. Keep the
+            // last complete bundle until both sides can be compared together.
+            if (first_week..=last_week).all(|number| observed.contains_key(&number)) {
+                let shared = observed
+                    .keys()
+                    .filter(|number| snapshot.lessons.contains_key(number))
+                    .copied()
+                    .collect::<Vec<_>>();
+                let before = shared
+                    .iter()
+                    .flat_map(|number| snapshot.lessons[number].iter())
+                    .collect::<Vec<_>>();
+                let after = shared
+                    .iter()
+                    .flat_map(|number| observed[number].iter())
+                    .collect::<Vec<_>>();
+                let same_session = shared
+                    .iter()
+                    .all(|number| snapshot.lesson_sessions.get(number) == Some(&session));
+                lesson_changes(&before, &after, same_session, &mut changes);
+                snapshot.lesson_sessions = observed
+                    .keys()
+                    .map(|number| (*number, session.clone()))
+                    .collect();
+                snapshot.lessons = observed;
+            }
         }
         if capabilities.allows(88) {
             if let Some(items) = refresh!("homework", self.refresh_homework(today, homework_end)) {
@@ -292,7 +313,12 @@ impl Repository {
                     items,
                 };
                 if let Some(previous) = snapshot.homework.as_ref() {
-                    homework_changes(previous, &current, previous.session == session, &mut changes);
+                    homework_changes(
+                        previous,
+                        &current,
+                        previous.session == session,
+                        &mut changes,
+                    );
                 }
                 snapshot.homework = Some(current);
             }
@@ -300,19 +326,18 @@ impl Repository {
         if capabilities.allows(198) {
             for (key, selection, _) in self.period_choices(198).await? {
                 if let Some(grades) = refresh!("grades", self.refresh_grades(selection)) {
-                    use std::collections::btree_map::Entry;
-                    match snapshot.grades.entry(key) {
-                        Entry::Vacant(entry) => {
-                            entry.insert(grades.assignments);
+                    let baseline = snapshot.grades.contains_key(&key);
+                    let seen = snapshot.grades.entry(key).or_default();
+                    for grade in observe_period(
+                        seen,
+                        grades.assignments,
+                        &session,
+                        |grade| &grade.reference,
+                        grade_key,
+                    ) {
+                        if baseline {
+                            changes.push(Change::NewGrade(Box::new(grade.clone())));
                         }
-                        Entry::Occupied(mut entry) => observe_additions(
-                            entry.get_mut(),
-                            &grades.assignments,
-                            grade_key,
-                            |grade| {
-                                changes.push(Change::NewGrade(Box::new(grade.clone())));
-                            },
-                        ),
                     }
                 }
             }
@@ -320,19 +345,14 @@ impl Repository {
         if capabilities.allows(201) {
             for (key, selection, _) in self.period_choices(201).await? {
                 if let Some(items) = refresh!("evaluations", self.refresh_evaluations(selection)) {
-                    use std::collections::btree_map::Entry;
-                    match snapshot.evaluations.entry(key) {
-                        Entry::Vacant(entry) => {
-                            entry.insert(items);
+                    let baseline = snapshot.evaluations.contains_key(&key);
+                    let seen = snapshot.evaluations.entry(key).or_default();
+                    for evaluation in
+                        observe_period(seen, items, &session, |row| &row.reference, evaluation_key)
+                    {
+                        if baseline {
+                            changes.push(Change::EvaluationAdded(Box::new(evaluation.clone())));
                         }
-                        Entry::Occupied(mut entry) => observe_additions(
-                            entry.get_mut(),
-                            &items,
-                            evaluation_key,
-                            |evaluation| {
-                                changes.push(Change::EvaluationAdded(Box::new(evaluation.clone())));
-                            },
-                        ),
                     }
                 }
             }
@@ -427,10 +447,10 @@ impl Repository {
                         };
                         threads.push(ThreadObservation { root, fingerprints });
                     }
-                    if let Some(previous) = snapshot.discussions.as_ref() {
-                        discussion_changes(previous, &threads, same_session, &mut changes);
-                    }
                     if threads.iter().all(|thread| thread.fingerprints.is_some()) {
+                        if let Some(previous) = snapshot.discussions.as_ref() {
+                            discussion_changes(previous, &threads, same_session, &mut changes);
+                        }
                         snapshot.discussions = Some(threads);
                         snapshot.inbox_session.clone_from(&session);
                     }
@@ -443,9 +463,17 @@ impl Repository {
             for (key, selection, period) in self.period_choices(13).await? {
                 if let Some(report) = refresh!("report", self.refresh_report_card(selection)) {
                     if let Some(published) = report.availability.published() {
-                        let previous = snapshot.reports.insert(key, published);
-                        let newly_advertised = previous.is_none() && snapshot.reports_observed_on.zip(period.publication_date)
-                            .is_some_and(|(last, scheduled)| last < scheduled && scheduled <= today);
+                        let previous = snapshot.reports.get(&key).copied();
+                        snapshot
+                            .reports
+                            .insert(key, published || previous == Some(true));
+                        let newly_advertised = previous.is_none()
+                            && snapshot
+                                .reports_observed_on
+                                .zip(period.publication_date)
+                                .is_some_and(|(last, scheduled)| {
+                                    last < scheduled && scheduled <= today
+                                });
                         if published && (previous == Some(false) || newly_advertised) {
                             changes.push(Change::ReportPublished {
                                 period: PeriodIdentity::from_period(&period),
@@ -453,6 +481,14 @@ impl Repository {
                             });
                         }
                         observed_report = true;
+                    } else {
+                        observed_resources.pop();
+                        let error = RepositoryError::Partial("report publication status");
+                        failures.push(SyncFailure {
+                            resource: "report".into(),
+                            message: error.to_string(),
+                            kind: failure_kind(&error),
+                        });
                     }
                 }
             }
@@ -510,7 +546,14 @@ fn failure_kind(error: &RepositoryError) -> SyncFailureKind {
     match error {
         RepositoryError::Shared(error) => failure_kind(error),
         RepositoryError::Partial(_) => SyncFailureKind::Partial,
-        RepositoryError::UnavailableTab(_) | RepositoryError::Refused(_) => SyncFailureKind::Denied,
+        RepositoryError::UnavailableTab(_)
+        | RepositoryError::Refused(_)
+        | RepositoryError::Protocol(
+            pronote_protocol::Error::Refused(_)
+            | pronote_protocol::Error::Http {
+                status: 401 | 403, ..
+            },
+        ) => SyncFailureKind::Denied,
         _ => SyncFailureKind::Failed,
     }
 }
@@ -531,6 +574,55 @@ fn observe_additions<T, K>(
     }
 }
 
+// Current-session references distinguish a correction from a new same-key row.
+// Across logins the display key only establishes continuity up to multiplicity.
+fn observe_period<'a, T, K: Eq>(
+    seen: &'a mut Vec<PeriodRecord<T>>,
+    items: Vec<T>,
+    session: &str,
+    reference: impl Fn(&T) -> &Reference,
+    key: impl Fn(&T) -> K,
+) -> impl Iterator<Item = &'a T> {
+    let previous_count = seen.len();
+    let mut matched = vec![false; previous_count];
+    let mut items = items.into_iter().map(Some).collect::<Vec<_>>();
+    for item in &mut items {
+        let current = item.as_ref().expect("unmatched current period row");
+        if let Some(index) = seen.iter().enumerate().position(|(index, old)| {
+            !matched[index]
+                && old.session == session
+                && same_reference(reference(&old.item), reference(current))
+        }) {
+            matched[index] = true;
+            seen[index].item = item.take().expect("matched current period row");
+        }
+    }
+    for item in items.into_iter().flatten() {
+        let current_key = key(&item);
+        let prior = seen[..previous_count]
+            .iter()
+            .enumerate()
+            .position(|(index, old)| {
+                !matched[index]
+                    && (old.session != session
+                        || !valid_reference(reference(&old.item))
+                        || !valid_reference(reference(&item)))
+                    && key(&old.item) == current_key
+            });
+        let row = PeriodRecord {
+            item,
+            session: session.into(),
+        };
+        if let Some(index) = prior {
+            matched[index] = true;
+            seen[index] = row;
+        } else {
+            seen.push(row);
+        }
+    }
+    seen[previous_count..].iter().map(|row| &row.item)
+}
+
 fn unmatched<'old, 'new, T>(
     before: &'old [T],
     after: &'new [T],
@@ -549,7 +641,11 @@ fn unmatched<'old, 'new, T>(
 }
 
 fn same_reference(before: &Reference, after: &Reference) -> bool {
-    !before.id.is_empty() && before.id != "0" && before.id == after.id && before.kind == after.kind
+    valid_reference(before) && before.id == after.id && before.kind == after.kind
+}
+
+fn valid_reference(reference: &Reference) -> bool {
+    !reference.id.is_empty() && reference.id != "0"
 }
 
 fn homework_changes(
@@ -673,21 +769,25 @@ fn possessions(discussion: &Discussion) -> Vec<&str> {
     let mut ids = discussion
         .possessions
         .iter()
+        .chain(&discussion.latest_possession)
         .map(|row| row.id.as_str())
-        .filter(|id| !id.is_empty())
+        .filter(|id| !id.is_empty() && *id != "0")
         .collect::<Vec<_>>();
     ids.sort_unstable();
+    ids.dedup();
     ids
 }
 
-fn message_fingerprint(message: &Message) -> String {
-    serde_json::json!([
-        message.sent_at,
-        message.sent_by_me,
-        message.body,
-        labels(message.attachments.iter().map(|file| &file.reference))
-    ])
-    .to_string()
+fn message_fingerprint(message: &Message) -> MessageFingerprint {
+    MessageFingerprint {
+        at: message.sent_at,
+        content: serde_json::json!([
+            message.sent_by_me,
+            message.body,
+            labels(message.attachments.iter().map(|file| &file.reference))
+        ])
+        .to_string(),
+    }
 }
 
 fn discussion_changes(
@@ -719,14 +819,22 @@ fn discussion_changes(
                 && possessions(&thread.root)
                     .iter()
                     .any(|id| !possessions(&old.root).contains(id));
-            let new_content = old
-                .fingerprints
-                .as_ref()
-                .zip(thread.fingerprints.as_ref())
-                .is_some_and(|(old, current)| {
-                    current.iter().any(|fingerprint| !old.contains(fingerprint))
-                });
-            if new_possession || new_content {
+            let arrival_after_relogin = !same_session
+                && old
+                    .fingerprints
+                    .as_ref()
+                    .zip(thread.fingerprints.as_ref())
+                    .is_some_and(|(old, current)| {
+                        old.iter()
+                            .filter_map(|row| row.at)
+                            .max()
+                            .is_some_and(|latest| {
+                                current
+                                    .iter()
+                                    .any(|row| row.at.is_some_and(|at| at > latest))
+                            })
+                    });
+            if new_possession || arrival_after_relogin {
                 changes.push(Change::NewMessage(Box::new(thread.root.clone())));
             }
         } else if same_session
@@ -771,8 +879,10 @@ fn same_lesson_state(old: &Lesson, new: &Lesson) -> bool {
         && old.status == new.status
         && old.status_label == new.status_label
         && old.online == new.online
+        && old.meetings.is_empty() == new.meetings.is_empty()
         && old.modified == new.modified
         && old.cancelled == new.cancelled
+        && old.replacement == new.replacement
         && labels(old.rooms.iter().map(|row| &row.reference))
             == labels(new.rooms.iter().map(|row| &row.reference))
         && labels(old.teachers.iter().map(|row| &row.reference))
@@ -785,42 +895,48 @@ fn lesson_changes(
     same_session: bool,
     output: &mut Vec<Change>,
 ) {
-    let (old, new) = unmatched(previous, current, |old, new| {
+    let mut before = previous.to_vec();
+    let mut after = current.to_vec();
+    let mut pairs = Vec::new();
+    if same_session {
+        pairs.extend(pair_unique(&mut before, &mut after, |old, new| {
+            same_reference(&old.reference, &new.reference)
+        }));
+        pairs.extend(pair_unique(&mut before, &mut after, |old, new| {
+            old.log
+                .as_ref()
+                .zip(new.log.as_ref())
+                .is_some_and(|(old, new)| same_reference(old, new))
+        }));
+    }
+    let (old, new) = unmatched(&before, &after, |old, new| {
         same_class(old, new) && same_lesson_state(old, new)
     });
-    let old: Vec<_> = old.into_iter().copied().collect();
-    let new: Vec<_> = new.into_iter().copied().collect();
-    for lesson in &new {
-        let matching = |old: &Lesson, new: &Lesson| {
-            (same_session
-                && (same_reference(&old.reference, &new.reference)
-                    || old
-                        .log
-                        .as_ref()
-                        .zip(new.log.as_ref())
-                        .is_some_and(|(old, new)| same_reference(old, new))))
-                || (same_class(old, new)
-                    && (old.starts_at == new.starts_at
-                        || (!old.groups.is_empty()
-                            && !old.teachers.is_empty()
-                            && labels(old.teachers.iter().map(|row| &row.reference))
-                                == labels(new.teachers.iter().map(|row| &row.reference)))))
-        };
-        let Some(old) = unique(&old, |old| matching(old, lesson))
-            .filter(|old| unique(&new, |new| matching(old, new)).is_some())
-        else {
-            // A disappearance or an unmatched row is not evidence of cancellation or a move.
-            continue;
-        };
+    let mut old = old.into_iter().copied().collect();
+    let mut new = new.into_iter().copied().collect();
+    pairs.extend(pair_unique(&mut old, &mut new, |old, new| {
+        same_class(old, new) && old.starts_at.is_some() && old.starts_at == new.starts_at
+    }));
+    pairs.extend(pair_unique(&mut old, &mut new, |old, new| {
+        same_class(old, new)
+            && old.starts_at.is_some()
+            && new.starts_at.is_some()
+            && !old.groups.is_empty()
+            && !old.teachers.is_empty()
+            && labels(old.teachers.iter().map(|row| &row.reference))
+                == labels(new.teachers.iter().map(|row| &row.reference))
+    }));
+    // Disappearance alone is not evidence of cancellation.
+    for (old, lesson) in pairs {
         if lesson.cancelled && !old.cancelled {
-            output.push(Change::LessonCancelled(Box::new((*lesson).clone())));
+            output.push(Change::LessonCancelled(Box::new(lesson.clone())));
         } else if !lesson.cancelled && old.starts_at != lesson.starts_at {
             output.push(Change::LessonMoved {
                 before: Box::new(old.clone()),
-                after: Box::new((*lesson).clone()),
+                after: Box::new(lesson.clone()),
             });
         } else if !lesson.cancelled && !same_lesson_state(old, lesson) {
-            output.push(Change::LessonModified(Box::new((*lesson).clone())));
+            output.push(Change::LessonModified(Box::new(lesson.clone())));
         }
     }
 }
@@ -908,6 +1024,67 @@ mod tests {
         ));
     }
 
+    #[test]
+    fn grades_recognize_corrections_and_same_key_replacements() {
+        let grade = |id, mark, scale| {
+            parse::grades(&json!({"listeDevoirs": [{
+                "N": id, "G": 6, "L": "Test", "date": "09/09/2026",
+                "note": mark, "bareme": scale
+            }]}))
+            .assignments
+            .remove(0)
+        };
+        let mut seen = Vec::new();
+        fn reference(row: &Grade) -> &Reference {
+            &row.reference
+        }
+        assert_eq!(
+            observe_period(
+                &mut seen,
+                vec![grade("original", "14", "20")],
+                "first login",
+                reference,
+                grade_key,
+            )
+            .count(),
+            1
+        );
+        assert_eq!(
+            observe_period(
+                &mut seen,
+                vec![grade("rotated", "17", "30")],
+                "next login",
+                reference,
+                grade_key,
+            )
+            .count(),
+            0
+        );
+        assert_eq!(
+            observe_period(
+                &mut seen,
+                vec![grade("rotated", "18", "30")],
+                "next login",
+                reference,
+                grade_key,
+            )
+            .count(),
+            0
+        );
+        assert_eq!(
+            observe_period(
+                &mut seen,
+                vec![grade("replacement", "18", "30")],
+                "next login",
+                reference,
+                grade_key,
+            )
+            .map(|row| row.reference.id.as_str())
+            .collect::<Vec<_>>(),
+            ["replacement"]
+        );
+    }
+
     fn lesson(id: &str, when: &str) -> Lesson {
         parse::timetable(&json!({"ListeCours": [{
             "N": id, "DateDuCours": when, "duree": 2, "place": 0,
@@ -954,6 +1131,13 @@ mod tests {
         let other = lesson("other", "23/09/2026 10:00:00");
         lesson_changes(&[&old], &[&moved, &other], false, &mut changes);
         assert!(changes.is_empty());
+
+        let exact = lesson("old", "24/09/2026 10:00:00");
+        lesson_changes(&[&old], &[&moved, &exact], true, &mut changes);
+        assert!(matches!(
+            changes.as_slice(),
+            [Change::LessonMoved { after, .. }] if after.starts_at == exact.starts_at
+        ));
     }
 
     #[test]
@@ -968,7 +1152,10 @@ mod tests {
             fingerprints: Some(
                 fingerprints
                     .iter()
-                    .map(|value| (*value).to_owned())
+                    .map(|value| MessageFingerprint {
+                        at: date(1).and_hms_opt(9, if *value == "first" { 0 } else { 1 }, 0),
+                        content: (*value).to_owned(),
+                    })
                     .collect(),
             ),
         };
@@ -996,6 +1183,12 @@ mod tests {
             "Renamed",
             &["first", "third"],
         );
+        let edited = thread(
+            json!([{"N": "rotated-first"}, {"N": "rotated-second"}]),
+            2,
+            "Renamed",
+            &["first", "updating a message does not send it again"],
+        );
         let mut changes = Vec::new();
         discussion_changes(
             std::slice::from_ref(&previous),
@@ -1006,6 +1199,12 @@ mod tests {
         discussion_changes(
             std::slice::from_ref(&previous),
             &[rotated],
+            false,
+            &mut changes,
+        );
+        discussion_changes(
+            std::slice::from_ref(&previous),
+            &[edited],
             false,
             &mut changes,
         );

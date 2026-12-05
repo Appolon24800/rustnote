@@ -503,6 +503,7 @@ pub fn report_card(v: &Value) -> ReportCard {
             || result
                 .rows
                 .iter()
+                .chain(&result.summary_rows)
                 .any(|row| published_report_row(row, &present)))
     {
         result.availability = ReportAvailability::Published;

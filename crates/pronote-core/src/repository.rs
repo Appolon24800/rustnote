@@ -540,8 +540,9 @@ impl Repository {
         Ok(calendar)
     }
 
-    pub(crate) async fn school_year(&self) -> Result<NaiveDate> {
-        Ok(self.calendar().await?.first_monday)
+    pub(crate) async fn school_year(&self) -> Result<(NaiveDate, Option<NaiveDate>)> {
+        let calendar = self.calendar().await?;
+        Ok((calendar.first_monday, calendar.last_date))
     }
 
     /// Returns the school-cycle week of `date` using current or cached settings.
@@ -1115,6 +1116,9 @@ impl Repository {
     async fn fetch_discussions(&self, unread_only: bool) -> Result<Discussions> {
         let context = self.context().await?;
         let value = self.call(api::discussions(unread_only), &context).await?;
+        if parse::typed(&value["messagerieDesactivee"]).as_bool() == Some(true) {
+            return Err(RepositoryError::Refused("messaging is disabled".into()));
+        }
         required_rows(&value, "listeMessagerie")?;
         let mut discussions = parse::discussions(&value);
         for discussion in &mut discussions.rows {
@@ -1241,6 +1245,7 @@ impl Repository {
             .await?;
         let mut received = required_rows(&payload, "listeModesAff")?
             .iter()
+            .map(parse::typed)
             .filter(|mode| mode["G"].as_i64() == Some(0));
         let mode = received
             .next()
@@ -1896,14 +1901,19 @@ fn required_rows<'a>(payload: &'a Value, key: &'static str) -> Result<&'a [Value
         .filter(|rows| {
             rows.iter().all(|row| {
                 let row = parse::typed(row);
+                let has_id =
+                    || row["N"].is_i64() || row["N"].as_str().is_some_and(|id| !id.is_empty());
                 match key {
                     "ListeCours" => parse::datetime(&row["DateDuCours"]).is_some(),
-                    "ListeTravauxAFaire" => row.get("N").is_some()
-                        && parse::date(row.get("PourLe").unwrap_or(&row["pourLe"])).is_some(),
-                    "listeDevoirs" | "listeEvaluations" => row.get("N").is_some()
-                        && parse::date(&row["date"]).is_some(),
-                    "listeAbsences" => row.get("N").is_some() && row["G"].as_i64().is_some(),
-                    "listeActualites" | "listeMessagerie" | "listeMessages" => row.get("N").is_some(),
+                    "ListeTravauxAFaire" => {
+                        has_id()
+                            && parse::date(row.get("PourLe").unwrap_or(&row["pourLe"])).is_some()
+                    }
+                    "listeDevoirs" | "listeEvaluations" => {
+                        has_id() && parse::date(&row["date"]).is_some()
+                    }
+                    "listeAbsences" => has_id() && row["G"].as_i64().is_some(),
+                    "listeActualites" | "listeMessagerie" | "listeMessages" => has_id(),
                     _ => row.as_object().is_some_and(|row| !row.is_empty()),
                 }
             })
