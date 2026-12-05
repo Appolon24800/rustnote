@@ -36,9 +36,9 @@ const DEMO_ADDRESS: &str = "https://demo.index-education.net/pronote/mobile.elev
 /// `SessionApi` sends a selection or a change once, on the session that
 /// supplied its references, so the interface can offer the writes below.
 const ONE_SHOT_AVAILABLE: bool = true;
-/// `SessionApi` does not resolve attachment references yet: the trait's
-/// `download_attachment` still answers `Unsupported`.
-const ATTACHMENT_AVAILABLE: bool = false;
+/// The data layer resolves attachment references of the current session
+/// into authenticated download URLs.
+const ATTACHMENT_AVAILABLE: bool = true;
 
 type TransportFactory = dyn Fn() -> Result<Arc<dyn Transport>, Error> + Send + Sync;
 

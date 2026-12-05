@@ -64,14 +64,15 @@ pub trait PronoteApi: Send + Sync {
         Err(Error::Unsupported("file download".into()))
     }
 
-    /// Downloads a current file by the opaque reference supplied on its source page.
+    /// Downloads a current file by the opaque reference supplied on its
+    /// source page. Refused unless the API holds an authenticated session.
     async fn download_attachment(
         &self,
         _generation: u64,
         _file: &Reference,
     ) -> Result<Vec<u8>, Error> {
         Err(Error::Unsupported(
-            "authenticated attachment references require Session::attachment_url".into(),
+            "this API cannot download attachments".into(),
         ))
     }
 }
@@ -168,6 +169,26 @@ impl PronoteApi for SessionApi {
             self.retired.store(true, Ordering::Release);
         }
         result
+    }
+
+    async fn download_attachment(
+        &self,
+        generation: u64,
+        file: &Reference,
+    ) -> Result<Vec<u8>, Error> {
+        let session = self.session.lock().await;
+        if self.retired.load(Ordering::Acquire) || self.generation() != generation {
+            return Err(Error::SessionExpired);
+        }
+        // The reference is valid for this session only: the instance
+        // encrypts it into the download URL with the session key.
+        let piece = serde_json::json!({
+            "N": file.id,
+            "G": file.kind.unwrap_or(1),
+            "L": file.label,
+        });
+        let url = session.attachment_url(&piece)?;
+        session.download(url.as_str()).await
     }
 
     async fn params(&self) -> InstanceParams {
