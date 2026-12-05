@@ -303,6 +303,7 @@ wrong-credentials = Nome utente o password errati.
 no-network = Nessuna connessione di rete. Verifica l'accesso a Internet.
 suspended-address = Questo indirizzo PRONOTE è sospeso. Contatta la scuola.
 open-failed = Impossibile aprire il documento.
+open-no-app = Nessuna app può aprire questo tipo di file.
 mock-document = Allegato dimostrativo.
 report-saved = Pagella salvata nei file temporanei.
 date-format = { $day } { $month }

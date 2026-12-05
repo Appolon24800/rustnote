@@ -69,7 +69,7 @@ pub(super) enum Response {
         WriteReceipt,
         Result<WriteOutcome, ProviderError>,
     ),
-    File(u64, u64, Result<String, ProviderError>),
+    File(u64, u64, Result<OpenFile, ProviderError>),
     Saved(Result<(), ProviderError>),
 }
 

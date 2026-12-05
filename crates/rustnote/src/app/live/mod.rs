@@ -693,7 +693,9 @@ fn access(
     tabs.insert("identity".into());
     let mut access = Capabilities {
         tabs,
-        files: !cfg!(target_os = "android") && (capabilities.allows(13) || ATTACHMENT_AVAILABLE),
+        // Attachments and reports open on every platform: Android serves
+        // the downloads of the cache to other applications.
+        files: capabilities.allows(13) || ATTACHMENT_AVAILABLE,
         ..Capabilities::default()
     };
     if allow_writes && ONE_SHOT_AVAILABLE {

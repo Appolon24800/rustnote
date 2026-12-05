@@ -300,6 +300,7 @@ wrong-credentials = Incorrect username or password.
 no-network = No network connection. Check your internet access.
 suspended-address = This PRONOTE address is suspended. Contact your school.
 open-failed = Couldn't open the document.
+open-no-app = No app can open this kind of file.
 mock-document = Sample attachment in the demo.
 report-saved = Report saved to temporary files.
 date-format = { $day } { $month }
