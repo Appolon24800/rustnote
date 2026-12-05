@@ -293,3 +293,22 @@ fn plain_table_keeps_caption_style_and_spanning_columns() {
     };
     assert_eq!(runs[0].style.colour.as_deref(), Some("red"));
 }
+
+#[test]
+fn empty_numeric_strings_parse_as_none_without_error() {
+    let rows = parse::pillars(&json!({
+        "listePiliers": [
+            {"N": "p1", "scoreEleve": ""},
+            {"N": "p2", "scoreEleve": "  "},
+            {"N": "p3", "scoreEleve": "42"},
+            {"N": "p4", "scoreEleve": "12,5"},
+            {"N": "p5", "scoreEleve": 0.0}
+        ]
+    }));
+    assert_eq!(rows.len(), 5);
+    assert_eq!(rows[0].score, None);
+    assert_eq!(rows[1].score, None);
+    assert_eq!(rows[2].score, Some(42.0));
+    assert_eq!(rows[3].score, Some(12.5));
+    assert_eq!(rows[4].score, Some(0.0));
+}

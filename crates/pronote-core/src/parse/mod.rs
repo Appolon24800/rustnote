@@ -79,6 +79,9 @@ fn unsigned(value: &Value) -> Option<u32> {
 
 fn number(value: &Value) -> Option<f64> {
     let value = typed(value);
+    if value.as_str().is_some_and(|text| text.trim().is_empty()) {
+        return None;
+    }
     let parsed = value
         .as_f64()
         .or_else(|| value.as_str()?.trim().replace(',', ".").parse().ok())
