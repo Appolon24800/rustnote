@@ -43,6 +43,9 @@ impl ChildIdentity {
         if matches.next().is_some()
             || child.reference.kind != Some(4)
             || child.reference.id.is_empty()
+            || user.children.iter().any(|entry| {
+                entry.reference.label.trim() == self.name && Self::evidence(entry).is_none()
+            })
             || user
                 .children
                 .iter()

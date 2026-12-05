@@ -203,7 +203,7 @@ async fn exact_read_builders_in_both_roles() {
             3,
             "PageCahierDeTexte",
             88,
-            json!({"date": day, "eleve": student, "domaine": {"_T": 8, "V": "[4..4]"}}),
+            json!({"date": day, "eleve": student, "domaine": {"_T": 8, "V": "[4]"}}),
         );
         for (index, function, tab, key) in [
             (4, "DernieresNotes", 198, "Periode"),
@@ -251,7 +251,7 @@ async fn reordered_or_removed_child_cannot_redirect_a_saved_partition() {
     let _ = repo.refresh_home().await;
     assert_eq!(
         api.calls.lock().unwrap().last().unwrap().member,
-        Some(("current-reference-after-login".into(), 4))
+        Some((json!("current-reference-after-login"), 4))
     );
     let calls = api.calls.lock().unwrap().len();
     {
@@ -259,7 +259,13 @@ async fn reordered_or_removed_child_cannot_redirect_a_saved_partition() {
         let children = user["ressource"]["listeRessources"].as_array_mut().unwrap();
         let original = children[1].clone();
         children[0]["L"] = original["L"].clone();
+        children[0]["Etablissement"] = original["Etablissement"].clone();
     }
+    assert!(matches!(
+        repo.home().await,
+        Err(RepositoryError::Account(AccountError::ReselectChild))
+    ));
+    api.user.lock().unwrap()["ressource"]["listeRessources"][0]["Etablissement"] = Value::Null;
     assert!(matches!(
         repo.home().await,
         Err(RepositoryError::Account(AccountError::ReselectChild))
@@ -273,8 +279,10 @@ async fn reordered_or_removed_child_cannot_redirect_a_saved_partition() {
         Err(RepositoryError::Account(AccountError::ReselectChild))
     ));
     assert_eq!(api.calls.lock().unwrap().len(), calls);
-    let mut unselected = account;
-    unselected.child_identity = None;
+    let mut legacy = serde_json::to_value(account).unwrap();
+    legacy.as_object_mut().unwrap().remove("child_identity");
+    legacy["selected_child"] = json!(0);
+    let unselected: Account = serde_json::from_value(legacy).unwrap();
     cache
         .put(
             &format!("account/{}/child/0/home", unselected.id),
