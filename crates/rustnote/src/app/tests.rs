@@ -559,7 +559,9 @@ fn generated_text_color_pairs_meet_normal_text_contrast() {
 
 #[test]
 fn school_numbers_format_with_the_selected_locale() {
-    let _locale = LOCALE.lock().unwrap();
+    let _locale = LOCALE
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner());
     for (locale, grouped, fractional) in [
         ("en", "1,234", "12,345.5"),
         ("es", "1234", "12.345,5"),
@@ -653,7 +655,9 @@ fn notification_links_round_trip_scoped_opaque_record_ids() {
 
 #[test]
 fn grade_details_keep_special_marks_and_omit_unpublished_statistics() {
-    let _locale = LOCALE.lock().unwrap();
+    let _locale = LOCALE
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner());
     let scope = Scope {
         account: "student".into(),
         child: "lea".into(),
@@ -697,7 +701,9 @@ fn credentials_do_not_format_secrets() {
 
 #[test]
 fn fluent_counts_at_zero_one_and_two_in_every_locale() {
-    let _locale = LOCALE.lock().unwrap();
+    let _locale = LOCALE
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner());
     let cases = [
         (
             "fr",

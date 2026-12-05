@@ -30,6 +30,15 @@ pub(crate) struct Account<'a> {
     pub(crate) password: &'a str,
 }
 
+impl<'a> Account<'a> {
+    pub(crate) fn new(identifiant: &'a str, password: &'a str) -> Self {
+        Self {
+            identifiant,
+            password,
+        }
+    }
+}
+
 /// One page of a flow, after the redirects the transport followed.
 #[derive(Debug, Clone)]
 pub(crate) struct Page {

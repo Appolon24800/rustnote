@@ -350,12 +350,15 @@ pub fn home() -> Request {
 /// day the timetable and the homework widgets show; `week` its week number.
 pub fn home_on(date: NaiveDate, week: i64) -> Request {
     let day = typed::date(date);
+    // The official client passes the instance's work date through as the
+    // instance writes it: a typed date without a time part.
+    let work_day = typed::day(date);
     Request::new(
         "PageAccueil",
         onglet::ACCUEIL,
         json!({
             "avecConseilDeClasse": true,
-            "dateGrille": day,
+            "dateGrille": work_day,
             "EDT": { "date": Value::Null },
             "incidents": { "numeroSemaine": week },
             "exclusions": { "numeroSemaine": week },
