@@ -6,7 +6,7 @@ use pronote_core::{
     accounts::Account,
     api::PronoteApi,
     model::Reference,
-    repository::{PeriodSelection, Repository},
+    repository::{PeriodSelection, Repository, RepositoryError},
     sync::{Change, SyncFailureKind},
 };
 use pronote_protocol::{Error, InstanceParams, Request, Space};
@@ -167,8 +167,10 @@ async fn keeps_prior_term_baselines_and_detects_one_real_report_publication() {
         .is_empty());
 
     let following = PeriodApi::new(2027, ["next-t1", "next-t2"], 0);
-    let repo = Repository::new(account, cache, following.clone()).unwrap();
-    let new_year = repo.sync(following.date(9, 21)).await.unwrap();
+    let newer = Repository::new(account, cache, following.clone()).unwrap();
+    let new_year = newer.sync(following.date(9, 21)).await.unwrap();
     assert!(new_year.changes.is_empty());
     assert_eq!(new_year.pending, updated.pending);
+    assert!(matches!(repo.sync(day).await, Err(RepositoryError::ObsoleteSchoolYear)));
+    assert_eq!(newer.pending_notifications().unwrap(), updated.pending);
 }

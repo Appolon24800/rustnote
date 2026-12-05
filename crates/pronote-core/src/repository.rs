@@ -180,6 +180,9 @@ pub enum RepositoryError {
     /// Another worker changed the observation or notification queue during polling.
     #[error("another worker updated sync state; retry the poll")]
     ConcurrentSync,
+    /// The session belongs to a school year older than the saved observation.
+    #[error("the live session predates the saved school year")]
+    ObsoleteSchoolYear,
     /// A mutation invalidated the data while a refresh was reading it.
     #[error("refresh was superseded by a write; refresh again")]
     RefreshSuperseded,

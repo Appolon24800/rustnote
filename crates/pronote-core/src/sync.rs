@@ -230,6 +230,9 @@ impl Repository {
             .as_ref()
             .and_then(|(raw, _)| serde_json::from_str::<Snapshot>(raw).ok())
             .unwrap_or_else(|| Snapshot::new(year));
+        if snapshot.year > year {
+            return Err(RepositoryError::ObsoleteSchoolYear);
+        }
         if snapshot.year != year {
             let pending = std::mem::take(&mut snapshot.pending);
             snapshot = Snapshot::new(year);
