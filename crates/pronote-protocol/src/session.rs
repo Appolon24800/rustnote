@@ -1278,7 +1278,7 @@ impl Session {
             .map_err(|e| Error::Protocol(format!("bad file URL `{url}`: {e}")))?;
         let response = self
             .transport
-            .request(HttpRequest::get(url).for_instance(self.options.allow_insecure_http))
+            .request(HttpRequest::get(url).for_instance(self.options.allow_insecure_http).for_file())
             .await?;
         if response.status != 200 {
             return Err(Error::Http {

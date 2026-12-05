@@ -40,6 +40,9 @@ impl fmt::Display for Method {
     }
 }
 
+const RESPONSE_LIMIT: usize = 8 * 1024 * 1024;
+const FILE_LIMIT: usize = 64 * 1024 * 1024;
+
 /// One outgoing request.
 #[derive(Debug, Clone)]
 pub struct Request {
@@ -53,6 +56,7 @@ pub struct Request {
     pub follow_redirects: bool,
     allow_http: bool,
     same_origin_only: bool,
+    response_limit: usize,
 }
 
 impl Request {
@@ -65,6 +69,7 @@ impl Request {
             follow_redirects: true,
             allow_http: false,
             same_origin_only: false,
+            response_limit: RESPONSE_LIMIT,
         }
     }
 
@@ -77,6 +82,7 @@ impl Request {
             follow_redirects: true,
             allow_http: false,
             same_origin_only: false,
+            response_limit: RESPONSE_LIMIT,
         }
     }
 
@@ -95,6 +101,11 @@ impl Request {
     pub(crate) fn for_instance(mut self, allow_http: bool) -> Self {
         self.allow_http = allow_http;
         self.same_origin_only = true;
+        self
+    }
+
+    pub(crate) fn for_file(mut self) -> Self {
+        self.response_limit = FILE_LIMIT;
         self
     }
 
@@ -557,7 +568,7 @@ impl Transport for ReqwestTransport {
         validate_http_url(&request.url, request.allow_http)?;
         let start = Instant::now();
         let mut redirects = 0;
-        let response = loop {
+        let mut response = loop {
             let time_left = self
                 .timeout
                 .checked_sub(start.elapsed())
@@ -613,11 +624,18 @@ impl Transport for ReqwestTransport {
                 )
             })
             .collect();
-        let body = response.bytes().await.map_err(network_error)?;
+        let limit = request.response_limit;
+        if response.content_length().is_some_and(|len| len > limit as u64) {
+            return Err(Error::ResponseTooLarge { limit });
+        }
+        let mut body = Vec::new();
+        while let Some(chunk) = response.chunk().await.map_err(network_error)? {
+            append_chunk(&mut body, &chunk, limit)?;
+        }
         Ok(Response {
             status,
             headers,
-            body: body.to_vec(),
+            body,
             final_url,
         })
     }
@@ -633,6 +651,14 @@ impl Transport for ReqwestTransport {
     fn clear_cookies(&self) {
         self.jar.clear();
     }
+}
+
+fn append_chunk(body: &mut Vec<u8>, chunk: &[u8], limit: usize) -> Result<()> {
+    if chunk.len() > limit.saturating_sub(body.len()) {
+        return Err(Error::ResponseTooLarge { limit });
+    }
+    body.extend_from_slice(chunk);
+    Ok(())
 }
 
 fn network_error(error: reqwest::Error) -> Error {
@@ -921,6 +947,9 @@ impl Transport for MockTransport {
             current.redirect(reply.status, location)?;
             redirects += 1;
         };
+        if reply.body.len() > current.response_limit {
+            return Err(Error::ResponseTooLarge { limit: current.response_limit });
+        }
         let final_url = reply
             .final_url
             .clone()
@@ -961,6 +990,17 @@ mod tests {
 
     fn url(text: &str) -> Url {
         Url::parse(text).unwrap()
+    }
+
+    #[test]
+    fn response_budget_counts_decoded_chunks_before_copying_them() {
+        let mut body = Vec::new();
+        append_chunk(&mut body, b"abc", 5).unwrap();
+        append_chunk(&mut body, b"de", 5).unwrap();
+        assert_eq!(append_chunk(&mut body, b"f", 5), Err(Error::ResponseTooLarge { limit: 5 }));
+        assert_eq!(body, b"abcde");
+        let download = Request::get(url("https://school.example/file")).for_file();
+        assert!(download.response_limit > RESPONSE_LIMIT);
     }
 
     #[test]

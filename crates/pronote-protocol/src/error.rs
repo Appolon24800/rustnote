@@ -18,6 +18,10 @@ pub enum Error {
     #[error("too many HTTP redirects")]
     RedirectLimit,
 
+    /// The response body exceeded the endpoint's byte budget.
+    #[error("response exceeds its {limit}-byte limit")]
+    ResponseTooLarge { limit: usize },
+
     /// The server answered HTTP with a non-success status.
     #[error("http {status}: {body}")]
     Http { status: u16, body: String },

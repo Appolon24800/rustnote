@@ -221,12 +221,27 @@ pub fn deflate_raw(data: &[u8]) -> Vec<u8> {
     e.finish().expect("in-memory flush cannot fail")
 }
 
-/// Inflates data produced by [`deflate_raw`].
+/// Maximum byte count for a compressed protocol response.
+pub(crate) const MAX_DEFLATE_INPUT: usize = 4 * 1024 * 1024;
+const MAX_INFLATED_BYTES: usize = 16 * 1024 * 1024;
+
+/// Inflates raw DEFLATE, with independent limits for input and output.
 pub fn inflate_raw(data: &[u8]) -> std::io::Result<Vec<u8>> {
+    inflate_with_limits(data, MAX_DEFLATE_INPUT, MAX_INFLATED_BYTES)
+}
+
+fn inflate_with_limits(data: &[u8], input_limit: usize, output_limit: usize) -> std::io::Result<Vec<u8>> {
     use flate2::read::DeflateDecoder;
-    use std::io::Read;
+    use std::io::{Error, ErrorKind, Read};
+
+    if data.len() > input_limit {
+        return Err(Error::new(ErrorKind::InvalidData, "compressed data exceeds its byte limit"));
+    }
     let mut out = Vec::new();
-    DeflateDecoder::new(data).read_to_end(&mut out)?;
+    DeflateDecoder::new(data).take(output_limit as u64 + 1).read_to_end(&mut out)?;
+    if out.len() > output_limit {
+        return Err(Error::new(ErrorKind::InvalidData, "inflated data exceeds its byte limit"));
+    }
     Ok(out)
 }
 
@@ -285,6 +300,14 @@ mod tests {
         let other = [8u8; 16];
         assert!(aes_decrypt(&key, &other, &ct).is_none());
         assert!(aes_decrypt(&key, &iv, &ct[..15]).is_none());
+    }
+
+    #[test]
+    fn inflation_enforces_input_and_output_budgets_independently() {
+        let packed = deflate_raw(&[b'a'; 128]);
+        assert!(inflate_with_limits(&packed, packed.len() - 1, 128).is_err());
+        assert!(inflate_with_limits(&packed, packed.len(), 127).is_err());
+        assert_eq!(inflate_with_limits(&packed, packed.len(), 128).unwrap(), [b'a'; 128]);
     }
 
     #[test]
