@@ -271,6 +271,27 @@ impl Default for MessageHistory {
     }
 }
 
+/// Answer value for one question of a survey.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub enum SurveyAnswer {
+    /// Leave or clear the question as unanswered.
+    NotAnswered,
+    /// Free-text answer for a text question (`genreReponse == 1`).
+    Text(String),
+    /// One-based option ranks for a single-choice (`genreReponse == 2`)
+    /// or multiple-choice (`genreReponse == 3`) question.
+    Choice(Vec<i64>),
+}
+
+/// One changed survey answer addressed to a question by its stable reference.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct QuestionAnswer {
+    /// Question reference from [`NewsComponent::reference`].
+    pub question: Reference,
+    /// New answer to record for this question.
+    pub answer: SurveyAnswer,
+}
+
 struct Context {
     member: Option<Reference>,
     resource: Option<Reference>,
@@ -1268,17 +1289,7 @@ impl Repository {
         context: &Context,
     ) -> Result<Messages> {
         let row = &action.raw;
-        let possessions = parse::typed(&row["listePossessionsMessages"])
-            .as_array()
-            .filter(|items| {
-                !items.is_empty()
-                    && items.iter().all(|item| {
-                        let id = &parse::typed(item)["N"];
-                        id.as_i64().is_some_and(|id| id > 0)
-                            || id.as_str().is_some_and(|id| !id.is_empty() && id != "0")
-                    })
-            })
-            .ok_or(RepositoryError::Missing("message possessions"))?;
+        let possessions = valid_possessions(row)?;
         let mut message = element(row);
         if message["N"] == "0" {
             message["N"] = json!(0);
@@ -1290,7 +1301,7 @@ impl Repository {
             "message": message,
             "marquerCommeLu": false,
             "nbMessagesVus": history.viewed,
-            "listePossessionsMessages": possessions.iter().map(element).collect::<Vec<_>>(),
+            "listePossessionsMessages": possessions,
         });
         if let Some(non_owned) = row.get("estNonPossede") {
             data["estNonPossede"] = non_owned.clone();
@@ -1608,6 +1619,203 @@ impl Repository {
             .await
     }
 
+    /// Sends a plain-text reply using the reply context and optional reply action from `messages()`.
+    pub async fn reply_to_discussion(
+        &self,
+        reply: &ReplyContext,
+        action: Option<&ReplyAction>,
+        body: &str,
+    ) -> Result<WriteOutcome> {
+        if body.trim().is_empty() {
+            return Err(RepositoryError::Missing("message body"));
+        }
+        let _guard = self.update_lock.lock().await;
+        let context = self.context().await?;
+        let reply_handle = self.check_action(reply.action.as_ref(), &context)?;
+        let target = element(&reply_handle.raw);
+        if target["N"].is_null() {
+            return Err(RepositoryError::Missing("reply target reference"));
+        }
+        let mut data = json!({
+            "contenu": body,
+            "messagePourReponse": target,
+        });
+        if let Some(button) = action {
+            let button_handle = self.check_action(button.action.as_ref(), &context)?;
+            let button_element = element(&button_handle.raw);
+            if button_element["N"].is_null() && button_element["G"].is_null() {
+                return Err(RepositoryError::Missing("reply action reference"));
+            }
+            data["bouton"] = button_element;
+        }
+        self.write(
+            Request::new("SaisieMessage", reply_handle.tab, data),
+            &context,
+        )
+        .await
+    }
+
+    /// Marks a discussion read or unread using its current session possessions.
+    pub async fn set_discussion_read(
+        &self,
+        discussion: &Discussion,
+        read: bool,
+    ) -> Result<WriteOutcome> {
+        let _guard = self.update_lock.lock().await;
+        let context = self.context().await?;
+        let handle = self.check_action(discussion.action.as_ref(), &context)?;
+        let possessions = valid_possessions(&handle.raw)?;
+        let data = json!({
+            "commande": "pourLu",
+            "lu": read,
+            "listePossessionsMessages": possessions,
+        });
+        self.write(Request::new("SaisieMessage", 131, data), &context)
+            .await
+    }
+
+    /// Submits only the changed answers for one received survey, matching each
+    /// question by its stable reference and never resending untouched snapshot answers.
+    pub async fn answer_survey(
+        &self,
+        item: &NewsItem,
+        answers: &[QuestionAnswer],
+    ) -> Result<WriteOutcome> {
+        if answers.is_empty() {
+            return Err(RepositoryError::Missing("survey answer"));
+        }
+        let _guard = self.update_lock.lock().await;
+        let context = self.context().await?;
+        let handle = self.check_action(item.action.as_ref(), &context)?;
+        let raw = &handle.raw;
+        if handle.mode != Some(0) || raw["estSondage"].as_bool() != Some(true) {
+            return Err(RepositoryError::Refused(
+                "this action requires a received survey".into(),
+            ));
+        }
+        let mut row = reference_identity(raw);
+        if row["N"].is_null() || raw["public"].is_null() || raw["genrePublic"].is_null() {
+            return Err(RepositoryError::Missing("survey audience or reference"));
+        }
+        let snapshot_questions = parse::typed(&raw["listeQuestions"])
+            .as_array()
+            .filter(|questions| !questions.is_empty())
+            .ok_or(RepositoryError::Missing("survey questions"))?;
+
+        let mut seen_questions = std::collections::HashSet::new();
+        let mut edited_questions = Vec::with_capacity(answers.len());
+        for entry in answers {
+            if entry.question.id.is_empty() {
+                return Err(RepositoryError::Missing("survey question reference"));
+            }
+            let mut matches = snapshot_questions
+                .iter()
+                .enumerate()
+                .map(|(index, question)| (index, parse::typed(question)))
+                .filter(|(_, question)| {
+                    let reference = parse::reference(question);
+                    reference.id == entry.question.id
+                        && (entry.question.kind.is_none() || reference.kind == entry.question.kind)
+                });
+            let (index, question) = matches
+                .next()
+                .filter(|_| matches.next().is_none())
+                .ok_or(RepositoryError::Missing("survey question"))?;
+            if !seen_questions.insert(index) {
+                return Err(RepositoryError::Refused(
+                    "duplicate survey question answer".into(),
+                ));
+            }
+            let genre = parse::typed(&question["genreReponse"])
+                .as_i64()
+                .ok_or_else(|| {
+                    RepositoryError::Refused("question does not declare a response mode".into())
+                })?;
+            let choice_count = parse::typed(&question["listeChoix"])
+                .as_array()
+                .map(Vec::len)
+                .filter(|len| *len > 0);
+            let valid_rank = |rank: &i64| {
+                *rank >= 1
+                    && choice_count
+                        .is_none_or(|count| usize::try_from(*rank).is_ok_and(|r| r <= count))
+            };
+            match (genre, &entry.answer) {
+                (1, SurveyAnswer::Text(_) | SurveyAnswer::NotAnswered) => {}
+                (1, SurveyAnswer::Choice(_)) => {
+                    return Err(RepositoryError::Refused(
+                        "question expects a text answer".into(),
+                    ));
+                }
+                (2, SurveyAnswer::Choice(choices))
+                    if choices.len() == 1 && choices.iter().all(valid_rank) => {}
+                (2, SurveyAnswer::NotAnswered) => {}
+                (2, _) => {
+                    return Err(RepositoryError::Refused(
+                        "question expects a single valid choice".into(),
+                    ));
+                }
+                (3, SurveyAnswer::Choice(choices))
+                    if !choices.is_empty() && choices.iter().all(valid_rank) => {}
+                (3, SurveyAnswer::NotAnswered) => {}
+                (3, _) => {
+                    return Err(RepositoryError::Refused(
+                        "question expects one or more valid choices".into(),
+                    ));
+                }
+                _ => {
+                    return Err(RepositoryError::Refused(
+                        "question does not accept survey answers".into(),
+                    ));
+                }
+            }
+
+            let mut reponse = element(&question["reponse"]);
+            match &entry.answer {
+                SurveyAnswer::NotAnswered => {
+                    reponse["avecReponse"] = json!(false);
+                }
+                SurveyAnswer::Text(text) => {
+                    reponse["avecReponse"] = json!(true);
+                    reponse["valeurReponse"] = json!(text);
+                }
+                SurveyAnswer::Choice(choices) => {
+                    reponse["avecReponse"] = json!(true);
+                    reponse["valeurReponse"] = api::typed::ensemble(choices);
+                }
+            }
+            let mut edit = reference_identity(question);
+            edit["E"] = json!(2);
+            edit["genreReponse"] = json!(genre);
+            edit["reponse"] = reponse;
+            edited_questions.push(edit);
+        }
+
+        row["E"] = json!(2);
+        row["lue"] = json!(true);
+        row["genrePublic"] = raw["genrePublic"].clone();
+        row["public"] = raw["public"].clone();
+        row["listeQuestions"] = json!(edited_questions);
+
+        let request = if handle.tab == 7 {
+            Request::new("SaisieAccueil", 7, json!({"listeActualites": [row]}))
+        } else {
+            row["marqueLueSeulement"] = json!(false);
+            for key in ["estPublic", "supprimee", "validationDirecte"] {
+                if let Some(value) = raw.get(key) {
+                    row[key] = value.clone();
+                }
+            }
+            row["saisieActualite"] = json!(false);
+            Request::new(
+                "SaisieActualites",
+                handle.tab,
+                json!({"genreSaisie": 0, "saisieActualite": false, "listeActualites": [row]}),
+            )
+        };
+        self.write(request, &context).await
+    }
+
     async fn write(&self, request: Request, context: &Context) -> Result<WriteOutcome> {
         let message = request.function == "SaisieMessage";
         let result = match self.call_once(request, context).await {
@@ -1871,10 +2079,27 @@ fn write_report(value: &Value) -> Result<()> {
     Ok(())
 }
 
+fn valid_possessions(row: &Value) -> Result<Vec<Value>> {
+    parse::typed(&row["listePossessionsMessages"])
+        .as_array()
+        .filter(|items| {
+            !items.is_empty()
+                && items.iter().all(|item| {
+                    let id = &parse::typed(item)["N"];
+                    id.as_i64().is_some_and(|id| id > 0)
+                        || id.as_str().is_some_and(|id| !id.is_empty() && id != "0")
+                })
+        })
+        .map(|items| items.iter().map(element).collect())
+        .ok_or(RepositoryError::Missing("message possessions"))
+}
+
 fn accepted(value: &Value) -> WriteOutcome {
     WriteOutcome::Accepted {
         notice: parse::typed(&value["messageToast"])
             .as_str()
+            .or_else(|| parse::typed(&value["EDTMessage"]).as_str())
+            .filter(|text| !text.is_empty())
             .map(str::to_owned),
     }
 }
