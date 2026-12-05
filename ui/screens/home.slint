@@ -79,7 +79,8 @@ export component Home inherits SwipeGestureHandler {
                 timeline := VerticalLayout {
                     padding-top: 6px; padding-bottom: 6px; padding-left: 8px; padding-right: 8px;
                     for item[index] in HomeData.lessons: ActionArea {
-                        height: 56px;
+                        property <bool> wrap-row: Type.scale > 1.15 || self.width < 310px;
+                        min-height: max(56px, lesson-text.min-height + 12px);
                         border-radius: Shape.medium;
                         background: item.state == 3 ? Palette.primary-container : transparent;
                         ink: item.state == 3 ? Palette.on-primary-container : Palette.on-surface;
@@ -90,15 +91,24 @@ export component Home inherits SwipeGestureHandler {
                             Label { min-width: 39px; text: item.value; color: item.state == 3 ? Palette.on-primary-container : Palette.on-surface-variant; font-size: Type.label-medium; font-weight: 700; }
                             Rectangle {
                                 width: 11px;
-                                Rectangle { x: 5px; y: index == 0 ? 28px : 0px; width: 1px; height: index == HomeData.lessons.length - 1 ? 28px : index == 0 ? 28px : 56px; background: Palette.outline-variant; }
-                                Rectangle { x: 2px; y: 24px; width: 7px; height: 7px; border-radius: Shape.full; background: item.state == 2 ? Palette.outline : item.tint; }
+                                Rectangle {
+                                    x: 5px; y: index == 0 ? parent.height / 2 : 0px; width: 1px;
+                                    height: index == 0 || index == HomeData.lessons.length - 1 ? parent.height / 2 : parent.height;
+                                    visible: HomeData.lessons.length > 1;
+                                    background: Palette.outline-variant;
+                                }
+                                Rectangle { x: 2px; y: (parent.height - self.height) / 2; width: 7px; height: 7px; border-radius: Shape.full; background: item.state == 2 ? Palette.outline : item.tint; }
                             }
-                            VerticalLayout {
+                            lesson-text := VerticalLayout {
                                 horizontal-stretch: 1; alignment: center; spacing: 2px;
-                                Label { text: item.title; color: item.state == 3 ? Palette.on-primary-container : item.state == 2 ? Palette.on-surface-variant : Palette.on-surface; font-size: Type.title-small; font-weight: 700; }
-                                Label { text: item.subtitle; color: item.state == 3 ? Palette.on-primary-container : Palette.on-surface-variant; font-size: Type.body-small; }
+                                Label { text: item.title; color: item.state == 3 ? Palette.on-primary-container : item.state == 2 ? Palette.on-surface-variant : Palette.on-surface; font-size: Type.title-small; font-weight: 700; wrap: wrap-row ? word-wrap : no-wrap; }
+                                Label { text: item.subtitle; color: item.state == 3 ? Palette.on-primary-container : Palette.on-surface-variant; font-size: Type.body-small; wrap: wrap-row ? word-wrap : no-wrap; }
+                                if wrap-row && item.tag != "": Label {
+                                    text: item.tag; color: item.state == 2 ? Palette.error : item.state == 3 ? Palette.on-primary-container : Palette.primary;
+                                    font-size: Type.label-small; font-weight: 600; wrap: word-wrap;
+                                }
                             }
-                            if item.tag != "": VerticalLayout { alignment: center; Badge { label: item.tag; critical: item.state == 2; } }
+                            if !wrap-row && item.tag != "": VerticalLayout { alignment: center; Badge { label: item.tag; critical: item.state == 2; } }
                         }
                     }
                 }

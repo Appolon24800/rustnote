@@ -19,6 +19,8 @@ export component Field inherits Rectangle {
     forward-focus: editor;
     min-width: 100px;
     min-height: (multiline ? 148px : 64px) + (error == "" ? 0px : support.min-height + 6px);
+    preferred-height: self.min-height;
+    vertical-stretch: 0;
     property <bool> floating: editor.has-focus || text != "" || placeholder != "" || multiline;
     outline := Rectangle {
         y: 8px; height: root.multiline ? 140px : 56px;

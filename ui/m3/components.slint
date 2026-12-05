@@ -218,6 +218,7 @@ export component Heading inherits HorizontalLayout {
         font-size: Type.title-large;
         font-weight: 600;
         horizontal-stretch: 1;
+        wrap: word-wrap;
     }
     if action-label != "": Button {
         label: root.action-label;
@@ -389,6 +390,7 @@ export component GroupedRow inherits VerticalLayout {
         item: root.item;
         interactive: root.item.id != "";
         checkable: root.checkable;
+        wrap-meta: root.item.levels.length > 0 || Type.scale > 1.15;
         opened(id) => { root.opened(id); }
         toggled(id) => { root.toggled(id); }
     }
