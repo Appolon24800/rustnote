@@ -336,15 +336,11 @@ mod tests {
                 calls.len() - 1
             );
         }
-        // The protocol owner is removing the empty data object from this call.
-        // Keep the strict assertion opt-in until that change is integrated.
-        if std::env::var("PRONOTE_DEMO_STRICT_PARAMS").as_deref() == Ok("1") {
-            assert!(
-                with_data.is_empty(),
-                "ParametresUtilisateur contained data in {with_data:?}"
-            );
-        } else if !with_data.is_empty() {
-            eprintln!("ParametresUtilisateur data assertion skipped in {with_data:?}");
-        }
+        // ParametresUtilisateur goes out without data since pronote-protocol
+        // commit 973258f; its own test checks the same call.
+        assert!(
+            with_data.is_empty(),
+            "ParametresUtilisateur contained data in {with_data:?}"
+        );
     }
 }

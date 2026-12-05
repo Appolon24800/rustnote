@@ -1130,6 +1130,26 @@ impl Session {
         }
     }
 
+    /// Sends a request exactly once and returns the `dataSec.data` object.
+    ///
+    /// Never signs in again and never replays. Writes use it: once a request
+    /// has left, its outcome is unknown, and sending it twice could post a
+    /// message twice.
+    pub async fn call_once(&mut self, request: Request) -> Result<Value> {
+        self.call_detailed_once(request)
+            .await
+            .map(|reply| reply.data)
+    }
+
+    /// Sends a request exactly once and returns everything the call
+    /// returned. Never signs in again and never replays.
+    pub async fn call_detailed_once(&mut self, request: Request) -> Result<Reply> {
+        if !self.logged_in {
+            return Err(Error::AuthFailed("the session is not logged in".into()));
+        }
+        self.call_request(&request).await
+    }
+
     async fn call_request(&mut self, request: &Request) -> Result<Reply> {
         let mut body = json!({ "Signature": self.signature(request.onglet.unwrap_or(0), request.member.clone()) });
         if !request.data.is_null() {

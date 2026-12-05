@@ -143,6 +143,33 @@ impl PronoteApi for SessionApi {
         u64::from(self.retired.load(Ordering::Acquire))
     }
 
+    async fn call_at_generation(
+        &self,
+        generation: u64,
+        request: Request,
+        member: Option<&Reference>,
+    ) -> Result<Value, Error> {
+        self.call_once_at_generation(generation, request, member)
+            .await
+    }
+
+    async fn call_once_at_generation(
+        &self,
+        generation: u64,
+        request: Request,
+        member: Option<&Reference>,
+    ) -> Result<Value, Error> {
+        let mut session = self.session.lock().await;
+        if self.retired.load(Ordering::Acquire) || self.generation() != generation {
+            return Err(Error::SessionExpired);
+        }
+        let result = session.call_once(with_member(request, member)?).await;
+        if result.as_ref().is_err_and(Error::is_session_lost) {
+            self.retired.store(true, Ordering::Release);
+        }
+        result
+    }
+
     async fn params(&self) -> InstanceParams {
         self.params.clone()
     }

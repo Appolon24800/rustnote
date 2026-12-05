@@ -50,6 +50,15 @@ and [initial](../../fixtures/demo/PageCahierDeTexte_toggle_before.json),
 [after undo](../../fixtures/demo/PageCahierDeTexte_toggle_undone.json)
 responses. Parent write permission remains unverified.
 
+**Live repeated on 2026-12-05:** the opt-in test of the protocol crate
+(`crates/pronote-protocol/tests/demo.rs`) made the same three calls on
+tab `88` for an assignment with no rendition asked for (`avecRendu`
+and `peuRendre` unset, `genreRendu` absent or `0`). Both writes were
+acknowledged and `TAFFait` read back `false` after each, so nothing
+needed putting back. No assignment of the demonstration instance is
+known to change state from the student space. Which assignments accept
+the done state there, and under what conditions, remains open.
+
 **`SaisieTAFARendreEleve`** uses the active homework/log tab (`88`/`89`).
 After upload, send `{"listeFichiers":[{"N":-1001,"E":1,"idFichier":"<upload-id>","TAF":{"N":"147#…"}}]}`.
 The negative `N` is a temporary creation ID, and the upload helper generates

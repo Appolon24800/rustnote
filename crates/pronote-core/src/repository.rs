@@ -1250,9 +1250,9 @@ impl Repository {
     async fn fetch_discussions(&self, unread_only: bool) -> Result<Discussions> {
         let context = self.context().await?;
         let value = self.call(api::discussions(unread_only), &context).await?;
-        if parse::typed(&value["messagerieDesactivee"]).as_bool() == Some(true) {
-            return Err(RepositoryError::Refused("messaging is disabled".into()));
-        }
+        // `messagerieDesactivee` forbids sending for this account. Reading
+        // the inbox stays allowed: the demonstration parent lists sixteen
+        // discussions under that flag.
         required_rows(&value, "listeMessagerie")?;
         let mut discussions = parse::discussions(&value);
         for discussion in &mut discussions.rows {
