@@ -195,6 +195,8 @@ fn injected_controller_keeps_school_scopes_and_terminal_outcomes_separate() {
     act("detail-row", "child/lea");
     until(&headless, || provider.slow_reads.load(Ordering::SeqCst) >= 2);
     assert_eq!(session.get_name(), "Léa Martin");
+    until(&headless, || home.get_lessons().row_count() == 1);
+    assert_eq!(home.get_lessons().row_data(0).unwrap().subtitle, "B204 · Mme Ortega");
     act("account", "");
     act("detail-row", "child/nina");
     provider.block_reads.notify_waiters();
@@ -207,6 +209,12 @@ fn injected_controller_keeps_school_scopes_and_terminal_outcomes_separate() {
     assert_eq!(homework_title().unwrap(), "Règlement du tournoi");
     assert!(!page.get_rows().iter().find(|row| row.id == "h1").unwrap().checked);
     assert!(session.get_snackbar().is_empty());
+    deliver_notification(ui, &NotificationTarget {
+        scope: Scope { account: "student".into(), child: "unknown".into() },
+        route: SchoolRoute::Homework(Some("h1".into())),
+    }).unwrap();
+    assert_eq!(session.get_name(), "Nina Martin");
+    assert_eq!(homework_title().unwrap(), "Règlement du tournoi");
 
     // The failed task returns a terminal error even when it panics on the worker.
     provider.fail_news.store(true, Ordering::SeqCst);

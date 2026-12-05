@@ -8,6 +8,12 @@ impl State {
         if self.mode == Mode::Demo { return; }
         self.startup = None;
         self.pending_intent = None;
+        // An outstanding live command may complete, but cannot update the demo
+        // even if the two providers use the same account and record IDs.
+        self.writes.clear();
+        self.uncertain_sends.clear();
+        self.temporary_account = None;
+        self.remembered_children.clear();
         self.mode = Mode::Demo;
         self.provider = Arc::new(MockProvider::new(self.demo_condition));
         self.roster = mock::roster();
@@ -192,7 +198,9 @@ impl State {
             self.pending_intent = Some(target);
             return;
         }
-        if !self.roster.iter().any(|account| account.id == target.scope.account) { return; }
+        if self.identity_for(&target.scope.account, &target.scope.child).is_none() {
+            return;
+        }
         if self.scope.as_ref() != Some(&target.scope) {
             self.select_scope(ui, target.scope.account, Some(target.scope.child));
         } else {
@@ -391,7 +399,8 @@ impl State {
         result: Result<WriteOutcome, ProviderError>,
     ) {
         let key = (scope.clone(), receipt.kind, receipt.record.clone());
-        if self.writes.remove(&key) != Some(id) { return; }
+        if self.writes.get(&key) != Some(&id) { return; }
+        self.writes.remove(&key);
         let result = match result {
             Ok(result) => result,
             // Losing the terminal response says nothing about whether the server wrote it.
@@ -407,7 +416,9 @@ impl State {
             self.reproject_overlays(ui);
             return;
         }
-        self.optimistic_homework.remove(&receipt.record);
+        if receipt.kind == WriteKind::Homework {
+            self.optimistic_homework.remove(&receipt.record);
+        }
         let cache_failed = matches!(result, WriteOutcome::CommittedCacheFailed { .. });
         match result {
             WriteOutcome::Committed { thread } | WriteOutcome::CommittedCacheFailed { thread } => {

@@ -208,13 +208,21 @@ impl State {
     }
 
     fn account_info(&self) -> Option<&ClientInfo> {
-        let mut matches = self.roster.iter().filter(|item| item.id == self.account);
-        matches.next().filter(|_| matches.next().is_none())
+        self.account_by_id(&self.account)
     }
 
     fn identity(&self) -> Option<(&ClientInfo, &Student)> {
-        let account = self.account_info()?;
-        let mut matches = account.children.iter().filter(|item| item.id == self.child);
+        self.identity_for(&self.account, &self.child)
+    }
+
+    fn account_by_id(&self, id: &str) -> Option<&ClientInfo> {
+        let mut matches = self.roster.iter().filter(|item| !id.is_empty() && item.id == id);
+        matches.next().filter(|_| matches.next().is_none())
+    }
+
+    fn identity_for(&self, account: &str, child: &str) -> Option<(&ClientInfo, &Student)> {
+        let account = self.account_by_id(account)?;
+        let mut matches = account.children.iter().filter(|item| !child.is_empty() && item.id == child);
         Some((account, matches.next().filter(|_| matches.next().is_none())?))
     }
 
@@ -514,7 +522,7 @@ impl State {
         self.history.clear();
         self.pending_route = None;
         self.clear_overlays(ui);
-        self.reset_calendar();
+        self.day_list = false;
         self.filter = 0;
         self.query.clear();
         self.credentials.password.clear();
@@ -546,15 +554,11 @@ impl State {
     fn select_scope(&mut self, ui: &App, account: String, child: Option<String>) {
         self.clear_scope(ui);
         self.account = account;
-        self.child = child.unwrap_or_default();
-        if self.child.is_empty() {
-            if let Some(child) = self.account_info()
+        self.child = child.or_else(|| {
+            self.account_info()
                 .filter(|account| !account.parent && account.children.len() == 1)
                 .map(|account| account.children[0].id.clone())
-            {
-                self.child = child;
-            }
-        }
+        }).unwrap_or_default();
         if self.identity().is_some() {
             self.scope = Some(Scope { account: self.account.clone(), child: self.child.clone() });
             self.remembered_children.insert(self.account.clone(), self.child.clone());
@@ -600,7 +604,7 @@ impl State {
                 self.apply_appearance(ui);
                 self.default_account = startup.account.clone().unwrap_or_default();
                 if let Some(target) = self.pending_intent.take().filter(|target| {
-                    self.roster.iter().any(|account| account.id == target.scope.account)
+                    self.identity_for(&target.scope.account, &target.scope.child).is_some()
                 }) {
                     self.receive_intent(ui, target);
                 } else if let Some(account) = startup.account {
