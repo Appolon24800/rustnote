@@ -8,9 +8,11 @@ import android.content.pm.PackageManager
 import android.content.res.Configuration
 import android.os.Build
 import android.os.Bundle
-import android.util.Log
+import android.view.View
 import androidx.core.app.ActivityCompat
 import androidx.core.content.ContextCompat
+import androidx.core.view.ViewCompat
+import androidx.core.view.WindowInsetsCompat
 import com.journeyapps.barcodescanner.ScanIntentResult
 import com.journeyapps.barcodescanner.ScanOptions
 
@@ -18,8 +20,8 @@ import com.journeyapps.barcodescanner.ScanOptions
  * Hosts the Slint window. The Rust library draws everything.
  *
  * Kotlin adds what needs an Activity: the QR scanner, the permissions for the
- * camera and the notifications, and the delivery of the links that opened or
- * resumed the activity.
+ * camera and the notifications, the part of the window that system bars
+ * cover, and the delivery of the links that opened or resumed the activity.
  *
  * Nothing here schedules work or reads the network at start: the first frame
  * depends on the app's own cache only.
@@ -34,6 +36,7 @@ class MainActivity : NativeActivity() {
         // system language as soon as its window exists.
         NativeBridge.attach(applicationContext)
         super.onCreate(savedInstanceState)
+        reportInsets()
         deliver(intent)
     }
 
@@ -51,14 +54,33 @@ class MainActivity : NativeActivity() {
     override fun onConfigurationChanged(newConfig: Configuration) {
         super.onConfigurationChanged(newConfig)
         NativeBridge.onConfigurationChanged()
+        DebugHost.changed(this)
     }
 
     /** Hands the link the activity was started or resumed with to the app. */
     private fun deliver(intent: Intent) {
-        if (BuildConfig.DEBUG && intent.action == ACTION_PROBE) {
-            intent.getStringExtra(EXTRA_PROBE)?.let { Log.i(TAG, NativeBridge.probe(it)) }
-        }
         intent.data?.toString()?.let(NativeBridge::onDeepLink)
+        DebugHost.onLaunch(this, intent)
+    }
+
+    /**
+     * Reports the part of the window that system bars and the display cutout
+     * cover. Android 15 and newer draw every window edge to edge, so the app
+     * keeps its own content below the status bar and above the navigation
+     * bar. The listener sits on the content view because Slint owns the one
+     * of the decor view, and it returns the insets unconsumed, so Slint still
+     * gets the keyboard.
+     */
+    private fun reportInsets() {
+        val content = findViewById<View>(android.R.id.content) ?: return
+        ViewCompat.setOnApplyWindowInsetsListener(content) { _, insets ->
+            val covered = WindowInsetsCompat.Type.displayCutout()
+            val top = insets.getInsets(WindowInsetsCompat.Type.statusBars() or covered).top
+            val bottom = insets.getInsets(WindowInsetsCompat.Type.navigationBars() or covered).bottom
+            DebugHost.pad(this)
+            NativeBridge.onSafeAreaChanged(top, bottom)
+            insets
+        }
     }
 
     /**
@@ -136,9 +158,6 @@ class MainActivity : NativeActivity() {
     }
 
     companion object {
-        private const val TAG = "Rustnote"
-        private const val ACTION_PROBE = "dev.appolon.rustnote.PROBE"
-        private const val EXTRA_PROBE = "probe"
         private const val KEY_NOTIFICATIONS_ASKED = "notifications_asked"
         private const val REQUEST_SCAN = 41001
         private const val REQUEST_CAMERA = 41002

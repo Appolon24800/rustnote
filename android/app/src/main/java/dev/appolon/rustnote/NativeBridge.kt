@@ -49,6 +49,13 @@ object NativeBridge {
     /** Reports that the system switched dark mode or its wallpaper colours. */
     external fun onConfigurationChanged()
 
+    /**
+     * Reports what the window insets cover: [top] pixels of status bar and
+     * [bottom] pixels of navigation bar. The app keeps its content out of
+     * them.
+     */
+    external fun onSafeAreaChanged(top: Int, bottom: Int)
+
     /** Debug builds only: runs a service probe and logs what came back. */
     external fun probe(spec: String): String
 }

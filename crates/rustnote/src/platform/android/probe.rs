@@ -5,7 +5,7 @@
 //! string extra with the name of a probe and its argument: `secrets`,
 //! `cache`, `notify=<page>`, `badge=<count>`, `open-url=<url>`,
 //! `share=<text>`, `browser=<url>|<stop prefix>`, `scan`, `info`, `look`,
-//! `deep-link`, `login=<space>|<url>|<identifiant>|<password>`,
+//! `safe-area`, `deep-link`, `login=<space>|<url>|<identifiant>|<password>`,
 //! `sync-run`, `sync-schedule=<minutes>`, `sync-cancel`.
 //!
 //! The services run on a fresh native thread, as the app's runtime threads
@@ -46,6 +46,7 @@ fn run(spec: &str) {
         "scan" => scan(&services),
         "info" => info(&services),
         "look" => look(&services),
+        "safe-area" => safe_area(&services),
         "deep-link" => Ok(format!("pending link: {:?}", services.take_deep_link())),
         "login" => login(&services, argument),
         "sync-run" => sync_run(&services),
@@ -153,12 +154,30 @@ fn info(services: &Arc<dyn Services>) -> Result<String, String> {
         .accent_color_argb()
         .map_or_else(|| "none".to_owned(), |argb| format!("#{argb:08X}"));
     Ok(format!(
-        "locale {} dark {} accent {} version {} user agent {:?}",
+        "locale {} dark {} accent {} version {} user agent {:?}, safe area top {} bottom {} px",
         services.system_locale(),
         services.is_dark_mode(),
         accent,
         services.app_version(),
-        services.web_user_agent()
+        services.web_user_agent(),
+        services.safe_area_top(),
+        services.safe_area_bottom()
+    ))
+}
+
+fn safe_area(services: &Arc<dyn Services>) -> Result<String, String> {
+    let current = Arc::clone(services);
+    services.on_safe_area_changed(Arc::new(move || {
+        log::info!(
+            "probe safe area changed: top {} px, bottom {} px",
+            current.safe_area_top(),
+            current.safe_area_bottom()
+        );
+    }));
+    Ok(format!(
+        "handler registered; the safe area is now top {} px, bottom {} px. Hide or show the system bars.",
+        services.safe_area_top(),
+        services.safe_area_bottom()
     ))
 }
 

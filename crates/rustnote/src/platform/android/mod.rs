@@ -15,7 +15,7 @@ mod probe;
 mod secrets;
 
 use std::path::Path;
-use std::sync::atomic::{AtomicBool, AtomicI32, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicI32, AtomicU32, Ordering};
 use std::sync::Arc;
 use std::sync::{LazyLock, Mutex, OnceLock, RwLock};
 use std::time::Duration;
@@ -29,8 +29,8 @@ use slint::android::AndroidApp;
 use self::java::{call, object, static_call};
 pub(crate) use self::java::{JavaError, JavaResult};
 use super::{
-    BrowserCallback, BrowserSession, LookChangeHandler, Notification, Route, ScanCallback,
-    ServiceResult, Services,
+    BrowserCallback, BrowserSession, LookChangeHandler, Notification, Route, SafeAreaChangeHandler,
+    ScanCallback, ServiceResult, Services,
 };
 
 /// `Build.VERSION_CODES.S`: Material You palettes and their resources.
@@ -75,11 +75,22 @@ static PENDING: LazyLock<Mutex<Vec<(i32, Pending)>>> = LazyLock::new(|| Mutex::n
 static NEXT_REQUEST: AtomicI32 = AtomicI32::new(1);
 /// The page the app was last asked to open and has not read yet.
 static DEEP_LINK: Mutex<Option<Route>> = Mutex::new(None);
+/// A handler of the UI that the services keep for the rest of the process.
+type Handler = Arc<dyn Fn() + Send + Sync>;
+
 /// The handler of the UI for a change of the system look.
-static LOOK: RwLock<Option<LookChangeHandler>> = RwLock::new(None);
+static LOOK: RwLock<Option<Handler>> = RwLock::new(None);
 /// Set while a look change waits on the Slint thread, so that a burst of
 /// changes wakes the handler once.
 static LOOK_PENDING: AtomicBool = AtomicBool::new(false);
+/// The handler of the UI for a change of the safe area.
+static SAFE_AREA: RwLock<Option<Handler>> = RwLock::new(None);
+static SAFE_AREA_PENDING: AtomicBool = AtomicBool::new(false);
+/// What the window insets cover, in physical pixels: the status bar at the
+/// top, the navigation bar at the bottom. Kotlin reports both at each
+/// change of the insets.
+static SAFE_AREA_TOP: AtomicU32 = AtomicU32::new(0);
+static SAFE_AREA_BOTTOM: AtomicU32 = AtomicU32::new(0);
 /// The cache, opened once per process.
 static CACHE: OnceLock<Result<Arc<dyn Cache>, StoreError>> = OnceLock::new();
 static USER_AGENT: OnceLock<Option<String>> = OnceLock::new();
@@ -153,15 +164,40 @@ pub(crate) fn deep_link(link: String) {
 
 /// Wakes the handler of the UI on the Slint thread: the system switched dark
 /// mode, or the colours it draws from the wallpaper changed.
+/// Wakes the handler of the UI on the Slint thread: the system switched dark
+/// mode, or the colours it draws from the wallpaper changed.
 pub(crate) fn look_changed() {
-    if LOOK_PENDING.swap(true, Ordering::AcqRel) {
+    wake_ui(&LOOK, &LOOK_PENDING, "look");
+}
+
+/// Records what the window insets cover, as Kotlin read them: the status
+/// bar over `top` pixels and the navigation bar over `bottom` pixels. The
+/// UI is woken when either changed.
+pub(crate) fn safe_area_changed(top: u32, bottom: u32) {
+    // Both are stored even when only one changed.
+    let top_changed = SAFE_AREA_TOP.swap(top, Ordering::AcqRel) != top;
+    let bottom_changed = SAFE_AREA_BOTTOM.swap(bottom, Ordering::AcqRel) != bottom;
+    if top_changed || bottom_changed {
+        wake_ui(&SAFE_AREA, &SAFE_AREA_PENDING, "safe area");
+    }
+}
+
+/// Wakes `handler` on the Slint thread. Changes come in bursts, one per
+/// inset and configuration flag, so a change that arrives while one waits
+/// is dropped: the handler reads the current state when it runs.
+fn wake_ui(
+    handler: &'static RwLock<Option<Handler>>,
+    pending: &'static AtomicBool,
+    change: &'static str,
+) {
+    if pending.swap(true, Ordering::AcqRel) {
         return;
     }
-    let posted = slint::invoke_from_event_loop(Box::new(|| {
-        LOOK_PENDING.store(false, Ordering::Release);
+    let posted = slint::invoke_from_event_loop(Box::new(move || {
+        pending.store(false, Ordering::Release);
         // The copy is taken under the lock and called outside it, so that
         // the handler may register its successor.
-        let handler = LOOK
+        let handler = handler
             .read()
             .unwrap_or_else(|e| e.into_inner())
             .as_ref()
@@ -171,8 +207,8 @@ pub(crate) fn look_changed() {
         }
     }));
     if let Err(error) = posted {
-        LOOK_PENDING.store(false, Ordering::Release);
-        log::warn!("a look change could not reach the app: {error}");
+        pending.store(false, Ordering::Release);
+        log::warn!("a {change} change could not reach the app: {error}");
     }
 }
 
@@ -656,6 +692,18 @@ impl Services for AndroidServices {
 
     fn on_look_changed(&self, handler: LookChangeHandler) {
         *LOOK.write().unwrap_or_else(|e| e.into_inner()) = Some(handler);
+    }
+
+    fn safe_area_top(&self) -> u32 {
+        SAFE_AREA_TOP.load(Ordering::Acquire)
+    }
+
+    fn safe_area_bottom(&self) -> u32 {
+        SAFE_AREA_BOTTOM.load(Ordering::Acquire)
+    }
+
+    fn on_safe_area_changed(&self, handler: SafeAreaChangeHandler) {
+        *SAFE_AREA.write().unwrap_or_else(|e| e.into_inner()) = Some(handler);
     }
 }
 

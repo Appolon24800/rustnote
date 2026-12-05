@@ -137,6 +137,23 @@ pub extern "system" fn Java_dev_appolon_rustnote_NativeBridge_probe<'caller>(
         .resolve::<LogErrorAndDefault>()
 }
 
+/// The activity read the window insets: `top` pixels of status bar and
+/// `bottom` pixels of navigation bar cover the window.
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_dev_appolon_rustnote_NativeBridge_onSafeAreaChanged<'caller>(
+    mut unowned: EnvUnowned<'caller>,
+    _this: JObject<'caller>,
+    top: jint,
+    bottom: jint,
+) {
+    unowned
+        .with_env(|_| -> JavaResult<()> {
+            android::safe_area_changed(top.max(0) as u32, bottom.max(0) as u32);
+            Ok(())
+        })
+        .resolve::<LogErrorAndDefault>();
+}
+
 /// Reads a Java string that may be `null`.
 fn text(env: &jni::Env<'_>, value: &JString<'_>) -> JavaResult<Option<String>> {
     if value.as_raw().is_null() {
