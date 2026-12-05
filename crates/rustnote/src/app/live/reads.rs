@@ -1,0 +1,695 @@
+use std::path::PathBuf;
+
+use chrono::{Days, NaiveDate};
+use pronote_core::repository::{
+    Fetched, Freshness as CacheFreshness, PeriodSelection, WriteOutcome as CoreWrite,
+};
+
+use super::*;
+
+const HOMEWORK_LOOKBACK: Days = Days::new(14);
+const HOMEWORK_LOOKAHEAD: Days = Days::new(14);
+
+fn homework_range(today: NaiveDate) -> (NaiveDate, NaiveDate) {
+    (
+        today.checked_sub_days(HOMEWORK_LOOKBACK).unwrap_or(today),
+        today.checked_add_days(HOMEWORK_LOOKAHEAD).unwrap_or(today),
+    )
+}
+
+fn period_tab(tab: PeriodTab) -> u32 {
+    match tab {
+        PeriodTab::Grades => 198,
+        PeriodTab::Skills => 201,
+        PeriodTab::Reports => 13,
+    }
+}
+
+fn period_selection(id: Option<&str>) -> Result<PeriodSelection, ProviderError> {
+    id.map(|id| {
+        let identity = pronote_protocol::crypto::from_hex(id).ok_or(ProviderError::Unavailable)?;
+        serde_json::from_slice(&identity)
+            .map(PeriodSelection::Identity)
+            .map_err(|_| ProviderError::Unavailable)
+    })
+    .unwrap_or(Ok(PeriodSelection::Default))
+}
+
+fn periods_key(scope: &Scope, tab: PeriodTab) -> String {
+    format!(
+        "account/{}/ui/periods-v1/{}/{tab:?}",
+        scope.account, scope.child
+    )
+}
+
+impl LiveProvider {
+    pub(super) async fn cached(
+        &self,
+        scope: &Scope,
+        key: &ReadKey,
+    ) -> Result<Resource<SchoolResource>, ProviderError> {
+        let stores = self.stores().await?;
+        let this = self.clone();
+        let scope = scope.clone();
+        let key = key.clone();
+        let runtime = tokio::runtime::Handle::current();
+        blocking(move || {
+            let account = stores.accounts.get(&scope.account).map_err(account_error)?;
+            let roster = this.0.roster.read().expect("account roster");
+            let account = roster
+                .get(&scope.account)
+                .and_then(|row| row.account(&scope))
+                .cloned()
+                .or_else(|| {
+                    (account.space == Space::Student && scope.child == "student").then_some(account)
+                })
+                .ok_or(ProviderError::Forbidden)?;
+            drop(roster);
+            let repository = Repository::cached_only(account, stores.cache.clone());
+            runtime.block_on(this.project(
+                &scope,
+                &key,
+                ReadMode::CacheOnly,
+                &repository,
+                &stores.cache,
+                None,
+            ))
+        })
+        .await
+    }
+
+    pub(super) async fn read_live(
+        &self,
+        scope: Scope,
+        key: ReadKey,
+        mode: ReadMode,
+    ) -> Result<Resource<SchoolResource>, ProviderError> {
+        let connection = self.connection(&scope.account);
+        let mut connection = connection.lock().await;
+        let result = async {
+            let signed = self.signed(&scope.account, &mut connection).await?;
+            let repository = signed.repository(&scope)?;
+            let files = signed
+                .roster
+                .client
+                .children
+                .iter()
+                .any(|child| child.id == scope.child && child.access.files);
+            self.project(&scope, &key, mode, &repository, &signed.cache, Some(files))
+                .await
+        }
+        .await;
+        let error = match &result {
+            Ok(Resource {
+                freshness:
+                    Freshness::Stale {
+                        cause: Some(ProviderError::Offline),
+                        ..
+                    },
+                ..
+            })
+            | Err(ProviderError::Offline) => Some(ProviderError::Offline),
+            Err(error @ ProviderError::Timeout) => Some(*error),
+            _ => None,
+        };
+        if let Some(error) = error.filter(|_| connection.signed.is_some()) {
+            // A transport failure can leave the request number ambiguous.
+            // Retire the session before sending another RPC on it.
+            connection.signed = None;
+            connection.failure = Some((Instant::now(), error));
+        }
+        drop(connection);
+        if let Err(
+            error @ (ProviderError::Offline
+            | ProviderError::Timeout
+            | ProviderError::InstanceUnavailable),
+        ) = result
+        {
+            if let Ok(mut previous) = self.cached(&scope, &key).await {
+                if let Some(fetched_at) = previous.freshness.fetched_at() {
+                    previous.freshness = Freshness::Stale {
+                        fetched_at,
+                        cause: Some(error),
+                    };
+                }
+                return Ok(previous);
+            }
+        }
+        result
+    }
+
+    async fn project(
+        &self,
+        scope: &Scope,
+        key: &ReadKey,
+        mode: ReadMode,
+        repo: &Repository,
+        cache: &Arc<dyn Cache>,
+        live_files: Option<bool>,
+    ) -> Result<Resource<SchoolResource>, ProviderError> {
+        let map_error = |error| {
+            if mode == ReadMode::CacheOnly {
+                match &error {
+                    RepositoryError::Offline | RepositoryError::Missing(_) => {
+                        ProviderError::CacheMiss
+                    }
+                    _ => repo_error(error),
+                }
+            } else {
+                repo_error(error)
+            }
+        };
+        macro_rules! read {
+            ($normal:ident, $refresh:ident, ($($arg:expr),*), $projection:expr) => {{
+                let fetched = match mode {
+                    ReadMode::Force => repo.$refresh($($arg),*).await,
+                    _ => repo.$normal($($arg),*).await,
+                }.map_err(map_error)?;
+                projected(fetched, mode, $projection)
+            }};
+        }
+        let resource = match key {
+            ReadKey::Home => read!(home, refresh_home, (), |home: core::Home| {
+                SchoolResource::Home(Box::new(SchoolData {
+                    home_date: home.date,
+                    timetable: mapping::timetable("home", home.timetable),
+                    homework: mapping::homework(home.homework),
+                    grades: vec![mapping::grades(home.grades, String::new())],
+                    discussions: home
+                        .discussions
+                        .into_iter()
+                        .map(mapping::discussion)
+                        .collect(),
+                    information: mapping::news(home.news),
+                    attendance: mapping::attendance(home.attendance),
+                    ..SchoolData::default()
+                }))
+            }),
+            ReadKey::Timetable { first, last } => read!(
+                timetable_range,
+                refresh_timetable_range,
+                (*first, *last),
+                |rows| SchoolResource::Timetable(mapping::timetable("timetable", rows))
+            ),
+            ReadKey::Homework { today } => {
+                let (from, to) = homework_range(*today);
+                read!(homework, refresh_homework, (from, to), |rows| {
+                    SchoolResource::Homework(mapping::homework(rows))
+                })
+            }
+            ReadKey::Periods(tab) => {
+                let key = periods_key(scope, *tab);
+                if mode == ReadMode::CacheOnly {
+                    let (raw, stamp) = cache
+                        .try_get(&key)
+                        .map_err(store_error)?
+                        .ok_or(ProviderError::CacheMiss)?;
+                    Resource {
+                        data: SchoolResource::Periods(
+                            serde_json::from_str(&raw).map_err(|_| ProviderError::CacheMiss)?,
+                        ),
+                        freshness: Freshness::Cached {
+                            fetched_at: DateTime::from_timestamp(stamp, 0)
+                                .ok_or(ProviderError::CacheMiss)?,
+                        },
+                    }
+                } else {
+                    let periods =
+                        mapping::periods(repo.periods(period_tab(*tab)).await.map_err(map_error)?);
+                    let cache = cache.clone();
+                    let stored = periods.clone();
+                    if let Err(error) =
+                        blocking(move || save_json(cache.as_ref(), &key, &stored)).await
+                    {
+                        log::warn!("Could not cache school periods: {error}");
+                    }
+                    Resource::fresh(SchoolResource::Periods(periods))
+                }
+            }
+            ReadKey::Grades(id) => {
+                let selection = period_selection(id.as_deref())?;
+                read!(grades, refresh_grades, (selection), |rows| {
+                    SchoolResource::Grades(vec![mapping::grades(
+                        rows,
+                        id.clone().unwrap_or_default(),
+                    )])
+                })
+            }
+            ReadKey::Skills(id) => {
+                let selection = period_selection(id.as_deref())?;
+                read!(evaluations, refresh_evaluations, (selection), |rows| {
+                    SchoolResource::Skills(mapping::skills(rows, id.clone().unwrap_or_default()))
+                })
+            }
+            ReadKey::Reports(_) | ReadKey::Detail(DetailKey::Report(_)) => {
+                let (id, detail) = match key {
+                    ReadKey::Reports(id) => (id.clone().unwrap_or_default(), false),
+                    ReadKey::Detail(DetailKey::Report(id)) => (id.clone(), true),
+                    _ => unreachable!(),
+                };
+                let selection = period_selection((!id.is_empty()).then_some(id.as_str()))?;
+                let period = if mode == ReadMode::CacheOnly {
+                    None
+                } else {
+                    repo.periods(13)
+                        .await
+                        .map_err(map_error)?
+                        .periods
+                        .into_iter()
+                        .find(|row| mapping::period_id(row) == id)
+                };
+                let files = live_files.unwrap_or(!cfg!(target_os = "android"));
+                read!(report_card, refresh_report_card, (selection), |row| {
+                    let report = mapping::report(
+                        row,
+                        id,
+                        period.and_then(|period| period.publication_date),
+                        files,
+                    );
+                    if detail {
+                        SchoolResource::Report(report)
+                    } else {
+                        SchoolResource::Reports(vec![report])
+                    }
+                })
+            }
+            ReadKey::Attendance => read!(
+                absences_for_year,
+                refresh_absences_for_year,
+                (),
+                |rows: core::Attendance| SchoolResource::Attendance(mapping::attendance(
+                    rows.events
+                ))
+            ),
+            ReadKey::Messages => read!(
+                discussions,
+                refresh_discussions,
+                (false),
+                |rows: core::Discussions| SchoolResource::Messages(
+                    rows.rows.into_iter().map(mapping::discussion).collect()
+                )
+            ),
+            ReadKey::News => read!(news, refresh_news, (), |rows: core::News| {
+                SchoolResource::News(mapping::news(
+                    rows.modes
+                        .into_iter()
+                        .filter(|mode| mode.kind == Some(0))
+                        .flat_map(|mode| mode.items)
+                        .collect(),
+                ))
+            }),
+            ReadKey::Menus(date) => {
+                // The server interprets the selected day in the school week.
+                let date = self
+                    .school_now(Some(scope))
+                    .date()
+                    .clamp(*date, date.checked_add_days(Days::new(6)).unwrap_or(*date));
+                read!(menus, refresh_menus, (date), |rows: core::Menus| {
+                    SchoolResource::Menus(mapping::menus(rows.days))
+                })
+            }
+            ReadKey::Teachers => read!(teaching_staff, refresh_teaching_staff, (), |rows| {
+                SchoolResource::Teachers(mapping::staff(rows))
+            }),
+            ReadKey::Identity if repo.account().space == Space::Student => read!(
+                user_information,
+                refresh_user_information,
+                (),
+                |row: core::UserInformation| {
+                    let address = row
+                        .address
+                        .lines
+                        .into_iter()
+                        .chain(row.address.postal_code)
+                        .chain(row.address.city)
+                        .collect::<Vec<_>>()
+                        .join("\n");
+                    SchoolResource::Identity(Identity {
+                        address,
+                        email: row.email.unwrap_or_default(),
+                    })
+                }
+            ),
+            ReadKey::Identity => {
+                return Ok(Resource::fresh(SchoolResource::Identity(
+                    Identity::default(),
+                )));
+            }
+            ReadKey::Agenda { first, .. } => {
+                let week = repo.week_of(*first).await.map_err(map_error)?;
+                read!(agenda, refresh_agenda, (week), |rows: core::Agenda| {
+                    SchoolResource::Agenda(mapping::agenda(rows.items))
+                })
+            }
+            ReadKey::LessonLog { first, last } => read!(
+                lesson_log,
+                refresh_lesson_log,
+                (*first, *last),
+                |log: core::LessonLog| SchoolResource::LessonLog(mapping::lesson_log(log.entries))
+            ),
+            ReadKey::Detail(DetailKey::Discussion(id)) if mode != ReadMode::CacheOnly => {
+                let rows = repo
+                    .refresh_discussions(false)
+                    .await
+                    .map_err(map_error)?
+                    .data
+                    .rows;
+                let row = unique(&rows, |row| mapping::discussion_id(row) == *id)?;
+                let fetched = repo.messages(row).await.map_err(map_error)?;
+                projected(fetched, mode, |messages| {
+                    let mut discussion = mapping::discussion(row.clone());
+                    discussion.messages = mapping::messages(id, messages.items);
+                    SchoolResource::Discussion(discussion)
+                })
+            }
+            ReadKey::Detail(DetailKey::Lesson(id)) => {
+                let (source, date, record) = id
+                    .split_once('/')
+                    .and_then(|(source, rest)| {
+                        let (date, id) = rest.split_once('/')?;
+                        Some((source, date.parse::<NaiveDate>().ok()?, id))
+                    })
+                    .ok_or(ProviderError::Unavailable)?;
+                let timetable = lesson_source(repo, mode, source, date)
+                    .await
+                    .map_err(map_error)?;
+                let row = unique(&timetable.lessons, |row| mapping::lesson_id(row) == record)?;
+                let detail = repo.lesson_content(row).await.map_err(map_error)?;
+                projected(detail, mode, |log| {
+                    SchoolResource::LessonContent(LessonContent {
+                        lesson_id: id.clone(),
+                        content: log
+                            .entries
+                            .iter()
+                            .flat_map(|entry| &entry.entries)
+                            .map(|row| row.description.plain_text())
+                            .collect::<Vec<_>>()
+                            .join("\n"),
+                        attachments: log
+                            .entries
+                            .iter()
+                            .flat_map(|entry| &entry.entries)
+                            .flat_map(|row| {
+                                mapping::attachments(&format!("lesson/{id}"), &row.attachments)
+                            })
+                            .collect(),
+                    })
+                })
+            }
+            ReadKey::Detail(_) if mode == ReadMode::CacheOnly => {
+                return Err(ProviderError::CacheMiss)
+            }
+            ReadKey::Detail(_) | ReadKey::Documents => return Err(ProviderError::Unsupported),
+        };
+        Ok(resource)
+    }
+
+    pub(super) async fn submit(
+        &self,
+        scope: Scope,
+        mutation: Mutation,
+    ) -> Result<WriteOutcome, ProviderError> {
+        if self.0.demo || !ONE_SHOT_AVAILABLE {
+            return Ok(WriteOutcome::Failed(ProviderError::Unsupported));
+        }
+        let connection = self.connection(&scope.account);
+        let mut connection = connection.lock().await;
+        let repository = self
+            .signed(&scope.account, &mut connection)
+            .await?
+            .repository(&scope)?;
+        let result = match mutation {
+            Mutation::Homework { id, done } => {
+                let (from, to) = homework_range(self.school_now(Some(&scope)).date());
+                let rows = repository
+                    .refresh_homework(from, to)
+                    .await
+                    .map_err(repo_error)?
+                    .data;
+                let row = unique(&rows, |row| mapping::homework_id(row) == id)?;
+                repository.set_homework_done(row, done).await
+            }
+            Mutation::ReadNews { id } => {
+                let rows = repository
+                    .refresh_news()
+                    .await
+                    .map_err(repo_error)?
+                    .data
+                    .modes
+                    .into_iter()
+                    .filter(|row| row.kind == Some(0))
+                    .flat_map(|row| row.items)
+                    .collect::<Vec<_>>();
+                let row = unique(&rows, |row| mapping::news_id(row) == id)?;
+                repository.mark_news_read(row).await
+            }
+            Mutation::Send {
+                target: MessageTarget::Recipient(id),
+                subject,
+                body,
+            } => {
+                let rows = repository.message_recipients().await.map_err(repo_error)?;
+                let recipient = unique(&rows, |row| {
+                    mapping::record_id(row.reference.label.trim()) == id
+                })?;
+                repository
+                    .send_message(&subject, &body, std::slice::from_ref(recipient))
+                    .await
+            }
+            _ => return Ok(WriteOutcome::Failed(ProviderError::Unsupported)),
+        };
+        Ok(match result {
+            Ok(CoreWrite::Accepted { .. }) => WriteOutcome::Committed { thread: None },
+            Ok(CoreWrite::DeliveryBlocked(_) | CoreWrite::RecipientRefused(_)) => {
+                WriteOutcome::Failed(ProviderError::Forbidden)
+            }
+            Err(RepositoryError::WriteCommitted(_)) => {
+                WriteOutcome::CommittedCacheFailed { thread: None }
+            }
+            Err(RepositoryError::WriteUncertain(_)) => WriteOutcome::Uncertain,
+            Err(error) => WriteOutcome::Failed(repo_error(error)),
+        })
+    }
+
+    pub(super) async fn download(
+        &self,
+        scope: Scope,
+        file: FileRequest,
+    ) -> Result<OpenFile, ProviderError> {
+        if cfg!(target_os = "android") {
+            return Err(ProviderError::Unsupported);
+        }
+        let connection = self.connection(&scope.account);
+        let mut connection = connection.lock().await;
+        let repo = self
+            .signed(&scope.account, &mut connection)
+            .await?
+            .repository(&scope)?;
+        let (name, bytes) = match file {
+            FileRequest::Report(id) => {
+                let period = period_selection(Some(&id))?;
+                let report = repo.report_card(period.clone()).await.map_err(repo_error)?;
+                if report.data.availability.published() != Some(true) {
+                    return Err(ProviderError::Forbidden);
+                }
+                (
+                    "report.pdf".to_owned(),
+                    repo.report_pdf(period).await.map_err(repo_error)?,
+                )
+            }
+            FileRequest::Attachment(reference) if ATTACHMENT_AVAILABLE => {
+                let rows = self.resolve_files(&repo, &scope, &reference).await?;
+                let (_, id) = reference
+                    .rsplit_once('/')
+                    .ok_or(ProviderError::Unavailable)?;
+                let file = unique(&rows, |row| mapping::attachment_id(row) == id)?;
+                let name = file
+                    .filename
+                    .as_deref()
+                    .unwrap_or(&file.reference.label)
+                    .to_owned();
+                (
+                    name,
+                    repo.download_attachment(file).await.map_err(repo_error)?,
+                )
+            }
+            FileRequest::Attachment(_) => return Err(ProviderError::Unsupported),
+        };
+        let path = blocking(move || private_file(&name, &bytes)).await?;
+        Ok(OpenFile::PrivatePath(path))
+    }
+
+    async fn resolve_files(
+        &self,
+        repo: &Repository,
+        scope: &Scope,
+        reference: &str,
+    ) -> Result<Vec<core::Attachment>, ProviderError> {
+        let parts: Vec<_> = reference.split('/').collect();
+        match parts.as_slice() {
+            ["homework", id, _] => {
+                let (from, to) = homework_range(self.school_now(Some(scope)).date());
+                let page = repo.refresh_homework(from, to).await.map_err(repo_error)?;
+                Ok(unique(&page.data, |row| mapping::homework_id(row) == *id)?
+                    .attachments
+                    .clone())
+            }
+            ["news", id, _] => {
+                let page = repo.refresh_news().await.map_err(repo_error)?;
+                let rows = page
+                    .data
+                    .modes
+                    .into_iter()
+                    .filter(|mode| mode.kind == Some(0))
+                    .flat_map(|mode| mode.items)
+                    .collect::<Vec<_>>();
+                let item = unique(&rows, |row| mapping::news_id(row) == *id)?;
+                let item = repo.news_detail(item).await.map_err(repo_error)?;
+                Ok(item
+                    .details
+                    .into_iter()
+                    .flat_map(|detail| detail.components)
+                    .flat_map(|component| component.attachments)
+                    .collect())
+            }
+            ["message", thread, id, _] => {
+                let page = repo.refresh_discussions(false).await.map_err(repo_error)?;
+                let discussion = unique(&page.data.rows, |row| {
+                    mapping::discussion_id(row) == *thread
+                })?;
+                let messages = repo.messages(discussion).await.map_err(repo_error)?;
+                Ok(unique(&messages.data.items, |row| {
+                    mapping::message_id(thread, row) == *id
+                })?
+                .attachments
+                .clone())
+            }
+            ["log", date, row, _] => {
+                let date = date.parse().map_err(|_| ProviderError::Unavailable)?;
+                let first = super::super::timetable::monday(date);
+                let last = first.checked_add_days(Days::new(6)).unwrap_or(date);
+                let log = repo
+                    .refresh_lesson_log(first, last)
+                    .await
+                    .map_err(repo_error)?;
+                let entry = unique(&log.data.entries, |entry| mapping::log_id(entry) == *row)?;
+                Ok(entry
+                    .entries
+                    .iter()
+                    .flat_map(|part| part.attachments.clone())
+                    .collect())
+            }
+            ["lesson", source, date, id, _] => {
+                let date = date.parse().map_err(|_| ProviderError::Unavailable)?;
+                let table = lesson_source(repo, ReadMode::Force, source, date)
+                    .await
+                    .map_err(repo_error)?;
+                let lesson = unique(&table.lessons, |row| mapping::lesson_id(row) == *id)?;
+                let log = repo.lesson_content(lesson).await.map_err(repo_error)?;
+                Ok(log
+                    .data
+                    .entries
+                    .into_iter()
+                    .flat_map(|row| row.entries)
+                    .flat_map(|row| row.attachments)
+                    .collect())
+            }
+            _ => Err(ProviderError::Unavailable),
+        }
+    }
+}
+
+async fn lesson_source(
+    repo: &Repository,
+    mode: ReadMode,
+    source: &str,
+    date: NaiveDate,
+) -> Result<core::Timetable, RepositoryError> {
+    match source {
+        "home" => {
+            let home = if mode == ReadMode::CacheOnly {
+                repo.home().await
+            } else {
+                repo.refresh_home().await
+            }?;
+            Ok(home.data.timetable)
+        }
+        "timetable" => {
+            let first = super::super::timetable::monday(date);
+            let last = first.checked_add_days(Days::new(6)).unwrap_or(date);
+            let table = if mode == ReadMode::CacheOnly {
+                repo.timetable_range(first, last).await
+            } else {
+                repo.refresh_timetable_range(first, last).await
+            }?;
+            Ok(table.data)
+        }
+        _ => Err(RepositoryError::Missing("lesson source")),
+    }
+}
+
+fn projected<T>(
+    fetched: Fetched<T>,
+    mode: ReadMode,
+    project: impl FnOnce(T) -> SchoolResource,
+) -> Resource<SchoolResource> {
+    let freshness = if let Some(error) = fetched.refresh_error {
+        let cause = if error.starts_with("network error:")
+            || error.starts_with("http 5")
+            || error == "this account is offline"
+        {
+            ProviderError::Offline
+        } else {
+            ProviderError::Unavailable
+        };
+        Freshness::Stale {
+            fetched_at: fetched.fetched_at,
+            cause: Some(cause),
+        }
+    } else if mode == ReadMode::CacheOnly || matches!(fetched.freshness, CacheFreshness::Stale(_)) {
+        Freshness::Cached {
+            fetched_at: fetched.fetched_at,
+        }
+    } else {
+        Freshness::Fresh
+    };
+    Resource {
+        data: project(fetched.data),
+        freshness,
+    }
+}
+
+fn unique<T>(items: &[T], predicate: impl Fn(&T) -> bool) -> Result<&T, ProviderError> {
+    let mut matches = items.iter().filter(|row| predicate(row));
+    matches
+        .next()
+        .filter(|_| matches.next().is_none())
+        .ok_or(ProviderError::Unavailable)
+}
+
+fn private_file(name: &str, bytes: &[u8]) -> Result<PathBuf, ProviderError> {
+    let path = std::env::temp_dir().join(format!("rustnote-{}", new_uuid()));
+    let mut directory = std::fs::DirBuilder::new();
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::DirBuilderExt;
+        directory.mode(0o700);
+    }
+    directory
+        .create(&path)
+        .map_err(|_| ProviderError::Unavailable)?;
+    let extension = name
+        .rsplit_once('.')
+        .map(|(_, extension)| extension)
+        .filter(|extension| {
+            !extension.is_empty()
+                && extension.len() <= 12
+                && extension.bytes().all(|byte| byte.is_ascii_alphanumeric())
+        });
+    let document = path.join(extension.map_or_else(
+        || "document".into(),
+        |extension| format!("document.{extension}"),
+    ));
+    std::fs::write(&document, bytes).map_err(|_| ProviderError::Unavailable)?;
+    Ok(document)
+}

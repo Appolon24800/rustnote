@@ -337,3 +337,12 @@ intro-documents = Documents published by the school.
 empty-agenda = No events this week.
 empty-lesson-log = No lesson content this week.
 empty-documents = No published documents.
+
+instance-unavailable = This school could not be reached.
+instance-version = This version of PRONOTE is unsupported.
+delegated-sign-in = Rustnote cannot sign in through the school portal.
+qr-scan-failed = No QR code was read. Try again or enter the school's address.
+setup-finding-spaces = Looking up sign-in spaces
+setup-hint-finding-spaces = Rustnote is checking which spaces are available at this address.
+notification-categories = Notification categories
+sync-minutes = { $count } min

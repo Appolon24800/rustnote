@@ -85,6 +85,14 @@ pub enum ProviderError {
     Unsupported,
     #[error("no stored copy")]
     CacheMiss,
+    #[error("instance cannot be reached")]
+    InstanceUnavailable,
+    #[error("instance version unsupported")]
+    InstanceVersion,
+    #[error("delegated sign-in unsupported")]
+    DelegatedSignIn,
+    #[error("QR code or confirmation code invalid")]
+    InvalidCode,
     #[error("request timed out")]
     Timeout,
     #[error("request task failed")]
@@ -114,6 +122,16 @@ impl SchoolClock {
         })
     }
 
+    pub(super) fn restored(local: NaiveDateTime, observed_at: DateTime<Utc>) -> Self {
+        let age = Utc::now()
+            .signed_duration_since(observed_at)
+            .max(chrono::Duration::zero());
+        Self {
+            local: local.checked_add_signed(age).unwrap_or(local),
+            observed_at: Instant::now(),
+        }
+    }
+
     /// Returns school-local time for an elapsed-time observation.
     pub fn at(&self, instant: Instant) -> NaiveDateTime {
         chrono::Duration::from_std(instant.saturating_duration_since(self.observed_at))
@@ -135,6 +153,8 @@ pub enum PeriodTab {
 /// A read key includes the inputs that affect the identity of the response.
 #[derive(Clone, Debug, Eq, Hash, PartialEq)]
 pub enum ReadKey {
+    Home,
+    Identity,
     Timetable { first: NaiveDate, last: NaiveDate },
     Homework { today: NaiveDate },
     Periods(PeriodTab),
@@ -182,6 +202,8 @@ impl DetailKey {
 /// Data returned for one key. A provider must never substitute another scope.
 #[derive(Debug)]
 pub enum SchoolResource {
+    Home(Box<SchoolData>),
+    Identity(Identity),
     Timetable(Timetable),
     Homework(Vec<Homework>),
     Periods(Vec<Period>),
@@ -282,8 +304,17 @@ pub struct Startup {
     pub theme_mode: usize,
     pub theme_seed: Option<usize>,
     pub reduced_motion: bool,
+    pub notification_categories: Option<std::collections::BTreeSet<String>>,
+    pub sync_minutes: Option<u64>,
     /// Vertical offset in logical pixels for the restored destination.
     pub scroll_offset: f32,
+}
+
+impl Startup {
+    pub(crate) fn sync_interval(&self) -> std::time::Duration {
+        let minutes = self.sync_minutes.unwrap_or(60).clamp(15, 24 * 60);
+        std::time::Duration::from_secs(minutes * 60)
+    }
 }
 
 /// A stable destination or record link, used by restoration and notification taps.
@@ -356,6 +387,26 @@ pub trait DataProvider: Send + Sync {
     /// Returns remembered accounts and their currently validated student identities.
     fn accounts(&self) -> Request<'_, Resource<Vec<ClientInfo>>>;
 
+    /// Revalidates one remembered account and its parent roster online.
+    fn refresh_account(&self, _id: String) -> Request<'_, Option<ClientInfo>> {
+        Box::pin(async { Ok(None) })
+    }
+
+    /// Reads the server's home resource as a single snapshot.
+    fn reads_home(&self) -> bool {
+        false
+    }
+
+    /// Loads contact details separately from cached account metadata.
+    fn needs_identity(&self) -> bool {
+        false
+    }
+
+    /// Indicates that account restoration and initial reads use only local storage.
+    fn primes_cache(&self) -> bool {
+        false
+    }
+
     /// Reads one resource, honoring cache-only and forced-refresh policies.
     fn read(
         &self,
@@ -409,25 +460,28 @@ pub trait DataProvider: Send + Sync {
         Box::pin(async { Err(ProviderError::Unsupported) })
     }
 
+    /// Whether this platform can scan an enrollment code.
+    fn can_scan(&self) -> bool {
+        false
+    }
+
+    /// Lists the supported spaces at a manually entered address.
+    fn login_spaces(&self, _address: String) -> Request<'_, Vec<bool>> {
+        Box::pin(async { Ok(vec![false, true]) })
+    }
+
+    /// Enrolls a scanned code using the separate four-digit confirmation code.
+    fn connect_qr(
+        &self,
+        _text: String,
+        _pin: String,
+        _remember: bool,
+    ) -> Request<'_, Resource<ClientInfo>> {
+        Box::pin(async { Err(ProviderError::Unsupported) })
+    }
+
     /// Verifies credentials. Persist secrets only through the platform's secret store.
     fn connect(&self, _credentials: Credentials) -> Request<'_, Resource<ClientInfo>> {
         Box::pin(async { Err(ProviderError::Unsupported) })
-    }
-}
-
-/// A safe startup until the repository/secret-store adapter is installed.
-pub(crate) struct UnconfiguredProvider;
-
-impl DataProvider for UnconfiguredProvider {
-    fn accounts(&self) -> Request<'_, Resource<Vec<ClientInfo>>> {
-        Box::pin(async { Ok(Resource::fresh(Vec::new())) })
-    }
-
-    fn read(&self, _: Scope, _: ReadKey, _: ReadMode) -> Request<'_, Resource<SchoolResource>> {
-        Box::pin(async { Err(ProviderError::Unsupported) })
-    }
-
-    fn school_now(&self, _: Option<&Scope>) -> NaiveDateTime {
-        chrono::Local::now().naive_local()
     }
 }

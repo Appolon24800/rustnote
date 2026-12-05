@@ -77,7 +77,7 @@ fn student() -> Student {
         id: "lea".into(),
         name: "Léa Martin".into(),
         class_name: "2nde 3".into(),
-        birthday: date(2011, 4, 17),
+        birthday: Some(date(2011, 4, 17)),
         email: "lea.martin@example.org".into(),
         address: "18 rue des Tilleuls\n69003 Lyon".into(),
         ical_url: "https://jean-moulin.example/calendrier/lea.ics".into(),
@@ -194,6 +194,7 @@ fn timetable() -> Timetable {
                             .into()
                     },
                     group: "2nde 3".into(),
+                    status_label: None,
                     status: match (week, day, slot) {
                         (0, 3, 2) => LessonStatus::Modified,
                         (0, 3, 3) | (1, 1, 3) => LessonStatus::Cancelled,
@@ -402,7 +403,7 @@ fn evaluations() -> Vec<Evaluation> {
                     subject: subject(index), title: (*title).into(),
                     date: offset(range.starts.expect("fixture period start"), skill as i64),
                     teacher: SUBJECTS[index].2.into(), description: "Évaluation individuelle en classe à partir d'un document distribué.".into(),
-                    level: [Level::Advanced, Level::Satisfactory, Level::Developing, Level::Insufficient][(skill + index + period) % 4],
+                    level: Some([Level::Advanced, Level::Satisfactory, Level::Developing, Level::Insufficient][(skill + index + period) % 4]),
                 });
             }
         }
@@ -547,11 +548,12 @@ fn discussions() -> Vec<Discussion> {
                     id: format!("message-{i}-{j}"),
                     author: if j == 1 { "Léa Martin" } else { sender }.into(),
                     outgoing: j == 1,
-                    sent_at: at(
+                    date_label: String::new(),
+                    sent_at: Some(at(
                         offset(today(), -(i as i64)),
                         8 + j as u32,
                         5 + j as u32 * 10,
-                    ),
+                    )),
                     body: body.into(),
                     attachments: if i == 0 && j == 2 {
                         vec![attachment("Fiche de synthèse.pdf", "documents/conseil.pdf")]
@@ -735,6 +737,8 @@ pub fn roster() -> Vec<ClientInfo> {
 
 pub fn snapshot(scope: &Scope) -> SchoolData {
     let data = SchoolData {
+        home_date: None,
+        identity: Identity::default(),
         timetable: timetable(),
         homework: homework(),
         grade_periods: periods(),
@@ -899,6 +903,8 @@ impl DataProvider for MockProvider {
                         .collect(),
                 ),
                 ReadKey::Documents => SchoolResource::Documents(data.documents.clone()),
+                ReadKey::Home => SchoolResource::Home(Box::new(snapshot(&scope))),
+                ReadKey::Identity => SchoolResource::Identity(data.identity.clone()),
                 ReadKey::Detail(_) => unreachable!("demo supplies details in list records"),
             }
         })
@@ -957,7 +963,8 @@ impl DataProvider for MockProvider {
                             "Léa Martin"
                         }
                         .into(),
-                        sent_at: now(),
+                        sent_at: Some(now()),
+                        date_label: String::new(),
                         body,
                         outgoing: true,
                         attachments: Vec::new(),

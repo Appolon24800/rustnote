@@ -524,6 +524,9 @@ fn injected_controller_keeps_school_scopes_and_terminal_outcomes_separate() {
         provider.details_ended.load(Ordering::SeqCst) == 3
     });
     assert!(!session.get_sheet_open());
+
+    // Reuse Slint's process-wide event proxy for the production controller.
+    live::tests::production_boot_replays_scoped_demo_records(&headless);
 }
 
 #[test]

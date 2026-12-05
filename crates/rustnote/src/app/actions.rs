@@ -102,7 +102,7 @@ impl State {
         );
     }
 
-    fn valid_destination(&self, destination: &str) -> bool {
+    pub(super) fn valid_destination(&self, destination: &str) -> bool {
         self.allowed(destination) && view::DESTINATIONS.iter().any(|(id, _)| *id == destination)
     }
 
@@ -149,14 +149,20 @@ impl State {
         let session = ui.global::<Session>();
         let changing = session.get_changing();
         session.set_changing(false);
-        if self.sheets.pop().is_some() {
+        if let Some(sheet) = self.sheets.pop() {
+            if matches!(sheet, Sheet::Scanner) {
+                self.qr_payload = None;
+                self.qr_code.clear();
+            }
             self.clear_file(ui);
             self.reproject_overlays(ui);
         } else if session.get_drawer() {
             session.set_drawer(false);
         } else if !self.setup.is_empty() {
             let next = match self.setup.as_str() {
+                "connecting" if self.setup_method == "qr" => "welcome",
                 "connecting" => "credentials",
+                "finding-spaces" => "address",
                 "credentials" => "space",
                 "space" if !self.setup_method.is_empty() => self.setup_method.as_str(),
                 "welcome" if self.scope.is_none() => return changing,
@@ -280,6 +286,12 @@ impl State {
             return;
         }
         if !self.can_open_target(&target) {
+            if self.needs_roster(&target.scope.account) {
+                let account = target.scope.account.clone();
+                let child = target.scope.child.clone();
+                self.pending_intent = Some(target);
+                self.select_scope(ui, account, Some(child));
+            }
             return;
         }
         if self.scope.as_ref() != Some(&target.scope) {
@@ -343,7 +355,8 @@ impl State {
             "reports" => Some(PeriodTab::Reports),
             _ => None,
         };
-        if let (Some(period), Some(tab)) = (period, period_tab) {
+        if let (Some(period), Some(tab)) = (period.filter(|period| !period.is_empty()), period_tab)
+        {
             self.periods.insert(tab, period);
         }
         self.navigate(ui, &page, false);
@@ -368,7 +381,7 @@ impl State {
         }
         let id = id.unwrap_or_default().to_owned();
         if self.open_record(ui, kind, &id, false)
-            || self.reads.values().all(|state| state.ticket.is_none())
+            || !self.priming && self.reads.values().all(|state| state.ticket.is_none())
         {
             self.pending_route = None;
             self.persist(ui);
@@ -1047,7 +1060,7 @@ impl State {
             return;
         }
         let supported = match destination {
-            "qr" => self.mode != Mode::Production,
+            "qr" => self.mode != Mode::Production || self.provider.can_scan(),
             "search" => self.provider.can_discover(),
             "address" | "space" | "credentials" | "success" => {
                 self.provider.can_connect() || self.mode == Mode::Preview
@@ -1068,7 +1081,22 @@ impl State {
         match destination {
             "qr" => {
                 self.qr_code.clear();
-                self.push_sheet(ui, Sheet::Scanner);
+                self.qr_payload = None;
+                if self.mode == Mode::Production {
+                    self.scan_generation = self.scan_generation.wrapping_add(1);
+                    let generation = self.scan_generation;
+                    let weak = ui.as_weak();
+                    self.services.scan_qr_code(Box::new(move |result| {
+                        let _ = slint::invoke_from_event_loop(move || {
+                            if let Some(ui) = weak.upgrade() {
+                                ui.global::<Backend>()
+                                    .invoke_scanned(generation, result.unwrap_or_default().into());
+                            }
+                        });
+                    }));
+                } else {
+                    self.push_sheet(ui, Sheet::Scanner);
+                }
                 return;
             }
             "search" => {
@@ -1105,6 +1133,94 @@ impl State {
         }
         self.setup = destination.into();
         self.render(ui);
+    }
+
+    pub(super) fn scanned(&mut self, ui: &App, generation: i32, payload: SharedString) {
+        if self.scan_generation != generation || self.setup != "welcome" {
+            return;
+        }
+        if payload.is_empty() || payload.len() > 8192 {
+            self.snack(ui, "qr-scan-failed");
+            return;
+        }
+        self.qr_payload = Some(payload.to_string());
+        self.credentials.remember = true;
+        self.render(ui);
+        self.push_sheet(ui, Sheet::Scanner);
+    }
+
+    fn discover_spaces(&mut self, ui: &App) {
+        if self.mode != Mode::Production {
+            self.setup(ui, "space");
+            return;
+        }
+        self.setup = "finding-spaces".into();
+        self.setup_error = None;
+        let provider = self.provider.clone();
+        let address = self.credentials.address.clone();
+        self.setup_ticket = Some(self.worker.start(
+            ui,
+            async move { provider.login_spaces(address).await },
+            Response::LoginSpaces,
+        ));
+    }
+
+    pub(super) fn spaces_finished(
+        &mut self,
+        ui: &App,
+        id: u64,
+        result: Result<Vec<bool>, ProviderError>,
+    ) {
+        if self.setup != "finding-spaces" || !worker::matches(&self.setup_ticket, id) {
+            return;
+        }
+        self.setup_ticket = None;
+        match result {
+            Ok(spaces) if !spaces.is_empty() => {
+                self.spaces = spaces;
+                self.setup(ui, "space");
+            }
+            Ok(_) => {
+                self.setup = "address".into();
+                self.setup_error = Some("delegated-sign-in");
+            }
+            Err(error) => {
+                self.setup = "address".into();
+                self.setup_error = Some(error_key(error));
+            }
+        }
+        self.render(ui);
+    }
+
+    fn connect_qr(&mut self, ui: &App) {
+        if !matches!(self.sheets.last(), Some(Sheet::Scanner)) {
+            return;
+        }
+        if self.qr_code.len() != 4 || !self.qr_code.bytes().all(|byte| byte.is_ascii_digit()) {
+            self.setup_error = Some("invalid-code");
+            return;
+        }
+        if self.mode != Mode::Production {
+            self.credentials.address = "https://jean-moulin.example/pronote/".into();
+            self.setup_method = "welcome".into();
+            self.setup(ui, "space");
+            return;
+        }
+        let Some(payload) = self.qr_payload.clone() else {
+            return;
+        };
+        let provider = self.provider.clone();
+        let pin = std::mem::take(&mut self.qr_code);
+        let remember = self.credentials.remember;
+        self.setup_method = "qr".into();
+        self.setup = "connecting".into();
+        self.setup_error = None;
+        self.clear_overlays(ui);
+        self.setup_ticket = Some(self.worker.start(
+            ui,
+            async move { provider.connect_qr(payload, pin, remember).await },
+            Response::Connection,
+        ));
     }
 
     fn connect(&mut self, ui: &App) {
@@ -1155,6 +1271,7 @@ impl State {
                 self.roster.push(result.data);
                 self.select_scope(ui, id.clone(), None);
                 self.temporary_account = (!self.credentials.remember).then_some(id);
+                self.qr_payload = None;
                 if self.scope.is_some() {
                     self.setup = "success".into();
                 }
@@ -1162,7 +1279,12 @@ impl State {
             }
             Err(error) => {
                 self.setup_error = Some(error_key(error));
-                self.setup = "credentials".into();
+                if self.setup_method == "qr" {
+                    self.setup = "welcome".into();
+                    self.push_sheet(ui, Sheet::Scanner);
+                } else {
+                    self.setup = "credentials".into();
+                }
             }
         }
         self.render(ui);
@@ -1337,6 +1459,25 @@ impl State {
                         .position(|key| *key == value);
                 self.apply_appearance(ui);
             }
+            "sync-interval" if matches!(self.sheets.last(), Some(Sheet::Picker(key)) if key == "sync-interval") =>
+            {
+                self.sync_minutes = ["15", "30", "60", "180", "1440"]
+                    .contains(&value)
+                    .then(|| value.parse().expect("listed interval"));
+            }
+            "notification" if matches!(self.sheets.last(), Some(Sheet::Picker(key)) if key == "notification-categories") => {
+                if NOTIFICATION_CATEGORIES.iter().any(|(id, _)| *id == value) {
+                    let categories = self.notifications.get_or_insert_with(|| {
+                        NOTIFICATION_CATEGORIES
+                            .iter()
+                            .map(|(id, _)| (*id).into())
+                            .collect()
+                    });
+                    if !categories.remove(value) {
+                        categories.insert(value.into());
+                    }
+                }
+            }
             "language" => {
                 self.apply_locale(ui, value);
                 if self.setup == "search" {
@@ -1413,12 +1554,20 @@ impl State {
         self.file = Some(self.worker.start(
             ui,
             async move {
-                let OpenFile::ContentUri(uri) = provider.file(scope, file).await? else {
-                    return Err(ProviderError::Unsupported);
+                let uri = match provider.file(scope, file).await? {
+                    OpenFile::ContentUri(uri)
+                        if Url::parse(&uri)
+                            .is_ok_and(|url| url.scheme() == "content" && url.has_host()) =>
+                    {
+                        uri
+                    }
+                    OpenFile::PrivatePath(path) if cfg!(not(target_os = "android")) => {
+                        Url::from_file_path(path)
+                            .map_err(|_| ProviderError::Unavailable)?
+                            .to_string()
+                    }
+                    _ => return Err(ProviderError::Unsupported),
                 };
-                if !Url::parse(&uri).is_ok_and(|url| url.scheme() == "content" && url.has_host()) {
-                    return Err(ProviderError::Unavailable);
-                }
                 Ok(uri)
             },
             move |id, result| Response::File(epoch, id, result),
@@ -1487,10 +1636,14 @@ impl State {
                 if let Some(address) = school_address(id) {
                     self.credentials.address = address;
                     self.setup_method = "search".into();
-                    self.setup(ui, "space");
+                    self.discover_spaces(ui);
                 }
             }
-            "space" if self.setup == "space" => {
+            "space"
+                if self.setup == "space"
+                    && matches!(id, "student" | "parent")
+                    && self.spaces.contains(&(id == "parent")) =>
+            {
                 self.credentials.parent = id == "parent";
                 self.setup(ui, "credentials");
             }
@@ -1498,24 +1651,12 @@ impl State {
                 if let Some(address) = school_address(&self.credentials.address) {
                     self.credentials.address = address;
                     self.setup_method = "address".into();
-                    self.setup(ui, "space");
+                    self.discover_spaces(ui);
                 } else {
                     self.setup_error = Some("invalid-address");
                 }
             }
-            "submit-qr"
-                if self.mode != Mode::Production
-                    && matches!(self.sheets.last(), Some(Sheet::Scanner)) =>
-            {
-                if self.qr_code.len() == 4 && self.qr_code.bytes().all(|byte| byte.is_ascii_digit())
-                {
-                    self.credentials.address = "https://jean-moulin.example/pronote/".into();
-                    self.setup_method = "welcome".into();
-                    self.setup(ui, "space");
-                } else {
-                    self.setup_error = Some("invalid-code");
-                }
-            }
+            "submit-qr" => self.connect_qr(ui),
             "connect" => self.connect(ui),
             "week-mode" => self.day_list = !self.day_list,
             "week-today" => {

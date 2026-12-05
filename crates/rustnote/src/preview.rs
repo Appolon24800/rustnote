@@ -12,14 +12,14 @@ use std::io::BufWriter;
 use std::path::Path;
 use std::rc::Rc;
 use std::sync::{Arc, Mutex};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use anyhow::Context as _;
 use slint::platform::software_renderer::{MinimalSoftwareWindow, RepaintBufferType, Rgb565Pixel};
 use slint::platform::{EventLoopProxy, Platform, WindowAdapter, WindowEvent};
 use slint::{ComponentHandle, PhysicalSize};
 
-use crate::ui::App;
+use crate::ui::{App, Backend, Session};
 
 /// One captured frame.
 #[derive(Debug, Clone)]
@@ -204,6 +204,83 @@ pub fn screenshot_all(
         log::info!("wrote {}", dir.join(format!("{}.png", shot.name)).display());
     }
     Ok(())
+}
+
+/// Captures public demo data loaded by the production controller.
+pub fn screenshot_live(dir: &Path) -> anyhow::Result<()> {
+    std::fs::create_dir_all(dir)?;
+    let scale = std::env::var("RUSTNOTE_PREVIEW_SCALE")
+        .ok()
+        .and_then(|value| value.parse().ok())
+        .unwrap_or(2.0);
+    let only = std::env::var("RUSTNOTE_PREVIEW_ONLY").ok();
+    let headless = Headless::new(scale)?;
+    let ui = headless.ui();
+    crate::app::boot(ui)?;
+    let session = ui.global::<Session>();
+    let backend = ui.global::<Backend>();
+    for page in [
+        "home",
+        "timetable",
+        "homework",
+        "grades",
+        "attendance",
+        "messages",
+        "menus",
+    ] {
+        let shot = Shot::new(&format!("{page}-live"));
+        if only
+            .as_deref()
+            .is_some_and(|names| !names.split(',').any(|name| name == shot.name))
+        {
+            continue;
+        }
+        let deadline = Instant::now() + Duration::from_secs(30);
+        headless.wait_until(deadline, || {
+            anyhow::ensure!(
+                session.get_setup_error().is_empty(),
+                "{}",
+                session.get_setup_error()
+            );
+            Ok(session.get_setup().is_empty() && !session.get_name().is_empty())
+        })?;
+        backend.invoke_finish_navigation(page.into());
+        headless.wait_until(deadline, || {
+            if session.get_destination() != page
+                || session.get_loading()
+                || session.get_refreshing()
+            {
+                return Ok(false);
+            }
+            anyhow::ensure!(
+                session.get_error().is_empty(),
+                "{page}: {}",
+                session.get_error()
+            );
+            Ok(true)
+        })?;
+        headless.capture(dir, &shot)?;
+        log::info!("wrote {}", dir.join(format!("{}.png", shot.name)).display());
+    }
+    Ok(())
+}
+
+impl Headless {
+    /// Pumps event-loop work until the UI reports that its requested data is ready.
+    pub(crate) fn wait_until(
+        &self,
+        deadline: Instant,
+        mut loaded: impl FnMut() -> anyhow::Result<bool>,
+    ) -> anyhow::Result<()> {
+        loop {
+            self.advance(16);
+            if loaded()? {
+                return Ok(());
+            }
+            anyhow::ensure!(Instant::now() < deadline, "timed out waiting for the UI");
+            std::thread::sleep(Duration::from_millis(8));
+        }
+    }
 }
 
 fn write_png(path: &Path, rgb: &[u8], width: u32, height: u32) -> anyhow::Result<()> {
