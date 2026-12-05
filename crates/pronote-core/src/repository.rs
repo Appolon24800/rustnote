@@ -1487,6 +1487,9 @@ impl Repository {
     /// Loads staff who can receive messages through the current account and child.
     pub async fn message_recipients(&self) -> Result<Vec<MessageRecipient>> {
         let context = self.context().await?;
+        if !context.capabilities.allows(131) {
+            return Err(RepositoryError::UnavailableTab(131));
+        }
         let user = parse::user(&self.api()?.user_params().await);
         let mut recipients = Vec::new();
         for (kind, right) in [

@@ -361,6 +361,9 @@ async fn writes_use_source_tabs_and_reject_cross_session_actions() {
         repo.refresh_child_information().await,
         Err(RepositoryError::UnavailableTab(22))
     ));
+    api.user.lock().unwrap()["autorisations"] = Value::Null;
+    api.user.lock().unwrap()["listeOnglets"] = json!([]);
+    assert!(matches!(repo.message_recipients().await, Err(RepositoryError::UnavailableTab(131))));
     let calls = api.calls.lock().unwrap();
     let find = |name| calls.iter().find(|call| call.function == name).unwrap();
     assert_eq!(find("SaisieTAFFaitEleve").onglet, Some(7));
