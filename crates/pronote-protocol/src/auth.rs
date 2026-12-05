@@ -176,7 +176,10 @@ pub(crate) fn checked_double_auth_actions(data: &Value) -> Result<Vec<i64>> {
         }
     }
 
-    let Some(value) = data.get("actionsDoubleAuth").filter(|value| !value.is_null()) else {
+    let Some(value) = data
+        .get("actionsDoubleAuth")
+        .filter(|value| !value.is_null())
+    else {
         return Ok(Vec::new());
     };
     let value = value.get("V").unwrap_or(value);
@@ -185,9 +188,12 @@ pub(crate) fn checked_double_auth_actions(data: &Value) -> Result<Vec<i64>> {
     } else {
         numbers(value)
     };
-    let list = list.ok_or_else(|| Error::Protocol("invalid double authentication actions".into()))?;
+    let list =
+        list.ok_or_else(|| Error::Protocol("invalid double authentication actions".into()))?;
     if list.iter().any(|action| !(0..=5).contains(action)) {
-        return Err(Error::Unsupported("unknown double authentication action".into()));
+        return Err(Error::Unsupported(
+            "unknown double authentication action".into(),
+        ));
     }
     Ok(list)
 }

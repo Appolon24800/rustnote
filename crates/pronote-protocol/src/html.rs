@@ -44,8 +44,14 @@ impl SessionAttributes {
         if !matches!(self.access_mode, Some(3..=5)) {
             return None;
         }
-        let login = self.ent_identifiant.as_deref().filter(|value| !value.trim().is_empty())?;
-        let password = self.ent_password.as_deref().filter(|value| !value.trim().is_empty())?;
+        let login = self
+            .ent_identifiant
+            .as_deref()
+            .filter(|value| !value.trim().is_empty())?;
+        let password = self
+            .ent_password
+            .as_deref()
+            .filter(|value| !value.trim().is_empty())?;
         Some((login, password))
     }
 }

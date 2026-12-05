@@ -89,7 +89,11 @@ impl BrowserFlow {
         let Self::OpenInBrowser { redirect_url, .. } = self;
         if redirect_url.as_ref().is_some_and(|expected| {
             validate_http_url(expected, false).is_ok()
-                && expected.path_segments().and_then(Iterator::last).and_then(Space::from_page).is_some()
+                && expected
+                    .path_segments()
+                    .and_then(Iterator::last)
+                    .and_then(Space::from_page)
+                    .is_some()
                 && flows::is_callback(callback, expected)
         }) {
             Ok(())

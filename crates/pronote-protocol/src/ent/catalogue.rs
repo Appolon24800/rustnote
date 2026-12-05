@@ -188,10 +188,18 @@ impl EntRoute {
 /// The provider's fixed query choices must survive from configuration to
 /// navigation. Reject duplicates because a provider may select its last value.
 pub(super) fn matches_query(configured: &Url, actual: &Url) -> bool {
-    configured.query_pairs().filter(|(_, value)| !value.is_empty()).all(|(key, value)| {
-        let mut pairs = actual.query_pairs().filter(|(candidate, _)| *candidate == key);
-        pairs.next().is_some_and(|(_, candidate)| candidate == value) && pairs.next().is_none()
-    })
+    configured
+        .query_pairs()
+        .filter(|(_, value)| !value.is_empty())
+        .all(|(key, value)| {
+            let mut pairs = actual
+                .query_pairs()
+                .filter(|(candidate, _)| *candidate == key);
+            pairs
+                .next()
+                .is_some_and(|(_, candidate)| candidate == value)
+                && pairs.next().is_none()
+        })
 }
 
 /// Reads the catalogue. The message of an error names the entry at fault.

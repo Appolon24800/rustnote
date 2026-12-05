@@ -198,7 +198,10 @@ async fn caller_cannot_replace_or_duplicate_the_configured_issuer_selection() {
     let spec = flow("ent-27").unwrap();
     for query in ["selection=EDU", "selection=ATS_parent_eleve&selection=EDU"] {
         let target = Url::parse(&format!("https://cas.ent27.fr/login?{query}")).unwrap();
-        let step = spec.login_from(&*transport, &target, &espace(), "user", "password").await.unwrap();
+        let step = spec
+            .login_from(&*transport, &target, &espace(), "user", "password")
+            .await
+            .unwrap();
         assert!(matches!(step, EntStep::Browser(_)));
     }
     assert_eq!(transport.request_count(), 0);
@@ -548,19 +551,35 @@ async fn flow_kind_keycloak_and_oidc_need_a_browser() {
 
 #[tokio::test]
 async fn callback_requires_the_instance_space_and_complete_delegated_mode() {
-    let EntStep::Browser(flow) = browser_step(espace(), Some(espace())) else { unreachable!() };
+    let EntStep::Browser(flow) = browser_step(espace(), Some(espace())) else {
+        unreachable!()
+    };
     assert!(flow.validate_callback(&espace()).is_ok());
-    for bad in ["https://inst.example.fr:444/pronote/mobile.eleve.html",
+    for bad in [
+        "https://inst.example.fr:444/pronote/mobile.eleve.html",
         "https://inst.example.fr/pronote/mobile.eleve.html-extra",
         "https://inst.example.fr/pronote/mobile.parent.html",
-        "http://inst.example.fr/pronote/mobile.eleve.html"] {
-        assert_eq!(flow.validate_callback(&Url::parse(bad).unwrap()), Err(Error::UnsafeDestination));
+        "http://inst.example.fr/pronote/mobile.eleve.html",
+    ] {
+        assert_eq!(
+            flow.validate_callback(&Url::parse(bad).unwrap()),
+            Err(Error::UnsafeDestination)
+        );
     }
-    for attributes in ["h:17,a:7,g:3,e:'x',f:'y'", "h:17,a:6,g:0,e:'x',f:'y'",
-        "h:17,a:6,g:3,e:'x'", "h:17,a:6,e:'x',f:'y'"] {
+    for attributes in [
+        "h:17,a:7,g:3,e:'x',f:'y'",
+        "h:17,a:6,g:0,e:'x',f:'y'",
+        "h:17,a:6,g:3,e:'x'",
+        "h:17,a:6,e:'x',f:'y'",
+    ] {
         let transport = new_transport();
-        transport.push(MockReply::text(format!(r#"<body onload="Start({{{attributes}}})">"#)));
-        assert!(matches!(login_delegated(&*transport, &espace(), "", "").await, Err(Error::Unsupported(_))));
+        transport.push(MockReply::text(format!(
+            r#"<body onload="Start({{{attributes}}})">"#
+        )));
+        assert!(matches!(
+            login_delegated(&*transport, &espace(), "", "").await,
+            Err(Error::Unsupported(_))
+        ));
     }
 }
 

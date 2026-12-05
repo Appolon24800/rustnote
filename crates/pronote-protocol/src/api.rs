@@ -408,16 +408,22 @@ pub fn answer_survey(
 ) -> crate::Result<Request> {
     use crate::Error;
     if actualite["N"].is_null() || answers.is_empty() {
-        return Err(Error::Protocol("a survey reference and at least one answer are required".into()));
+        return Err(Error::Protocol(
+            "a survey reference and at least one answer are required".into(),
+        ));
     }
     let questions = typed::list_items(&actualite["listeQuestions"]);
     let mut edits = Vec::new();
     for (reference, answer) in answers {
-        let mut matches = questions.iter().map(typed::untyped)
+        let mut matches = questions
+            .iter()
+            .map(typed::untyped)
             .filter(|question| !reference.is_null() && question.get("N") == Some(reference));
         let question = matches.next().ok_or(Error::StaleReference)?;
         if matches.next().is_some() || edits.iter().any(|edit: &Value| edit["N"] == *reference) {
-            return Err(Error::Protocol("duplicate survey question reference".into()));
+            return Err(Error::Protocol(
+                "duplicate survey question reference".into(),
+            ));
         }
         let genre = question["genreReponse"].as_i64();
         let response = typed::untyped(&question["reponse"]);
@@ -429,10 +435,16 @@ pub fn answer_survey(
             (Some(2), SurveyAnswer::Choice(choices)) if choices.len() == 1 && choices[0] > 0 => {
                 updated["valeurReponse"] = typed::ensemble(choices);
             }
-            (Some(3), SurveyAnswer::Choice(choices)) if !choices.is_empty() && choices.iter().all(|rank| *rank > 0) => {
+            (Some(3), SurveyAnswer::Choice(choices))
+                if !choices.is_empty() && choices.iter().all(|rank| *rank > 0) =>
+            {
                 updated["valeurReponse"] = typed::ensemble(choices);
             }
-            _ => return Err(Error::Protocol("answer does not match the survey question type".into())),
+            _ => {
+                return Err(Error::Protocol(
+                    "answer does not match the survey question type".into(),
+                ))
+            }
         }
         let mut edit = element(question);
         edit["E"] = json!(2);
@@ -442,21 +454,32 @@ pub fn answer_survey(
     }
     let mut row = news_edit(actualite);
     row["listeQuestions"] = json!(edits);
-    Ok(Request::new("SaisieAccueil", onglet::ACCUEIL, json!({"listeActualites": [row]})))
+    Ok(Request::new(
+        "SaisieAccueil",
+        onglet::ACCUEIL,
+        json!({"listeActualites": [row]}),
+    ))
 }
 
 /// `SaisieActualites`: marks received news items as read using the dedicated
 /// read-state flag. No survey questions or answers are included.
 pub fn mark_news_read(actualites: &[Value]) -> Request {
-    let rows = actualites.iter().map(|actualite| {
-        let mut row = news_edit(actualite);
-        row["marqueLueSeulement"] = json!(true);
-        row["saisieActualite"] = json!(false);
-        row
-    }).collect::<Vec<_>>();
-    Request::new("SaisieActualites", onglet::ACTUALITES, json!({
-        "genreSaisie": 0, "saisieActualite": false, "listeActualites": rows
-    }))
+    let rows = actualites
+        .iter()
+        .map(|actualite| {
+            let mut row = news_edit(actualite);
+            row["marqueLueSeulement"] = json!(true);
+            row["saisieActualite"] = json!(false);
+            row
+        })
+        .collect::<Vec<_>>();
+    Request::new(
+        "SaisieActualites",
+        onglet::ACTUALITES,
+        json!({
+            "genreSaisie": 0, "saisieActualite": false, "listeActualites": rows
+        }),
+    )
 }
 
 // ---------------------------------------------------------------------------
@@ -2008,19 +2031,30 @@ mod tests {
         });
         let edits = [(json!("1#a"), SurveyAnswer::Text("oui".into()))];
         let request = answer_survey(&actualite, &edits).unwrap();
-        assert_eq!((request.function, request.onglet), ("SaisieAccueil", Some(7)));
-        assert_eq!(request.data["listeActualites"][0]["listeQuestions"], json!([
-            {"N": "1#a", "E": 2, "genreReponse": 1,
-                "reponse": {"N": "2#a", "avecReponse": true, "valeurReponse": "oui"}}
-        ]));
-        assert!(matches!(answer_survey(&actualite, &[(json!("stale"), SurveyAnswer::NotAnswered)]),
-            Err(crate::Error::StaleReference)));
+        assert_eq!(
+            (request.function, request.onglet),
+            ("SaisieAccueil", Some(7))
+        );
+        assert_eq!(
+            request.data["listeActualites"][0]["listeQuestions"],
+            json!([
+                {"N": "1#a", "E": 2, "genreReponse": 1,
+                    "reponse": {"N": "2#a", "avecReponse": true, "valeurReponse": "oui"}}
+            ])
+        );
+        assert!(matches!(
+            answer_survey(&actualite, &[(json!("stale"), SurveyAnswer::NotAnswered)]),
+            Err(crate::Error::StaleReference)
+        ));
         let read = mark_news_read(&[actualite]);
         assert_eq!((read.function, read.onglet), ("SaisieActualites", Some(8)));
-        assert_eq!(read.data["listeActualites"][0], json!({
-            "N": "70#q", "G": 2, "E": 2, "genrePublic": 1, "public": {"_T": 24, "V": {"N": 3}},
-            "lue": true, "saisieActualite": false, "marqueLueSeulement": true
-        }));
+        assert_eq!(
+            read.data["listeActualites"][0],
+            json!({
+                "N": "70#q", "G": 2, "E": 2, "genrePublic": 1, "public": {"_T": 24, "V": {"N": 3}},
+                "lue": true, "saisieActualite": false, "marqueLueSeulement": true
+            })
+        );
     }
 
     #[test]

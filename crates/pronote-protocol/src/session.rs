@@ -722,7 +722,9 @@ impl Session {
     /// credential storage. The token can change after a successful re-login.
     pub fn mobile_token(&self) -> Option<(&str, &str)> {
         match self.credentials.as_ref()? {
-            Credentials::MobileToken { token, app_uuid, .. } => Some((token, app_uuid)),
+            Credentials::MobileToken {
+                token, app_uuid, ..
+            } => Some((token, app_uuid)),
             _ => None,
         }
     }
@@ -797,11 +799,14 @@ impl Session {
         options: &LoginOptions,
     ) -> Result<AuthInfo> {
         let info = self.authenticate(credentials, options).await?;
-        self.re_enrollment_needed = matches!(credentials, Credentials::QrCode { .. })
-            && info.mobile_token.is_none();
+        self.re_enrollment_needed =
+            matches!(credentials, Credentials::QrCode { .. }) && info.mobile_token.is_none();
         self.credentials = (!self.re_enrollment_needed)
             .then(|| credentials.with_mobile_token(info.mobile_token.as_deref()));
-        self.login_options = LoginOptions { register_device: false, ..options.clone() };
+        self.login_options = LoginOptions {
+            register_device: false,
+            ..options.clone()
+        };
         self.logged_in = true;
         Ok(info)
     }
@@ -816,7 +821,9 @@ impl Session {
         let pour_ent = matches!(credentials, Credentials::Password { pour_ent: true, .. });
         let (login, password) = if pour_ent {
             self.attributes.delegated_credentials().ok_or_else(|| {
-                Error::AuthFailed("the espace page carries no complete delegated credentials".into())
+                Error::AuthFailed(
+                    "the espace page carries no complete delegated credentials".into(),
+                )
             })?
         } else {
             (credentials.login(), credentials.secret())
@@ -954,7 +961,12 @@ impl Session {
             match answer.get("result").and_then(Value::as_bool) {
                 Some(true) => {}
                 Some(false) => return Err(Error::InvalidPin),
-                None => return Err(Error::MalformedReply { function: "SecurisationCompteDoubleAuth", status: 200 }),
+                None => {
+                    return Err(Error::MalformedReply {
+                        function: "SecurisationCompteDoubleAuth",
+                        status: 200,
+                    })
+                }
             }
             code_pin = Some(code);
         }
@@ -977,9 +989,16 @@ impl Session {
         }
         let function = "SecurisationCompteDoubleAuth";
         let unknown = || Error::WriteOutcomeUnknown { function };
-        let answer = self.call_raw(function, Some(registration)).await.map_err(|error| {
-            if error.is_delivery_uncertain() { unknown() } else { error }
-        })?;
+        let answer = self
+            .call_raw(function, Some(registration))
+            .await
+            .map_err(|error| {
+                if error.is_delivery_uncertain() {
+                    unknown()
+                } else {
+                    error
+                }
+            })?;
         let token = match answer.get("jetonConnexionAppliMobile") {
             Some(Value::String(text)) if !text.is_empty() => Some(text.clone()),
             None | Some(Value::Null) => None,
@@ -1517,15 +1536,25 @@ impl Session {
     /// Downloads a file from the exact instance origin, such as a
     /// `GenerationPDF` result. The request and all redirects stay on that origin.
     pub async fn download(&self, url: &str) -> Result<Vec<u8>> {
-        let url = self.root.join(url)
+        let url = self
+            .root
+            .join(url)
             .map_err(|_| Error::Protocol("invalid file URL".into()))?;
         self.validate_file_url(&url)?;
-        let response = self.transport.request(
-            HttpRequest::get(url).for_instance(self.options.allow_insecure_http).for_file()
-        ).await?;
+        let response = self
+            .transport
+            .request(
+                HttpRequest::get(url)
+                    .for_instance(self.options.allow_insecure_http)
+                    .for_file(),
+            )
+            .await?;
         self.validate_file_url(&response.final_url)?;
         if response.status != 200 {
-            return Err(Error::Http { status: response.status, body: String::new() });
+            return Err(Error::Http {
+                status: response.status,
+                body: String::new(),
+            });
         }
         Ok(response.body)
     }
@@ -1535,10 +1564,17 @@ impl Session {
         if url.origin() != self.root.origin() {
             return Err(Error::UnsafeDestination);
         }
-        if url.path().strip_prefix(self.root.path()).is_some_and(|path| path.starts_with("FichiersExternes/")) {
-            let mut session = url.query_pairs().filter(|(key, _)| key.eq_ignore_ascii_case("session"));
+        if url
+            .path()
+            .strip_prefix(self.root.path())
+            .is_some_and(|path| path.starts_with("FichiersExternes/"))
+        {
+            let mut session = url
+                .query_pairs()
+                .filter(|(key, _)| key.eq_ignore_ascii_case("session"));
             if !self.is_logged_in()
-                || session.next().and_then(|(_, id)| id.parse::<i64>().ok()) != Some(self.attributes.session_id)
+                || session.next().and_then(|(_, id)| id.parse::<i64>().ok())
+                    != Some(self.attributes.session_id)
                 || session.next().is_some()
             {
                 return Err(Error::StaleReference);
@@ -2413,13 +2449,31 @@ mod tests {
         fake.edit(|state| state.double_auth = vec![5]);
         let mut session = opened(&fake, &transport).await;
         let credentials = Credentials::MobileToken {
-            login: "demonstration".into(), token: "pronotevs".into(),
-            app_uuid: "UUID".into(), account_pin: None, device_name: None,
+            login: "demonstration".into(),
+            token: "pronotevs".into(),
+            app_uuid: "UUID".into(),
+            account_pin: None,
+            device_name: None,
         };
-        assert!(matches!(session.login(&credentials).await, Err(Error::DeviceRegistrationRequired)));
-        assert!(!fake.functions().iter().any(|name| name == "SecurisationCompteDoubleAuth"));
+        assert!(matches!(
+            session.login(&credentials).await,
+            Err(Error::DeviceRegistrationRequired)
+        ));
+        assert!(!fake
+            .functions()
+            .iter()
+            .any(|name| name == "SecurisationCompteDoubleAuth"));
         // Authorize registration once. The replacement token keeps the UUID.
-        session.login_with(&credentials, &LoginOptions { register_device: true, ..LoginOptions::default() }).await.unwrap();
+        session
+            .login_with(
+                &credentials,
+                &LoginOptions {
+                    register_device: true,
+                    ..LoginOptions::default()
+                },
+            )
+            .await
+            .unwrap();
         assert_eq!(session.mobile_token(), Some(("TOKEN-2", "UUID")));
         fake.edit(|state| {
             state.expire_next = Some(10);
@@ -2427,9 +2481,18 @@ mod tests {
             state.double_auth.clear();
             state.mobile_token = Some("TOKEN-3".into());
         });
-        session.call(Request::general("PageMenus", Value::Null)).await.unwrap();
+        session
+            .call(Request::general("PageMenus", Value::Null))
+            .await
+            .unwrap();
         assert_eq!(session.mobile_token(), Some(("TOKEN-3", "UUID")));
-        assert_eq!(fake.functions().iter().filter(|name| *name == "SecurisationCompteDoubleAuth").count(), 1);
+        assert_eq!(
+            fake.functions()
+                .iter()
+                .filter(|name| *name == "SecurisationCompteDoubleAuth")
+                .count(),
+            1
+        );
     }
 
     #[tokio::test]
@@ -3327,15 +3390,34 @@ mod tests {
             Some("ielang=1033")
         );
         let before = transport.request_count();
-        for foreign in ["https://cdn.test/x.pdf", "//cdn.test/x.pdf", "https://inst.test:444/x.pdf", "http://inst.test/x.pdf"] {
-            assert_eq!(session.download(foreign).await, Err(Error::UnsafeDestination));
+        for foreign in [
+            "https://cdn.test/x.pdf",
+            "//cdn.test/x.pdf",
+            "https://inst.test:444/x.pdf",
+            "http://inst.test/x.pdf",
+        ] {
+            assert_eq!(
+                session.download(foreign).await,
+                Err(Error::UnsafeDestination)
+            );
         }
         assert_eq!(transport.request_count(), before);
-        transport.route_url("/bounce", MockReply::status(302).redirect(302, "https://cdn.test/x.pdf"));
-        assert_eq!(session.download("/bounce").await, Err(Error::UnsafeDestination));
+        transport.route_url(
+            "/bounce",
+            MockReply::status(302).redirect(302, "https://cdn.test/x.pdf"),
+        );
+        assert_eq!(
+            session.download("/bounce").await,
+            Err(Error::UnsafeDestination)
+        );
         assert_eq!(transport.request_count(), before + 1);
         assert!(session.download("http://[::1").await.is_err());
-        assert_eq!(session.download("FichiersExternes/opaque/a?Session=1").await, Err(Error::StaleReference));
+        assert_eq!(
+            session
+                .download("FichiersExternes/opaque/a?Session=1")
+                .await,
+            Err(Error::StaleReference)
+        );
     }
 
     #[tokio::test]
