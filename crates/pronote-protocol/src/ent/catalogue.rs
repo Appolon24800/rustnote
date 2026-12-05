@@ -436,7 +436,7 @@ mod tests {
             "educonnect",
             "ent-77-portal",
         ] {
-            assert!(raw_exchange(id).is_none(), "{id}");
+            assert!(route(id).needs_browser(), "{id}");
         }
     }
 

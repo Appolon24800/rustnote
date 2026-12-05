@@ -43,7 +43,8 @@ impl HtmlForm {
     }
 
     pub(super) fn can_autofill(&self, user: &str, password: &str) -> bool {
-        self.supported && self.has_input(user)
+        self.supported
+            && self.has_input(user)
             && self.password_names.iter().any(|name| name == password)
     }
 
@@ -115,79 +116,110 @@ pub fn forms(page_url: &Url, html: &str) -> Vec<HtmlForm> {
     let form_selector = select("form");
     let input_selector = select("input, button, select, textarea");
     let associated_selector = select("[form]");
-    let base = document.select(&select("base[href]")).next()
-        .map_or_else(|| Some(page_url.clone()), |base| page_url.join(base.attr("href").unwrap_or_default()).ok());
-    document.select(&form_selector).map(|form| {
-        let element = form.value();
-        let action = match element.attr("action").map(str::trim).filter(|action| !action.is_empty()) {
-            Some(action) => base.as_ref().and_then(|base| base.join(action).ok()),
-            None => Some(page_url.clone()),
-        };
-        let mut supported = action.is_some() && element.attr("enctype").is_none_or(|value| {
-            value.trim().eq_ignore_ascii_case("application/x-www-form-urlencoded")
-        });
-        if let Some(id) = element.attr("id") {
-            supported &= !document.select(&associated_selector).any(|control| control.attr("form") == Some(id));
-        }
-        let method = match element.attr("method").map(str::trim) {
-            Some(method) if method.eq_ignore_ascii_case("post") => Method::Post,
-            _ => Method::Get,
-        };
-        let mut inputs = Vec::new();
-        let mut all_names = Vec::new();
-        let mut password_names = Vec::new();
-        let mut submit_count = 0;
-        for control in form.select(&input_selector) {
-            let input = control.value();
-            if input.attr("disabled").is_some() || control.ancestors().filter_map(ElementRef::wrap)
-                .any(|parent| parent.value().name() == "fieldset" && parent.attr("disabled").is_some())
+    let base = document.select(&select("base[href]")).next().map_or_else(
+        || Some(page_url.clone()),
+        |base| page_url.join(base.attr("href").unwrap_or_default()).ok(),
+    );
+    document
+        .select(&form_selector)
+        .map(|form| {
+            let element = form.value();
+            let action = match element
+                .attr("action")
+                .map(str::trim)
+                .filter(|action| !action.is_empty())
             {
-                continue;
+                Some(action) => base.as_ref().and_then(|base| base.join(action).ok()),
+                None => Some(page_url.clone()),
+            };
+            let mut supported = action.is_some()
+                && element.attr("enctype").is_none_or(|value| {
+                    value
+                        .trim()
+                        .eq_ignore_ascii_case("application/x-www-form-urlencoded")
+                });
+            if let Some(id) = element.attr("id") {
+                supported &= !document
+                    .select(&associated_selector)
+                    .any(|control| control.attr("form") == Some(id));
             }
-            let name = input.attr("name").filter(|name| !name.is_empty());
-            let default_type = if input.name() == "button" { "submit" } else { "text" };
-            let kind = input.attr("type").unwrap_or(default_type).to_ascii_lowercase();
-            if input.attr("form").is_some() || ["formaction", "formmethod", "formenctype", "formtarget"]
-                .iter().any(|attribute| input.attr(attribute).is_some())
-                || matches!(kind.as_str(), "file" | "image")
-                || matches!(input.name(), "select" | "textarea")
-            {
-                supported = false;
-                continue;
+            let method = match element.attr("method").map(str::trim) {
+                Some(method) if method.eq_ignore_ascii_case("post") => Method::Post,
+                _ => Method::Get,
+            };
+            let mut inputs = Vec::new();
+            let mut all_names = Vec::new();
+            let mut password_names = Vec::new();
+            let mut submit_count = 0;
+            for control in form.select(&input_selector) {
+                let input = control.value();
+                if input.attr("disabled").is_some()
+                    || control
+                        .ancestors()
+                        .filter_map(ElementRef::wrap)
+                        .any(|parent| {
+                            parent.value().name() == "fieldset" && parent.attr("disabled").is_some()
+                        })
+                {
+                    continue;
+                }
+                let name = input.attr("name").filter(|name| !name.is_empty());
+                let default_type = if input.name() == "button" {
+                    "submit"
+                } else {
+                    "text"
+                };
+                let kind = input
+                    .attr("type")
+                    .unwrap_or(default_type)
+                    .to_ascii_lowercase();
+                if input.attr("form").is_some()
+                    || ["formaction", "formmethod", "formenctype", "formtarget"]
+                        .iter()
+                        .any(|attribute| input.attr(attribute).is_some())
+                    || matches!(kind.as_str(), "file" | "image")
+                    || matches!(input.name(), "select" | "textarea")
+                {
+                    supported = false;
+                    continue;
+                }
+                if kind == "submit" {
+                    submit_count += 1;
+                }
+                if matches!(kind.as_str(), "reset" | "button") {
+                    continue;
+                }
+                let checked_control = matches!(kind.as_str(), "checkbox" | "radio");
+                if checked_control && input.attr("checked").is_none() {
+                    continue;
+                }
+                let Some(name) = name else { continue };
+                if all_names.iter().any(|existing| existing == name) {
+                    supported = false;
+                }
+                all_names.push(name.to_owned());
+                if kind == "password" {
+                    password_names.push(name.to_owned());
+                }
+                if let Some(value) = input.attr("value").or(checked_control.then_some("on")) {
+                    inputs.push((name.to_owned(), value.to_owned()));
+                }
             }
-            if kind == "submit" {
-                submit_count += 1;
+            HtmlForm {
+                action: action.unwrap_or_else(|| page_url.clone()),
+                method,
+                id: element.attr("id").map(str::to_owned),
+                classes: element
+                    .attr("class")
+                    .map(|classes| classes.split_whitespace().map(str::to_owned).collect())
+                    .unwrap_or_default(),
+                inputs,
+                all_names,
+                password_names,
+                supported: supported && submit_count <= 1,
             }
-            if matches!(kind.as_str(), "reset" | "button") {
-                continue;
-            }
-            let checked_control = matches!(kind.as_str(), "checkbox" | "radio");
-            if checked_control && input.attr("checked").is_none() {
-                continue;
-            }
-            let Some(name) = name else { continue };
-            if all_names.iter().any(|existing| existing == name) {
-                supported = false;
-            }
-            all_names.push(name.to_owned());
-            if kind == "password" {
-                password_names.push(name.to_owned());
-            }
-            if let Some(value) = input.attr("value").or(checked_control.then_some("on")) {
-                inputs.push((name.to_owned(), value.to_owned()));
-            }
-        }
-        HtmlForm {
-            action: action.unwrap_or_else(|| page_url.clone()),
-            method,
-            id: element.attr("id").map(str::to_owned),
-            classes: element.attr("class").map(|classes| classes.split_whitespace().map(str::to_owned).collect()).unwrap_or_default(),
-            inputs,
-            all_names,
-            password_names,
-            supported: supported && submit_count <= 1,
-        }
-    }).collect()
+        })
+        .collect()
 }
 
 /// First form whose `class` lists `class`, with an input named `input` when
@@ -306,10 +338,18 @@ mod tests {
             <button type="submit" formaction="https://other.example/">Go</button></form>
         "#;
         let found = forms(&page, body);
-        assert_eq!(found[0].action.as_str(), "https://school.example/account/submit");
+        assert_eq!(
+            found[0].action.as_str(),
+            "https://school.example/account/submit"
+        );
         assert!(found[0].can_autofill("user", "password"));
-        assert_eq!(found[0].body(&[("user", "u"), ("password", "p")]), b"checked=on&user=u&password=p");
-        assert!(found[1..].iter().all(|form| !form.can_autofill("user", "password")));
+        assert_eq!(
+            found[0].body(&[("user", "u"), ("password", "p")]),
+            b"checked=on&user=u&password=p"
+        );
+        assert!(found[1..]
+            .iter()
+            .all(|form| !form.can_autofill("user", "password")));
     }
 
     #[test]
