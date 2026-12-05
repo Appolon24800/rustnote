@@ -330,3 +330,13 @@ month-10 = ottobre
 month-11 = novembre
 month-12 = dicembre
 searching-schools = Ricerca delle scuole…
+
+tab-agenda = Agenda
+tab-lesson-log = Registro delle lezioni
+tab-documents = Documenti
+intro-agenda = Eventi pubblicati dalla scuola.
+intro-lesson-log = Contenuti delle lezioni pubblicati dai docenti.
+intro-documents = Documenti pubblicati dalla scuola.
+empty-agenda = Nessun evento questa settimana.
+empty-lesson-log = Nessun contenuto delle lezioni questa settimana.
+empty-documents = Nessun documento pubblicato.

@@ -20,7 +20,13 @@ pub fn count(key: &str, value: impl TryInto<i64>) -> SharedString {
         1 => "one",
         _ => "other",
     };
-    args(key, &[("count", &value.to_string()), ("plural", plural)])
+    args(
+        key,
+        &[
+            ("count", &localized_number(&value.to_string())),
+            ("plural", plural),
+        ],
+    )
 }
 
 pub fn month(date: NaiveDate) -> SharedString {
@@ -54,12 +60,32 @@ pub fn date_with_year(day: NaiveDate) -> SharedString {
 }
 
 pub fn number(value: f32, places: usize) -> SharedString {
-    let value = format!("{value:.places$}");
-    if pronote_i18n::locale().id == "en" {
-        value.into()
-    } else {
-        value.replace('.', ",").into()
+    localized_number(&format!("{value:.places$}")).into()
+}
+
+fn localized_number(value: &str) -> String {
+    let (integer, fraction) = value.split_once('.').unwrap_or((value, ""));
+    let (digits, sign) = integer
+        .strip_prefix('-')
+        .map_or((integer, ""), |digits| (digits, "-"));
+    let (group, decimal, group_from) = match pronote_i18n::locale().id {
+        "fr" => ('\u{202f}', ',', 4),
+        "es" => ('.', ',', 5),
+        "it" => ('.', ',', 4),
+        _ => (',', '.', 4),
+    };
+    let mut formatted = String::from(sign);
+    for (index, digit) in digits.chars().enumerate() {
+        if digits.len() >= group_from && index > 0 && (digits.len() - index).is_multiple_of(3) {
+            formatted.push(group);
+        }
+        formatted.push(digit);
     }
+    if !fraction.is_empty() {
+        formatted.push(decimal);
+        formatted.push_str(fraction);
+    }
+    formatted
 }
 
 pub fn decimal(value: f32) -> SharedString {

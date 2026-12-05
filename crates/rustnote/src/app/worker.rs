@@ -1,6 +1,6 @@
 //! Runs provider operations with bounded lifetimes and delivers terminal results.
 
-use std::{future::Future, sync::mpsc, time::Duration};
+use std::{collections::HashMap, future::Future, sync::mpsc, time::Duration};
 
 use slint::ComponentHandle;
 use tokio::{runtime::Runtime, task::AbortHandle};
@@ -9,7 +9,51 @@ use crate::ui::{App, Backend};
 
 use super::{model::*, provider::*};
 
-type ReadResult = Result<Resource<SchoolResource>, ProviderError>;
+type ReadResult = Result<PreparedRead, ProviderError>;
+
+pub(super) struct DiscussionIndex {
+    pub searchable: String,
+    pub preview: String,
+}
+
+pub(super) struct PreparedRead {
+    pub resource: Resource<SchoolResource>,
+    pub discussions: HashMap<String, DiscussionIndex>,
+}
+
+impl PreparedRead {
+    pub fn new(resource: Resource<SchoolResource>) -> Self {
+        let discussions = match &resource.data {
+            SchoolResource::Messages(rows) => rows
+                .iter()
+                .map(|thread| {
+                    let preview = thread.messages.last().map_or_else(String::new, |item| {
+                        item.body
+                            .lines()
+                            .next()
+                            .unwrap_or_default()
+                            .chars()
+                            .take(180)
+                            .collect()
+                    });
+                    (
+                        thread.id.clone(),
+                        DiscussionIndex {
+                            searchable: format!("{} {}", thread.subject, thread.correspondent)
+                                .to_lowercase(),
+                            preview,
+                        },
+                    )
+                })
+                .collect(),
+            _ => HashMap::new(),
+        };
+        Self {
+            resource,
+            discussions,
+        }
+    }
+}
 
 pub(super) enum Response {
     Startup(u64, Result<(Startup, Vec<ClientInfo>), ProviderError>),

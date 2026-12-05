@@ -327,3 +327,13 @@ month-10 = October
 month-11 = November
 month-12 = December
 searching-schools = Looking for schools…
+
+tab-agenda = Agenda
+tab-lesson-log = Lesson log
+tab-documents = Documents
+intro-agenda = Events posted by the school.
+intro-lesson-log = Lesson content published by teachers.
+intro-documents = Documents published by the school.
+empty-agenda = No events this week.
+empty-lesson-log = No lesson content this week.
+empty-documents = No published documents.

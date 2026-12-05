@@ -26,15 +26,15 @@ impl State {
     }
 
     fn close_detail(&mut self, ui: &App, animate: bool) {
-        self.file = None;
+        self.clear_file(ui);
         self.detail = None;
         self.draft = None;
         self.compose_error = None;
         let session = ui.global::<Session>();
         session.set_file_loading(false);
-        session.set_detail_page(SharedString::default());
+        session.set_detail_page(DetailKind::None);
         self.detail_exit.stop();
-        if animate && !self.appearance.reduced {
+        if animate && !self.appearance.reduce_motion() {
             let weak = ui.as_weak();
             self.detail_exit.start(
                 TimerMode::SingleShot,
@@ -42,7 +42,7 @@ impl State {
                 move || {
                     if let Some(ui) = weak.upgrade() {
                         let session = ui.global::<Session>();
-                        session.set_retained_detail_page(SharedString::default());
+                        session.set_retained_detail_page(DetailKind::None);
                         session.set_detail(Detail::default());
                         session.set_subject(SharedString::default());
                         session.set_message(SharedString::default());
@@ -51,7 +51,7 @@ impl State {
                 },
             );
         } else {
-            session.set_retained_detail_page(SharedString::default());
+            session.set_retained_detail_page(DetailKind::None);
             session.set_detail(Detail::default());
             session.set_subject(SharedString::default());
             session.set_message(SharedString::default());
@@ -66,8 +66,10 @@ impl State {
         let session = ui.global::<Session>();
         session.set_changing(false);
         session.set_drawer(false);
+        self.sheet_exit.stop();
         session.set_sheet(Detail::default());
         session.set_sheet_open(false);
+        session.set_sheet_origin(Default::default());
         session.set_replying(false);
         session.set_sending(false);
         session.set_send_uncertain(false);
@@ -79,7 +81,7 @@ impl State {
             return;
         }
         self.pending_route = None;
-        if self.appearance.reduced || destination == self.destination {
+        if self.appearance.reduce_motion() || destination == self.destination {
             self.navigate(ui, destination, true);
             return;
         }
@@ -110,6 +112,21 @@ impl State {
         }
         self.clear_overlays(ui);
         if self.destination != destination {
+            match self.destination.as_str() {
+                "home" => {
+                    let home = ui.global::<HomeData>();
+                    home.set_lessons(Default::default());
+                    home.set_homework(Default::default());
+                    home.set_grades(Default::default());
+                    home.set_updates(Default::default());
+                }
+                "timetable" => {
+                    let week = ui.global::<WeekData>();
+                    week.set_slots(Default::default());
+                    week.set_lessons(Default::default());
+                }
+                _ => ui.global::<PageData>().set_rows(Default::default()),
+            }
             if push {
                 self.history.retain(|route| route != destination);
                 self.history.push(self.destination.clone());
@@ -117,6 +134,7 @@ impl State {
             self.destination = destination.into();
             self.filter = 0;
             self.query.clear();
+            self.restore_scroll(ui, 0.0);
         }
         self.activate_reads(ui);
         self.render(ui);
@@ -132,8 +150,7 @@ impl State {
         let changing = session.get_changing();
         session.set_changing(false);
         if self.sheets.pop().is_some() {
-            self.file = None;
-            session.set_file_loading(false);
+            self.clear_file(ui);
             self.reproject_overlays(ui);
         } else if session.get_drawer() {
             session.set_drawer(false);
@@ -166,6 +183,8 @@ impl State {
         } else {
             return changing || cancelled_route;
         }
+        self.activate_reads(ui);
+        self.render_status(ui);
         true
     }
 
@@ -189,10 +208,15 @@ impl State {
     }
 
     pub(super) fn step(&mut self, ui: &App, offset: i32) {
-        if self.destination != "timetable" {
+        if !matches!(
+            self.destination.as_str(),
+            "timetable" | "agenda" | "lesson-log"
+        ) {
             return;
         }
         self.week = self.week.saturating_add(offset).clamp(-130, 130);
+        self.clear_overlays(ui);
+        self.restore_scroll(ui, 0.0);
         self.activate_reads(ui);
         self.render(ui);
         self.persist(ui);
@@ -240,6 +264,9 @@ impl State {
             ("teachers", _) => SchoolRoute::Teachers,
             ("identity", _) => SchoolRoute::Identity,
             ("settings", _) => SchoolRoute::Settings,
+            ("agenda", _) => SchoolRoute::Agenda(record.map(|route| route.id.clone())),
+            ("lesson-log", _) => SchoolRoute::LessonLog(record.map(|route| route.id.clone())),
+            ("documents", _) => SchoolRoute::Documents(record.map(|route| route.id.clone())),
             _ => SchoolRoute::Home,
         })
     }
@@ -348,6 +375,32 @@ impl State {
         }
     }
 
+    pub(super) fn detail_read_key(&self, route: &RecordRoute) -> Option<DetailKey> {
+        let key = match route.kind {
+            "lesson" => DetailKey::Lesson(route.id.clone()),
+            "messages" => DetailKey::Discussion(route.id.clone()),
+            "reports" => DetailKey::Report(route.id.clone()),
+            _ => return None,
+        };
+        (self.scope.as_ref() == Some(&route.scope)
+            && self.allowed(record_destination(route.kind))
+            && self.provider.reads_detail(key.resource()))
+        .then_some(key)
+    }
+
+    fn discussion(&self, id: &str) -> Option<&Discussion> {
+        if let Some(SchoolResource::Discussion(thread)) =
+            self.detail_resources.get(&DetailKey::Discussion(id.into()))
+        {
+            return Some(thread);
+        }
+        self.data
+            .as_ref()?
+            .discussions
+            .iter()
+            .find(|row| row.id == id)
+    }
+
     fn record_projection(&self, route: &RecordRoute) -> Option<Detail> {
         if self.scope.as_ref() != Some(&route.scope)
             || !self.allowed(record_destination(route.kind))
@@ -356,13 +409,26 @@ impl State {
         }
         let data = self.data.as_ref()?;
         let id = route.id.as_str();
+        let key = self.detail_read_key(route);
+        let resource = key.as_ref().and_then(|key| self.detail_resources.get(key));
         let mut detail = match route.kind {
             "lesson" => data
                 .timetable
                 .lessons
                 .iter()
                 .find(|row| row.id == id)
-                .map(|row| view::lesson_detail(row, &data.timetable)),
+                .map(|row| {
+                    if let Some(SchoolResource::LessonContent(content)) = resource {
+                        view::lesson_detail_with_content(
+                            row,
+                            &data.timetable,
+                            &content.content,
+                            &content.attachments,
+                        )
+                    } else {
+                        view::lesson_detail(row, &data.timetable)
+                    }
+                }),
             "homework" => data.homework.iter().find(|row| row.id == id).map(|row| {
                 let pending = self.optimistic_homework.get(id);
                 let can_write = self.can_write(WriteKind::Homework);
@@ -379,11 +445,16 @@ impl State {
                 let (period, subject) = id.split_once('/')?;
                 view::skill_detail(data, period, subject)
             }
-            "reports" => data
-                .reports
-                .iter()
-                .find(|row| row.period_id == id && row.published)
-                .map(|row| {
+            "reports" => {
+                let report = match resource {
+                    Some(SchoolResource::Report(report)) if report.published => Some(report),
+                    Some(SchoolResource::Report(_)) => None,
+                    _ => data
+                        .reports
+                        .iter()
+                        .find(|row| row.period_id == id && row.published),
+                };
+                report.map(|row| {
                     view::report_detail(
                         row,
                         self.period_options(PeriodTab::Reports)
@@ -391,9 +462,10 @@ impl State {
                             .find(|period| period.id == id),
                         self.files_allowed(),
                     )
-                }),
+                })
+            }
             "attendance" => view::attendance_detail(&data.attendance, id),
-            "messages" => data.discussions.iter().find(|row| row.id == id).map(|row| {
+            "messages" => self.discussion(id).map(|row| {
                 view::discussion_detail(row, self.can_write(WriteKind::Send), self.files_allowed())
             }),
             "news" => data.information.iter().find(|row| row.id == id).map(|row| {
@@ -404,8 +476,36 @@ impl State {
                 ));
                 view::article(row, self.can_write(WriteKind::Vote), pending)
             }),
+            "agenda" => data
+                .agenda
+                .iter()
+                .find(|row| row.id == id)
+                .map(view::agenda_detail),
+            "lesson-log" => data
+                .lesson_log
+                .iter()
+                .find(|row| row.id == id)
+                .map(view::lesson_log_detail),
+            "documents" => data
+                .documents
+                .iter()
+                .find(|row| row.id == id)
+                .map(view::school_document),
             _ => None,
         }?;
+        if let Some(state) = key.and_then(|key| self.reads.get(&ReadKey::Detail(key))) {
+            detail.loading = state.ticket.is_some();
+            if let Some(error) = state.error {
+                detail.status = t(error_key(error));
+                detail.retry = retryable(error);
+                if matches!(error, ProviderError::Forbidden | ProviderError::Unsupported) {
+                    detail.rows = Default::default();
+                    detail.attachments = Default::default();
+                    detail.body = SharedString::default();
+                    detail.action = SharedString::default();
+                }
+            }
+        }
         if !self.files_allowed() {
             detail.attachments = Default::default();
         }
@@ -430,18 +530,18 @@ impl State {
         let Some(info) = self.record_projection(&route) else {
             return false;
         };
-        if self.file.take().is_some() {
-            ui.global::<Session>().set_file_loading(false);
-        }
+        self.clear_file(ui);
         if matches!(kind, "reports" | "messages" | "news" | "grade") {
             self.detail_exit.stop();
             self.draft = None;
-            self.show_detail(ui, info.kind.clone(), info);
+            self.show_detail(ui, info);
             self.detail = Some(route);
         } else {
             self.sheets.push(Sheet::Record(route));
             self.show_sheet(ui, info);
         }
+        self.activate_reads(ui);
+        self.reproject_overlays(ui);
         if mark_read {
             let mutation = match kind {
                 "messages"
@@ -470,28 +570,58 @@ impl State {
         true
     }
 
-    fn show_detail(&self, ui: &App, kind: SharedString, info: Detail) {
+    fn show_detail(&self, ui: &App, info: Detail) {
         let session = ui.global::<Session>();
+        session.set_retained_detail_page(info.kind);
+        session.set_detail_page(info.kind);
         session.set_detail(info);
-        session.set_retained_detail_page(kind.clone());
-        session.set_detail_page(kind);
     }
 
     fn show_sheet(&self, ui: &App, info: Detail) {
         let session = ui.global::<Session>();
+        if info.kind == DetailKind::None {
+            if !session.get_sheet_open() {
+                return;
+            }
+            session.set_sheet_open(false);
+            if self.appearance.reduce_motion() {
+                session.set_sheet(Detail::default());
+            } else {
+                let weak = ui.as_weak();
+                self.sheet_exit.start(
+                    TimerMode::SingleShot,
+                    Duration::from_millis(250),
+                    move || {
+                        if let Some(ui) = weak.upgrade() {
+                            let session = ui.global::<Session>();
+                            if !session.get_sheet_open() {
+                                session.set_sheet(Detail::default());
+                                session.set_sheet_origin(Default::default());
+                            }
+                        }
+                    },
+                );
+            }
+            return;
+        }
+        self.sheet_exit.stop();
+        if !session.get_sheet_open() {
+            session.set_sheet_origin(session.get_action_origin());
+        }
         session.set_sheet(info);
-        session.set_sheet_open(!session.get_sheet().kind.is_empty());
+        session.set_sheet_open(true);
     }
 
     fn push_sheet(&mut self, ui: &App, route: Sheet) {
+        self.clear_file(ui);
         self.sheets.push(route);
         self.reproject_overlays(ui);
     }
 
     pub(super) fn reproject_overlays(&mut self, ui: &App) {
-        if let Some(detail) = &self.detail {
+        if let Some(detail) = self.detail.as_ref().filter(|_| self.draft.is_none()) {
             if let Some(info) = self.record_projection(detail) {
-                self.show_detail(ui, info.kind.clone(), info);
+                self.show_detail(ui, info);
             } else {
                 self.close_detail(ui, false);
             }
@@ -505,13 +635,20 @@ impl State {
                 .as_ref()
                 .and_then(|data| view::document(data, url)),
             Sheet::Recipient => Some(self.recipient_picker()),
-            Sheet::Scanner => Some(view::detail("scanner", "qr", t("setup-qr"))),
+            Sheet::Scanner => Some(view::detail(DetailKind::Scanner, "qr", t("setup-qr"))),
             Sheet::RemoveAccount => Some(Detail {
                 body: t("confirm-remove-account"),
                 action: t("remove-account"),
-                ..view::detail("remove-account", "bin", t("remove-account"))
+                ..view::detail(DetailKind::RemoveAccount, "bin", t("remove-account"))
             }),
         });
+        if sheet.is_none() && matches!(self.sheets.last(), Some(Sheet::Record(_))) {
+            self.sheets.pop();
+            self.clear_file(ui);
+            self.activate_reads(ui);
+            self.reproject_overlays(ui);
+            return;
+        }
         self.show_sheet(ui, sheet.unwrap_or_default());
         let session = ui.global::<Session>();
         session.set_sending(self.scope.as_ref().is_some_and(|scope| {
@@ -674,6 +811,10 @@ impl State {
                 (kind, key),
                 (WriteKind::Homework, ReadKey::Homework { .. })
                     | (WriteKind::Send | WriteKind::ReadThread, ReadKey::Messages)
+                    | (
+                        WriteKind::Send | WriteKind::ReadThread,
+                        ReadKey::Detail(DetailKey::Discussion(_))
+                    )
                     | (WriteKind::Vote | WriteKind::ReadNews, ReadKey::News)
             )
         }) {
@@ -691,13 +832,8 @@ impl State {
                 .detail
                 .as_ref()
                 .filter(|route| route.kind == "messages")
-                .and_then(|route| {
-                    self.data
-                        .as_ref()?
-                        .discussions
-                        .iter()
-                        .find(|row| row.id == route.id && !row.closed)
-                })
+                .and_then(|route| self.discussion(&route.id))
+                .filter(|thread| !thread.closed && !session.get_detail().action.is_empty())
             else {
                 return;
             };
@@ -723,12 +859,18 @@ impl State {
                 ..Draft::default()
             }
         };
-        self.detail = None;
         self.detail_exit.stop();
         self.compose_error = None;
         self.draft = Some(draft);
         self.sync_draft(ui);
-        self.show_detail(ui, "compose".into(), Detail::default());
+        self.show_detail(
+            ui,
+            Detail {
+                kind: DetailKind::Compose,
+                ..Detail::default()
+            },
+        );
+        self.activate_reads(ui);
         self.reproject_overlays(ui);
         if !reply && recipient.is_empty() && self.mode != Mode::Preview {
             self.start_recipient_read(ui);
@@ -776,7 +918,7 @@ impl State {
             } else {
                 SharedString::default()
             },
-            ..view::detail("picker", "people", t("choose-recipient"))
+            ..view::detail(DetailKind::Picker, "people", t("choose-recipient"))
         }
     }
 
@@ -800,16 +942,23 @@ impl State {
             self.sync_draft(ui);
             return;
         };
-        let valid_target = self.data.as_ref().is_some_and(|data| match &target {
-            MessageTarget::Recipient(id) => data
-                .teachers
-                .iter()
-                .any(|row| row.id == *id && row.can_message),
-            MessageTarget::Reply(id) => data
-                .discussions
-                .iter()
-                .any(|row| row.id == *id && !row.closed),
-        });
+        let valid_target = match &target {
+            MessageTarget::Recipient(id) => self.data.as_ref().is_some_and(|data| {
+                data.teachers
+                    .iter()
+                    .any(|row| row.id == *id && row.can_message)
+            }),
+            MessageTarget::Reply(id) => {
+                self.discussion(id).is_some_and(|row| !row.closed)
+                    && !self
+                        .reads
+                        .get(&ReadKey::Detail(DetailKey::Discussion(id.clone())))
+                        .and_then(|state| state.error)
+                        .is_some_and(|error| {
+                            matches!(error, ProviderError::Forbidden | ProviderError::Unsupported)
+                        })
+            }
+        };
         if !self.can_write(WriteKind::Send) || !valid_target {
             self.compose_error = Some("access-denied");
             self.sync_draft(ui);
@@ -827,10 +976,12 @@ impl State {
 
     pub(super) fn snack(&mut self, ui: &App, key: &'static str) {
         self.snackbar_id = Some(key);
-        ui.global::<Session>().set_snackbar(t(key));
+        let session = ui.global::<Session>();
+        session.set_snackbar(t(key));
+        session.set_snackbar_retry(false);
         let weak = ui.as_weak();
         self.snackbar
-            .start(TimerMode::SingleShot, Duration::from_secs(8), move || {
+            .start(TimerMode::SingleShot, self.snackbar_timeout, move || {
                 if let Some(ui) = weak.upgrade() {
                     ui.global::<Backend>()
                         .invoke_action("dismiss".into(), SharedString::default());
@@ -1210,7 +1361,8 @@ impl State {
             };
             if !reference.is_empty()
                 && (info.attachments.iter().any(|row| row.id == link)
-                    || info.kind == "thread" && info.rows.iter().any(|row| row.id == link))
+                    || info.kind == DetailKind::Thread
+                        && info.rows.iter().any(|row| row.id == link))
             {
                 self.open_file(ui, FileRequest::Attachment(reference.into()));
             }
@@ -1236,6 +1388,14 @@ impl State {
         }
     }
 
+    fn clear_file(&mut self, ui: &App) {
+        self.file = None;
+        self.file_request = None;
+        let session = ui.global::<Session>();
+        session.set_file_loading(false);
+        session.set_snackbar_retry(false);
+    }
+
     fn open_file(&mut self, ui: &App, file: FileRequest) {
         if !self.files_allowed() {
             return;
@@ -1248,6 +1408,7 @@ impl State {
         if self.file.is_some() {
             return;
         }
+        self.file_request = Some(file.clone());
         ui.global::<Session>().set_file_loading(true);
         self.file = Some(self.worker.start(
             ui,
@@ -1267,9 +1428,20 @@ impl State {
     pub(super) fn finish_file(&mut self, ui: &App, result: Result<String, ProviderError>) {
         ui.global::<Session>().set_file_loading(false);
         match result {
-            Ok(uri) if self.services.open_url(&uri).is_ok() => {}
-            Ok(_) => self.snack(ui, "open-failed"),
-            Err(error) => self.snack(ui, error_key(error)),
+            Ok(uri) => {
+                self.file_request = None;
+                if self.services.open_url(&uri).is_err() {
+                    self.snack(ui, "open-failed");
+                }
+            }
+            Err(error) => {
+                self.snack(ui, error_key(error));
+                if retryable(error) {
+                    ui.global::<Session>().set_snackbar_retry(true);
+                } else {
+                    self.file_request = None;
+                }
+            }
         }
     }
 
@@ -1287,10 +1459,25 @@ impl State {
                 self.snackbar_id = None;
                 self.snackbar.stop();
                 session.set_snackbar(SharedString::default());
+                session.set_snackbar_retry(false);
+                return;
+            }
+            "retry-file" if session.get_snackbar_retry() => {
+                if let Some(file) = self.file_request.take() {
+                    self.action(ui, "dismiss", "");
+                    self.open_file(ui, file);
+                }
                 return;
             }
             "setup" => {
                 self.setup(ui, id);
+                return;
+            }
+            "retry-discovery" if self.setup == "search" => {
+                let query = self.school_query.clone();
+                self.setup(ui, "search");
+                self.school_query = query;
+                self.render(ui);
                 return;
             }
             "establishment"
@@ -1388,6 +1575,9 @@ impl State {
                         "attendance",
                         "messages",
                         "news",
+                        "agenda",
+                        "lesson-log",
+                        "documents",
                     ]
                     .into_iter()
                     .find(|kind| *kind == page)
@@ -1408,9 +1598,33 @@ impl State {
                 self.open_link(ui, id);
                 return;
             }
+            "retry-detail" => {
+                let route = match self.sheets.last() {
+                    Some(Sheet::Record(route)) => Some(route),
+                    None => self.detail.as_ref(),
+                    _ => None,
+                };
+                if let Some(key) = route.and_then(|route| self.detail_read_key(route)) {
+                    let key = ReadKey::Detail(key);
+                    if self
+                        .reads
+                        .get(&key)
+                        .and_then(|state| state.error)
+                        .is_some_and(retryable)
+                    {
+                        self.start_read(ui, key, ReadMode::Force);
+                        self.reproject_overlays(ui);
+                    }
+                }
+                return;
+            }
             "detail-row" => self.detail_row(ui, id),
-            "detail-primary" => match id {
-                "homework" => {
+            "detail-primary" => match if session.get_sheet_open() {
+                session.get_sheet().kind
+            } else {
+                session.get_detail_page()
+            } {
+                DetailKind::Homework => {
                     if let Some(Sheet::Record(route)) = self.sheets.last().cloned() {
                         if route.kind == "homework" && self.scope.as_ref() == Some(&route.scope) {
                             self.toggle_homework(ui, &route.id);
@@ -1418,9 +1632,9 @@ impl State {
                     }
                     return;
                 }
-                "account" => self.setup(ui, "welcome"),
-                "thread" => self.compose(ui, "", true),
-                "report" => {
+                DetailKind::Account => self.setup(ui, "welcome"),
+                DetailKind::Thread => self.compose(ui, "", true),
+                DetailKind::Report => {
                     if let Some(route) = self.detail.clone().filter(|route| {
                         route.kind == "reports" && !session.get_detail().action.is_empty()
                     }) {
@@ -1431,7 +1645,7 @@ impl State {
                         }
                     }
                 }
-                "remove-account"
+                DetailKind::RemoveAccount
                     if matches!(self.sheets.last(), Some(Sheet::RemoveAccount))
                         && self.mode != Mode::Production =>
                 {
@@ -1452,7 +1666,7 @@ impl State {
     }
 }
 
-fn route_target(route: &SchoolRoute) -> (&'static str, &'static str, Option<&str>) {
+pub(super) fn route_target(route: &SchoolRoute) -> (&'static str, &'static str, Option<&str>) {
     match route {
         SchoolRoute::Home => ("home", "", None),
         SchoolRoute::Timetable { lesson, .. } => ("timetable", "lesson", lesson.as_deref()),
@@ -1467,6 +1681,9 @@ fn route_target(route: &SchoolRoute) -> (&'static str, &'static str, Option<&str
         SchoolRoute::Teachers => ("teachers", "", None),
         SchoolRoute::Identity => ("identity", "", None),
         SchoolRoute::Settings => ("settings", "", None),
+        SchoolRoute::Agenda(id) => ("agenda", "agenda", id.as_deref()),
+        SchoolRoute::LessonLog(id) => ("lesson-log", "lesson-log", id.as_deref()),
+        SchoolRoute::Documents(id) => ("documents", "documents", id.as_deref()),
     }
 }
 

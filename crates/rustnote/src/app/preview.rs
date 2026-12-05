@@ -38,6 +38,7 @@ impl State {
             "attendance-sheet" => "attendance",
             "thread" | "compose" => "messages",
             "article" => "news",
+            "document-sheet" => "documents",
             _ if view::DESTINATIONS.iter().any(|(id, _)| *id == name) => name,
             _ => "home",
         };
@@ -106,6 +107,9 @@ impl State {
             "article" => {
                 self.open_record(ui, "news", "news-0", false);
             }
+            "document-sheet" => {
+                self.open_record(ui, "documents", "document-0", false);
+            }
             "drawer" => session.set_drawer(true),
             "account" => self.sheets.push(Sheet::Account),
             "account-parent" => self.select_scope(ui, "parent".into(), None),
@@ -153,6 +157,10 @@ pub fn preview_pages() -> Vec<Shot> {
         "article",
         "menus",
         "teachers",
+        "agenda",
+        "lesson-log",
+        "documents",
+        "document-sheet",
         "identity",
         "settings",
         "account",

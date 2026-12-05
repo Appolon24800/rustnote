@@ -1,6 +1,6 @@
 import { Backend, Session, Tr } from "../viewmodels.slint";
 import { Palette, Shape, Spacing, Type, Motion } from "../m3/tokens.slint";
-import { ActionArea, Button, CheckBox, EmptyState, IconButton, Intro, Label, RecordRow, Symbol } from "../m3/components.slint";
+import { ActionArea, Button, ButtonStyle, CheckBox, EmptyState, IconButton, Intro, Label, RecordRow, Symbol } from "../m3/components.slint";
 
 export component Field inherits Rectangle {
     in property <string> hint;
@@ -19,6 +19,7 @@ export component Field inherits Rectangle {
     forward-focus: editor;
     min-width: 100px;
     min-height: (multiline ? 148px : 64px) + (error == "" ? 0px : support.min-height + 6px);
+    max-height: self.min-height;
     preferred-height: self.min-height;
     vertical-stretch: 0;
     property <bool> floating: editor.has-focus || text != "" || placeholder != "" || multiline;
@@ -32,7 +33,7 @@ export component Field inherits Rectangle {
     Rectangle {
         x: 11px; y: root.floating ? 0px : outline.y;
         width: min(parent.width - 32px, caption.preferred-width + 8px);
-        height: root.floating ? 16px : outline.height;
+        height: root.floating ? Type.label-medium-line : outline.height;
         background: root.floating ? Palette.surface-container-lowest : transparent;
         caption := Label {
             width: parent.width; height: parent.height;
@@ -144,7 +145,7 @@ export component Setup inherits Flickable {
                 item: { title: Tr.text("setup-address"), subtitle: Tr.text("choice-address"), icon: @image-url("../icons/link.svg"), tint: Palette.secondary };
                 opened(id) => { Backend.action("setup", "address"); }
             }
-            Button { label: Tr.text("open-demo"); style: 2; activated => { Backend.action("setup", "demo"); } }
+            Button { label: Tr.text("open-demo"); style: ButtonStyle.text; activated => { Backend.action("setup", "demo"); } }
         }
         if Session.setup == "search": VerticalLayout {
             spacing: 8px;
@@ -157,7 +158,11 @@ export component Setup inherits Flickable {
                     RecordRow { item: item; opened(id) => { Backend.action("establishment", id); } }
                 }
             }
-            if Session.searching || Session.establishments.length == 0: Label { text: Tr.text(Session.searching ? "searching-schools" : "school-no-results"); color: Palette.on-surface-variant; wrap: word-wrap; min-height: 44px; }
+            if Session.searching || (Session.setup-error == "" && Session.establishments.length == 0): Label { text: Tr.text(Session.searching ? "searching-schools" : "school-no-results"); color: Palette.on-surface-variant; wrap: word-wrap; min-height: 44px; }
+            if Session.setup-error != "": Button {
+                label: Tr.text("retry");
+                activated => { Backend.action("retry-discovery", ""); }
+            }
         }
         if Session.setup == "address": VerticalLayout {
             spacing: 12px;

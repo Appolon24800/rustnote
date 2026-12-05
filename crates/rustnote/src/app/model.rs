@@ -79,6 +79,46 @@ pub struct Lesson {
     pub attachments: Vec<Attachment>,
 }
 
+/// Lesson-log content fetched separately from a timetable row.
+#[derive(Clone, Debug)]
+pub struct LessonContent {
+    pub lesson_id: String,
+    pub content: String,
+    pub attachments: Vec<Attachment>,
+}
+
+/// A dated event visible in the school agenda.
+#[derive(Clone, Debug)]
+pub struct AgendaEvent {
+    pub id: String,
+    pub starts: NaiveDateTime,
+    pub ends: Option<NaiveDateTime>,
+    pub title: String,
+    pub location: String,
+    pub body: String,
+}
+
+/// A dated lesson-log entry that may exist independently of a timetable row.
+#[derive(Clone, Debug)]
+pub struct LessonLogEntry {
+    pub id: String,
+    pub date: NaiveDate,
+    pub subject: String,
+    pub title: String,
+    pub body: String,
+    pub attachments: Vec<Attachment>,
+}
+
+/// A published document with a durable record ID and an authenticated file or link.
+#[derive(Clone, Debug)]
+pub struct SchoolDocument {
+    pub id: String,
+    pub published: Option<NaiveDate>,
+    pub title: String,
+    pub body: String,
+    pub attachment: Attachment,
+}
+
 /// Clock boundaries for one school slot. Breaks can separate adjacent slots.
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct GridSlot {
@@ -377,4 +417,7 @@ pub struct SchoolData {
     pub information: Vec<Information>,
     pub menus: Vec<Menu>,
     pub teachers: Vec<TeachingStaff>,
+    pub agenda: Vec<AgendaEvent>,
+    pub lesson_log: Vec<LessonLogEntry>,
+    pub documents: Vec<SchoolDocument>,
 }

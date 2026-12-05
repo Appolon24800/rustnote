@@ -24,7 +24,7 @@ use slint::{ComponentHandle, SharedString, TimerMode};
 
 use crate::{
     platform::{self, Services},
-    ui::{App, Backend, Detail, HomeData, PageData, Session, Tr, WeekData},
+    ui::{App, Backend, Detail, DetailKind, HomeData, PageData, Session, Tr, WeekData},
 };
 
 pub use preview::{prepare_preview, preview_pages};
@@ -36,7 +36,7 @@ use self::{
     provider::*,
     strings::{count, t},
     theme::Appearance,
-    worker::{Response, Ticket, Worker},
+    worker::{DiscussionIndex, PreparedRead, Response, Ticket, Worker},
 };
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -95,10 +95,12 @@ struct State {
     scope_epoch: u64,
     data: Option<SchoolData>,
     reads: HashMap<ReadKey, ReadState>,
+    detail_resources: HashMap<DetailKey, SchoolResource>,
     writes: HashMap<(Scope, WriteKind, String), u64>,
     optimistic_homework: HashMap<String, bool>,
     uncertain_sends: HashSet<Scope>,
     file: Option<Ticket>,
+    file_request: Option<FileRequest>,
     destination: String,
     history: Vec<String>,
     periods: HashMap<PeriodTab, String>,
@@ -112,7 +114,7 @@ struct State {
     language: String,
     query: String,
     school_query: String,
-    discussion_search: HashMap<String, String>,
+    discussion_search: HashMap<String, DiscussionIndex>,
     setup: String,
     setup_method: String,
     setup_error: Option<&'static str>,
@@ -121,6 +123,8 @@ struct State {
     startup: Option<Ticket>,
     save_busy: bool,
     save_again: bool,
+    scroll_offset: f32,
+    scroll_save: slint::Timer,
     pending_route: Option<SchoolRoute>,
     pending_intent: Option<NotificationTarget>,
     establishments: Vec<(Establishment, String)>,
@@ -132,6 +136,8 @@ struct State {
     qr_code: String,
     snackbar: slint::Timer,
     snackbar_id: Option<&'static str>,
+    snackbar_timeout: Duration,
+    sheet_exit: slint::Timer,
     detail_exit: slint::Timer,
     navigation: slint::Timer,
     clock: slint::Timer,
@@ -162,10 +168,12 @@ impl State {
             scope_epoch: 0,
             data: None,
             reads: HashMap::new(),
+            detail_resources: HashMap::new(),
             writes: HashMap::new(),
             optimistic_homework: HashMap::new(),
             uncertain_sends: HashSet::new(),
             file: None,
+            file_request: None,
             destination: "home".into(),
             history: Vec::new(),
             periods: HashMap::new(),
@@ -188,6 +196,8 @@ impl State {
             startup: None,
             save_busy: false,
             save_again: false,
+            scroll_offset: 0.0,
+            scroll_save: slint::Timer::default(),
             pending_route: None,
             pending_intent: None,
             establishments: Vec::new(),
@@ -199,6 +209,8 @@ impl State {
             qr_code: String::new(),
             snackbar: slint::Timer::default(),
             snackbar_id: None,
+            snackbar_timeout: Duration::from_secs(8),
+            sheet_exit: slint::Timer::default(),
             detail_exit: slint::Timer::default(),
             navigation: slint::Timer::default(),
             clock: slint::Timer::default(),
@@ -346,12 +358,14 @@ impl State {
             .or_else(|| periods.first())
     }
 
-    fn week_key(&self, offset: i32) -> ReadKey {
+    fn week_range(&self, offset: i32) -> (NaiveDate, NaiveDate) {
         let first = timetable::week(self.today(), offset);
-        ReadKey::Timetable {
-            first,
-            last: first + Days::new(6),
-        }
+        (first, first + Days::new(6))
+    }
+
+    fn week_key(&self, offset: i32) -> ReadKey {
+        let (first, last) = self.week_range(offset);
+        ReadKey::Timetable { first, last }
     }
 
     fn requested(&self) -> Vec<ReadKey> {
@@ -399,10 +413,33 @@ impl State {
             "news" => vec![ReadKey::News],
             "menus" => vec![ReadKey::Menus(timetable::monday(self.today()))],
             "teachers" => vec![ReadKey::Teachers],
+            "agenda" | "lesson-log" => {
+                let (first, last) = self.week_range(self.week);
+                vec![if self.destination == "agenda" {
+                    ReadKey::Agenda { first, last }
+                } else {
+                    ReadKey::LessonLog { first, last }
+                }]
+            }
+            "documents" => vec![ReadKey::Documents],
             _ => Vec::new(),
         };
         if self.draft.is_some() && self.allowed("teachers") && !keys.contains(&ReadKey::Teachers) {
             keys.push(ReadKey::Teachers);
+        }
+        let detail = self
+            .detail
+            .as_ref()
+            .into_iter()
+            .chain(self.sheets.iter().filter_map(|sheet| match sheet {
+                Sheet::Record(route) => Some(route),
+                _ => None,
+            }));
+        for key in detail.filter_map(|route| self.detail_read_key(route)) {
+            let key = ReadKey::Detail(key);
+            if !keys.contains(&key) {
+                keys.push(key);
+            }
         }
         keys
     }
@@ -421,7 +458,12 @@ impl State {
         state.error = None;
         state.ticket = Some(self.worker.start(
             ui,
-            async move { provider.read(scope, read_key, mode).await },
+            async move {
+                provider
+                    .read(scope, read_key, mode)
+                    .await
+                    .map(PreparedRead::new)
+            },
             move |id, result| Response::Read(epoch, id, key, mode, Box::new(result)),
         ));
     }
@@ -457,10 +499,20 @@ impl State {
             ReadKey::Skills(_) => SchoolResource::Skills(Vec::new()),
             ReadKey::Reports(_) => SchoolResource::Reports(Vec::new()),
             ReadKey::Attendance => SchoolResource::Attendance(Attendance::default()),
-            ReadKey::Messages => SchoolResource::Messages(Vec::new()),
+            ReadKey::Messages => {
+                self.discussion_search.clear();
+                SchoolResource::Messages(Vec::new())
+            }
             ReadKey::News => SchoolResource::News(Vec::new()),
             ReadKey::Menus(_) => SchoolResource::Menus(Vec::new()),
             ReadKey::Teachers => SchoolResource::Teachers(Vec::new()),
+            ReadKey::Agenda { .. } => SchoolResource::Agenda(Vec::new()),
+            ReadKey::LessonLog { .. } => SchoolResource::LessonLog(Vec::new()),
+            ReadKey::Documents => SchoolResource::Documents(Vec::new()),
+            ReadKey::Detail(key) => {
+                self.detail_resources.remove(key);
+                return;
+            }
         };
         self.accept_resource(key, value);
     }
@@ -481,21 +533,18 @@ impl State {
             (ReadKey::Skills(_), SchoolResource::Skills(value)) => data.evaluations = value,
             (ReadKey::Reports(_), SchoolResource::Reports(value)) => data.reports = value,
             (ReadKey::Attendance, SchoolResource::Attendance(value)) => data.attendance = value,
-            (ReadKey::Messages, SchoolResource::Messages(value)) => {
-                self.discussion_search = value
-                    .iter()
-                    .map(|row| {
-                        (
-                            row.id.clone(),
-                            format!("{} {}", row.subject, row.correspondent).to_lowercase(),
-                        )
-                    })
-                    .collect();
-                data.discussions = value;
-            }
+            (ReadKey::Messages, SchoolResource::Messages(value)) => data.discussions = value,
             (ReadKey::News, SchoolResource::News(value)) => data.information = value,
             (ReadKey::Menus(_), SchoolResource::Menus(value)) => data.menus = value,
             (ReadKey::Teachers, SchoolResource::Teachers(value)) => data.teachers = value,
+            (ReadKey::Agenda { .. }, SchoolResource::Agenda(value)) => data.agenda = value,
+            (ReadKey::LessonLog { .. }, SchoolResource::LessonLog(value)) => {
+                data.lesson_log = value
+            }
+            (ReadKey::Documents, SchoolResource::Documents(value)) => data.documents = value,
+            (ReadKey::Detail(key), value) if detail_matches(key, &value) => {
+                self.detail_resources.insert(key.clone(), value);
+            }
             _ => return false,
         }
         true
@@ -539,7 +588,7 @@ impl State {
         id: u64,
         key: ReadKey,
         mode: ReadMode,
-        result: Result<Resource<SchoolResource>, ProviderError>,
+        result: Result<PreparedRead, ProviderError>,
     ) {
         let Some(state) = self.reads.get_mut(&key) else {
             return;
@@ -551,13 +600,19 @@ impl State {
         let previous = state.freshness;
         let mut error = None;
         match result {
-            Ok(resource) => {
+            Ok(PreparedRead {
+                resource,
+                discussions,
+            }) => {
                 if let Freshness::Stale { cause, .. } = resource.freshness {
                     error = cause;
                 }
                 // A replay of stored data must not replace a more recent response.
                 if resource.freshness.supersedes(previous) {
                     if self.accept_resource(&key, resource.data) {
+                        if key == ReadKey::Messages {
+                            self.discussion_search = discussions;
+                        }
                         self.reads.get_mut(&key).expect("active read").freshness =
                             Some(resource.freshness);
                     } else {
@@ -577,6 +632,10 @@ impl State {
                 self.clear_resource(&key);
             }
         }
+        if matches!(key, ReadKey::Detail(_)) {
+            self.reproject_overlays(ui);
+            return;
+        }
         self.activate_reads(ui);
         self.try_route(ui);
         self.render(ui);
@@ -585,13 +644,16 @@ impl State {
 
     fn render_status(&self, ui: &App) {
         let session = ui.global::<Session>();
-        let pending = self.reads.values().any(|status| status.ticket.is_some());
-        let available = self.reads.values().any(|status| status.freshness.is_some());
-        let errors = || self.reads.values().filter_map(|status| status.error);
+        let page_reads = || {
+            self.reads
+                .iter()
+                .filter_map(|(key, status)| (!matches!(key, ReadKey::Detail(_))).then_some(status))
+        };
+        let pending = page_reads().any(|status| status.ticket.is_some());
+        let available = page_reads().any(|status| status.freshness.is_some());
+        let errors = || page_reads().filter_map(|status| status.error);
         let error = errors().min_by_key(|error| error_key(*error));
-        let age = self
-            .reads
-            .values()
+        let age = page_reads()
             .filter_map(|status| status.freshness?.fetched_at())
             .min();
         let home = self.destination == "home";
@@ -604,9 +666,11 @@ impl State {
         });
         session.set_can_retry(errors().any(retryable));
         session.set_offline(
-            (available && errors().any(|error| error == ProviderError::Offline))
-                .then(|| t("no-network"))
-                .unwrap_or_default(),
+            if available && errors().any(|error| error == ProviderError::Offline) {
+                t("no-network")
+            } else {
+                SharedString::default()
+            },
         );
         session.set_resource_issue(if available || home && pending {
             errors()
@@ -660,6 +724,7 @@ impl State {
         self.scope = None;
         self.data = None;
         self.reads.clear();
+        self.detail_resources.clear();
         self.file = None;
         self.setup_ticket = None;
         self.optimistic_homework.clear();
@@ -668,6 +733,7 @@ impl State {
         self.history.clear();
         self.pending_route = None;
         self.clear_overlays(ui);
+        self.restore_scroll(ui, 0.0);
         self.day_list = false;
         self.filter = 0;
         self.query.clear();
@@ -767,6 +833,7 @@ impl State {
                     mode: startup.theme_mode.min(2),
                     seed: startup.theme_seed.filter(|i| *i < theme::SEEDS.len()),
                     reduced: startup.reduced_motion,
+                    system_reduced: self.appearance.system_reduced,
                 };
                 if let Some(language) = startup.language {
                     self.apply_locale(ui, &language);
@@ -783,13 +850,28 @@ impl State {
                     self.select_scope(ui, account, startup.child);
                     if self.scope.is_some() {
                         self.periods = startup.periods;
-                        if matches!(startup.route, Some(SchoolRoute::Timetable { .. })) {
+                        if matches!(
+                            startup.route,
+                            Some(
+                                SchoolRoute::Timetable { .. }
+                                    | SchoolRoute::Agenda(_)
+                                    | SchoolRoute::LessonLog(_)
+                            )
+                        ) {
                             self.week = startup.week_offset.clamp(-130, 130);
                             self.day = startup.day.min(6);
                             self.day_list = startup.day_list;
                         }
                         self.pending_route = startup.route;
+                        let restore_scroll = self.pending_route.as_ref().is_some_and(|route| {
+                            let (destination, _, _) = actions::route_target(route);
+                            self.allowed(destination)
+                        });
                         self.activate_route(ui, startup.filter);
+                        if restore_scroll {
+                            self.restore_scroll(ui, startup.scroll_offset);
+                            self.persist(ui);
+                        }
                     }
                 } else if !self.roster.is_empty() {
                     self.setup.clear();
@@ -848,12 +930,50 @@ impl State {
             theme_mode: self.appearance.mode,
             theme_seed: self.appearance.seed,
             reduced_motion: self.appearance.reduced,
+            scroll_offset: if can_restore { self.scroll_offset } else { 0.0 },
         };
         let provider = self.provider.clone();
         self.worker.detached(
             ui,
             async move { provider.save_startup(startup).await },
             |_, result| Response::Saved(result),
+        );
+    }
+
+    fn restore_scroll(&mut self, ui: &App, offset: f32) {
+        self.scroll_save.stop();
+        self.scroll_offset = if offset.is_finite() {
+            offset.clamp(0.0, 100_000.0)
+        } else {
+            0.0
+        };
+        let session = ui.global::<Session>();
+        session.set_scroll_offset(self.scroll_offset);
+        session.set_scrolled(self.scroll_offset > 0.0);
+    }
+
+    fn scroll(&mut self, ui: &App, offset: f32) {
+        if self.scope.is_none()
+            || !self.setup.is_empty()
+            || self.detail.is_some()
+            || self.draft.is_some()
+            || !self.sheets.is_empty()
+            || !offset.is_finite()
+        {
+            return;
+        }
+        self.scroll_offset = offset.clamp(0.0, 100_000.0);
+        ui.global::<Session>()
+            .set_scrolled(self.scroll_offset > 0.0);
+        let weak = ui.as_weak();
+        self.scroll_save.start(
+            TimerMode::SingleShot,
+            Duration::from_millis(250),
+            move || {
+                if let Some(ui) = weak.upgrade() {
+                    ui.global::<Backend>().invoke_save_position();
+                }
+            },
         );
     }
 
@@ -890,6 +1010,15 @@ impl State {
 
     fn apply_appearance(&self, ui: &App) {
         theme::apply(ui, self.services.as_ref(), &self.appearance);
+    }
+}
+
+fn detail_matches(key: &DetailKey, value: &SchoolResource) -> bool {
+    match (key, value) {
+        (DetailKey::Lesson(id), SchoolResource::LessonContent(content)) => id == &content.lesson_id,
+        (DetailKey::Discussion(id), SchoolResource::Discussion(thread)) => id == &thread.id,
+        (DetailKey::Report(id), SchoolResource::Report(report)) => id == &report.period_id,
+        _ => false,
     }
 }
 
@@ -942,6 +1071,15 @@ pub fn appearance_changed(ui: &App) {
     ui.global::<Backend>().invoke_appearance_changed();
 }
 
+/// Applies the current system motion preference and recommended snackbar timeout.
+/// Call on the Slint thread at launch and when the system preferences change.
+pub fn accessibility_changed(ui: &App, reduced_motion: bool, snackbar_timeout_ms: u32) {
+    ui.global::<Backend>().invoke_accessibility_changed(
+        reduced_motion,
+        snackbar_timeout_ms.min(i32::MAX as u32) as i32,
+    );
+}
+
 fn setup_controller(
     ui: &App,
     provider: Arc<dyn DataProvider>,
@@ -992,6 +1130,8 @@ fn setup_controller(
     callback!(on_back, [], State::back, false);
     callback!(on_select, [index], State::select);
     callback!(on_step, [offset], State::step);
+    callback!(on_scroll, [offset], State::scroll);
+    callback!(on_save_position, [], State::persist);
     callback!(
         on_finish_navigation,
         [page],
@@ -1030,6 +1170,18 @@ fn setup_controller(
             state.reproject_overlays(ui);
         }
     });
+    callback!(
+        on_accessibility_changed,
+        [reduced, timeout_ms],
+        |state: &mut State, ui, reduced, timeout_ms: i32| {
+            state.appearance.system_reduced = reduced;
+            state.snackbar_timeout = Duration::from_millis(timeout_ms.max(8_000) as u64);
+            if let Some(key) = state.snackbar_id {
+                state.snack(ui, key);
+            }
+            state.apply_appearance(ui);
+        }
+    );
     if mode == Mode::Preview {
         callback!(
             on_capture,

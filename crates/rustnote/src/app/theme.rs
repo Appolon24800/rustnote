@@ -17,6 +17,13 @@ pub struct Appearance {
     pub mode: usize,
     pub seed: Option<usize>,
     pub reduced: bool,
+    pub system_reduced: bool,
+}
+
+impl Appearance {
+    pub fn reduce_motion(&self) -> bool {
+        self.reduced || self.system_reduced
+    }
 }
 
 fn color(rgb: Rgb) -> Color {
@@ -37,7 +44,7 @@ pub fn apply(ui: &App, services: &dyn Services, settings: &Appearance) {
     };
     let active = ui.global::<Scheme>();
     let seed_color = color(seed);
-    ui.global::<Motion>().set_reduced(settings.reduced);
+    ui.global::<Motion>().set_reduced(settings.reduce_motion());
     if active.get_configured() && active.get_dark() == dark && active.get_seed() == seed_color {
         return;
     }

@@ -32,6 +32,9 @@ struct TestProvider {
     block_write: Notify,
     fail_news: AtomicBool,
     offline_news: AtomicBool,
+    detail_mode: AtomicUsize,
+    details_started: AtomicUsize,
+    details_ended: AtomicUsize,
 }
 
 struct EndRead<'a>(&'a AtomicUsize);
@@ -67,6 +70,10 @@ impl DataProvider for TestProvider {
         mock::now()
     }
 
+    fn reads_detail(&self, resource: DetailResource) -> bool {
+        resource == DetailResource::Lesson && self.detail_mode.load(Ordering::SeqCst) != 0
+    }
+
     fn read(
         &self,
         scope: Scope,
@@ -74,6 +81,28 @@ impl DataProvider for TestProvider {
         mode: ReadMode,
     ) -> Request<'_, Resource<SchoolResource>> {
         Box::pin(async move {
+            if let ReadKey::Detail(DetailKey::Lesson(id)) = &key {
+                if mode == ReadMode::CacheOnly {
+                    return Err(ProviderError::CacheMiss);
+                }
+                let _finished = EndRead(&self.details_ended);
+                self.details_started.fetch_add(1, Ordering::SeqCst);
+                if self.detail_mode.load(Ordering::SeqCst) == 3 {
+                    std::future::pending::<()>().await;
+                }
+                let lesson_id = if self.detail_mode.load(Ordering::SeqCst) == 1 {
+                    "unrequested-lesson".into()
+                } else {
+                    id.clone()
+                };
+                return Ok(Resource::fresh(SchoolResource::LessonContent(
+                    LessonContent {
+                        lesson_id,
+                        content: "Loaded separately".into(),
+                        attachments: Vec::new(),
+                    },
+                )));
+            }
             if key == ReadKey::News && self.offline_news.load(Ordering::SeqCst) {
                 if mode != ReadMode::CacheOnly {
                     return Err(ProviderError::Offline);
@@ -180,6 +209,9 @@ fn injected_controller_keeps_school_scopes_and_terminal_outcomes_separate() {
         block_write: Notify::new(),
         fail_news: AtomicBool::new(false),
         offline_news: AtomicBool::new(false),
+        detail_mode: AtomicUsize::new(0),
+        details_started: AtomicUsize::new(0),
+        details_ended: AtomicUsize::new(0),
     });
     let headless = Headless::new(1.0).unwrap();
     let ui = headless.ui();
@@ -341,7 +373,7 @@ fn injected_controller_keeps_school_scopes_and_terminal_outcomes_separate() {
     let original = session.get_sheet().summary;
     act("detail-row", "language/en");
     assert_eq!(ui.global::<Tr>().get_lang(), "en");
-    assert_eq!(session.get_sheet().kind, "lesson");
+    assert_eq!(session.get_sheet().kind, DetailKind::Lesson);
     assert_ne!(session.get_sheet().summary, original);
     assert!(session.get_sheet().summary.contains("Thursday"));
     assert!(backend.invoke_back());
@@ -355,7 +387,7 @@ fn injected_controller_keeps_school_scopes_and_terminal_outcomes_separate() {
     };
     deliver_notification(ui, &target).unwrap();
     until(&headless, || {
-        loaded() && session.get_detail_page() == "thread"
+        loaded() && session.get_detail_page() == DetailKind::Thread
     });
     assert_eq!(session.get_name(), "Léa Martin");
     assert_eq!(
@@ -363,7 +395,7 @@ fn injected_controller_keeps_school_scopes_and_terminal_outcomes_separate() {
         "Préparation du conseil de classe"
     );
     act("detail-primary", "thread");
-    assert_eq!(session.get_detail_page(), "compose");
+    assert_eq!(session.get_detail_page(), DetailKind::Compose);
     headless.advance(32);
     for y in [278.0, 310.0, 340.0, 375.0] {
         let position = LogicalPosition::new(86.0, y);
@@ -395,17 +427,23 @@ fn injected_controller_keeps_school_scopes_and_terminal_outcomes_separate() {
     assert_eq!(outcome, WindowEventDispatchResult::Accepted);
     assert_eq!(
         session.get_detail_page(),
-        "thread",
+        DetailKind::Thread,
         "Back should reopen the reply's source"
     );
     assert!(backend.invoke_back());
     assert!(backend.invoke_back());
     assert_eq!(session.get_destination(), "home");
-    assert!(!backend.invoke_back());
+    let root_back = ui
+        .window()
+        .dispatch_event_with_result(WindowEvent::KeyPressed {
+            text: Key::Back.into(),
+        })
+        .unwrap();
+    assert_eq!(root_back, WindowEventDispatchResult::Rejected);
 
     deliver_notification(ui, &target).unwrap();
     until(&headless, || {
-        loaded() && session.get_detail_page() == "thread"
+        loaded() && session.get_detail_page() == DetailKind::Thread
     });
     act("detail-primary", "thread");
     backend.invoke_edit("message".into(), "Please confirm the date.".into());
@@ -436,6 +474,103 @@ fn injected_controller_keeps_school_scopes_and_terminal_outcomes_separate() {
     assert!(page.get_rows().row_count() > 0);
     until(&headless, || loaded() && session.get_offline().is_empty());
     assert!(session.get_cache_age().is_empty());
+
+    provider.detail_mode.store(1, Ordering::SeqCst);
+    backend.invoke_navigate("timetable".into());
+    until(&headless, || {
+        loaded() && ui.global::<WeekData>().get_slots().row_count() > 5
+    });
+    act("lesson", "l0-3-1");
+    until(&headless, || session.get_sheet().retry);
+    assert_ne!(session.get_sheet().body, "Loaded separately");
+    assert!(!session.get_sheet().loading);
+    provider.detail_mode.store(2, Ordering::SeqCst);
+    act("retry-detail", "");
+    until(&headless, || {
+        session.get_sheet().body == "Loaded separately"
+    });
+    assert!(!session.get_sheet().retry);
+    assert!(backend.invoke_back());
+
+    provider.detail_mode.store(3, Ordering::SeqCst);
+    act("lesson", "l0-3-1");
+    until(&headless, || {
+        provider.details_started.load(Ordering::SeqCst) == 3
+    });
+    assert!(session.get_sheet().loading);
+    let sheet_back = ui
+        .window()
+        .dispatch_event_with_result(WindowEvent::KeyPressed {
+            text: Key::Back.into(),
+        })
+        .unwrap();
+    assert_eq!(sheet_back, WindowEventDispatchResult::Accepted);
+    until(&headless, || {
+        provider.details_ended.load(Ordering::SeqCst) == 3
+    });
+    assert!(!session.get_sheet_open());
+}
+
+#[test]
+fn generated_text_color_pairs_meet_normal_text_contrast() {
+    use material_colors::{color::Rgb, theme::ThemeBuilder};
+
+    fn luminance(color: Rgb) -> f64 {
+        let channel = |value| {
+            let value = f64::from(value) / 255.0;
+            if value <= 0.04045 {
+                value / 12.92
+            } else {
+                ((value + 0.055) / 1.055).powf(2.4)
+            }
+        };
+        0.2126 * channel(color.red) + 0.7152 * channel(color.green) + 0.0722 * channel(color.blue)
+    }
+
+    for seed in theme::SEEDS
+        .into_iter()
+        .chain([0x000000, 0xFFFFFF, 0xFF0000, 0x00FF00])
+    {
+        let seed = Rgb::new((seed >> 16) as u8, (seed >> 8) as u8, seed as u8);
+        let schemes = ThemeBuilder::with_source(seed).build().schemes;
+        for roles in [schemes.light, schemes.dark] {
+            for (background, foreground) in [
+                (roles.surface, roles.on_surface),
+                (roles.surface, roles.on_surface_variant),
+                (roles.primary, roles.on_primary),
+                (roles.primary_container, roles.on_primary_container),
+                (roles.secondary_container, roles.on_secondary_container),
+                (roles.tertiary_container, roles.on_tertiary_container),
+                (roles.error_container, roles.on_error_container),
+                (roles.inverse_surface, roles.inverse_on_surface),
+            ] {
+                let background = luminance(background);
+                let foreground = luminance(foreground);
+                let ratio =
+                    (background.max(foreground) + 0.05) / (background.min(foreground) + 0.05);
+                assert!(
+                    ratio >= 4.5,
+                    "Text contrast is {ratio:.2} for seed {seed:?}"
+                );
+            }
+        }
+    }
+}
+
+#[test]
+fn school_numbers_format_with_the_selected_locale() {
+    let _locale = LOCALE.lock().unwrap();
+    for (locale, grouped, fractional) in [
+        ("en", "1,234", "12,345.5"),
+        ("es", "1234", "12.345,5"),
+        ("fr", "1\u{202f}234", "12\u{202f}345,5"),
+        ("it", "1.234", "12.345,5"),
+    ] {
+        assert!(pronote_i18n::set_locale(locale));
+        assert_eq!(strings::number(1234.0, 0), grouped);
+        assert_eq!(strings::decimal(12345.5), fractional);
+    }
+    assert!(pronote_i18n::set_locale("fr"));
 }
 
 #[test]

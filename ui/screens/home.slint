@@ -1,140 +1,145 @@
-import { Backend, HomeData, Session, Tr } from "../viewmodels.slint";
+import { ListView } from "std-widgets.slint";
+import { Backend, Entry, HomeData, Session, Tr } from "../viewmodels.slint";
 import { Palette, Shape, Spacing, Type } from "../m3/tokens.slint";
-import { ActionArea, Badge, Button, Heading, IconButton, Label, RecordRow, Symbol } from "../m3/components.slint";
+import { ActionArea, Badge, Button, ButtonStyle, Heading, IconButton, Label, RecordRow, Symbol } from "../m3/components.slint";
 
 export component Home inherits SwipeGestureHandler {
     handle-swipe-down: contents.content-y >= 0px;
     swiped => {
         if self.current-position.y - self.pressed-position.y > 55px { Backend.refresh(); }
     }
-    contents := Flickable {
-        mouse-drag-pan-enabled: true;
-        content-width: self.width;
-        content-height: max(self.height, page.preferred-height);
-        page := VerticalLayout {
-            x: 0; y: 0; width: contents.width; height: self.preferred-height;
+    contents := ListView {
+        vertical-scrollbar-policy: always-off;
+        content-y: -min(Session.scroll-offset * 1px, max(0px, self.content-height - self.height));
+        scrolled => { Backend.scroll(-self.content-y / 1px); }
+        for row in HomeData.lessons.length + 3: VerticalLayout {
             padding-left: Spacing.l; padding-right: Spacing.l;
-            padding-top: Spacing.s; padding-bottom: Spacing.xl;
-            spacing: 10px;
-            Rectangle {
-                min-height: max(186px, hero.min-height);
-                border-radius: Shape.extra-large;
-                background: @linear-gradient(112deg, Palette.primary 0%, Palette.primary 54%, Palette.primary.mix(Palette.tertiary, 29%) 100%);
-                clip: true;
+            if row == 0: VerticalLayout {
+                padding-top: Spacing.s; padding-bottom: 10px;
                 Rectangle {
-                    width: 204px; height: 204px; x: parent.width - 128px; y: -59px;
-                    border-radius: Shape.full; border-width: 1px;
-                    border-color: Palette.on-primary.with-alpha(0.28);
-                }
-                Rectangle {
-                    width: 154px; height: 154px; x: parent.width - 91px; y: -45px;
-                    border-radius: Shape.full; border-width: 1px;
-                    border-color: Palette.on-primary.with-alpha(0.28);
-                }
-                Rectangle {
-                    width: 130px; height: 130px; x: parent.width - 93px; y: 30px;
+                    min-height: max(186px, hero.min-height);
                     border-radius: Shape.extra-large;
-                    background: Palette.on-primary.with-alpha(0.08);
-                }
-                if parent.width > 330px: Rectangle {
-                    width: 78px; height: 82px; x: parent.width - 85px; y: 41px;
-                    border-radius: Shape.large;
-                    background: Palette.on-primary.with-alpha(0.15);
-                    border-width: 1px; border-color: Palette.on-primary.with-alpha(0.24);
-                    Symbol { x: 16px; y: 14px; glyph: @image-url("../icons/calendar.svg"); ink: Palette.on-primary; width: 46px; height: 46px; }
-                }
-                hero := VerticalLayout {
-                    padding: Spacing.xl;
-                    spacing: 8px;
-                    Label { text: HomeData.date; color: Palette.on-primary; font-size: Type.label-medium; font-weight: 600; letter-spacing: 0.6px; }
-                    Label { text: HomeData.greeting; color: Palette.on-primary; font-size: Type.headline-large; font-weight: 700; wrap: word-wrap; }
-                    Label { text: Session.establishment + "  ·  " + Session.class-name; color: Palette.on-primary; font-size: Type.body-medium; wrap: word-wrap; }
-                    Rectangle { min-height: 4px; vertical-stretch: 1; }
-                    if HomeData.show-timetable: HorizontalLayout {
-                        alignment: start;
-                        ActionArea {
-                            min-height: 48px; min-width: 160px; border-radius: Shape.full;
-                            background: Palette.on-primary.with-alpha(0.14);
-                            ink: Palette.on-primary;
-                            description: Tr.text("view-timetable");
-                            activated => { Backend.navigate("timetable"); }
-                            HorizontalLayout {
-                                padding-left: 12px; padding-right: 12px; spacing: 8px; alignment: center;
-                                Rectangle { width: 18px; Symbol { x: 0; y: (parent.height - self.height)/2; width: 18px; height: 18px; glyph: @image-url("../icons/calendar.svg"); ink: Palette.on-primary; } }
-                                Label { text: Tr.text("view-timetable"); font-size: Type.label-medium; font-weight: 700; color: Palette.on-primary; }
+                    background: @linear-gradient(112deg, Palette.primary 0%, Palette.primary 54%, Palette.primary.mix(Palette.tertiary, 29%) 100%);
+                    clip: true;
+                    Rectangle {
+                        width: 204px; height: 204px; x: parent.width - 128px; y: -59px;
+                        border-radius: Shape.full; border-width: 1px;
+                        border-color: Palette.on-primary.with-alpha(0.28);
+                    }
+                    Rectangle {
+                        width: 154px; height: 154px; x: parent.width - 91px; y: -45px;
+                        border-radius: Shape.full; border-width: 1px;
+                        border-color: Palette.on-primary.with-alpha(0.28);
+                    }
+                    Rectangle {
+                        width: 130px; height: 130px; x: parent.width - 93px; y: 30px;
+                        border-radius: Shape.extra-large;
+                        background: Palette.on-primary.with-alpha(0.08);
+                    }
+                    if parent.width > 330px: Rectangle {
+                        width: 78px; height: 82px; x: parent.width - 85px; y: 41px;
+                        border-radius: Shape.large;
+                        background: Palette.on-primary.with-alpha(0.15);
+                        border-width: 1px; border-color: Palette.on-primary.with-alpha(0.24);
+                        Symbol { x: 16px; y: 14px; glyph: @image-url("../icons/calendar.svg"); ink: Palette.on-primary; width: 46px; height: 46px; }
+                    }
+                    hero := VerticalLayout {
+                        padding: Spacing.xl;
+                        spacing: 8px;
+                        Label { text: HomeData.date; color: Palette.on-primary; font-size: Type.label-medium; font-weight: 600; letter-spacing: 0.6px; }
+                        Label { text: HomeData.greeting; color: Palette.on-primary; font-size: Type.headline-large; font-weight: 700; wrap: word-wrap; }
+                        Label { text: Session.establishment + "  ·  " + Session.class-name; color: Palette.on-primary; font-size: Type.body-medium; wrap: word-wrap; }
+                        Rectangle { min-height: 4px; vertical-stretch: 1; }
+                        if HomeData.show-timetable: HorizontalLayout {
+                            alignment: start;
+                            ActionArea {
+                                min-height: 48px; min-width: 160px; border-radius: Shape.full;
+                                background: Palette.on-primary.with-alpha(0.14);
+                                ink: Palette.on-primary;
+                                description: Tr.text("view-timetable");
+                                activated => { Backend.navigate("timetable"); }
+                                HorizontalLayout {
+                                    padding-left: 12px; padding-right: 12px; spacing: 8px; alignment: center;
+                                    Rectangle { width: 18px; Symbol { x: 0; y: (parent.height - self.height)/2; width: 18px; height: 18px; glyph: @image-url("../icons/calendar.svg"); ink: Palette.on-primary; } }
+                                    Label { text: Tr.text("view-timetable"); font-size: Type.label-medium; font-weight: 700; color: Palette.on-primary; }
+                                }
                             }
                         }
                     }
                 }
             }
-            if HomeData.show-timetable: Heading { title: Tr.text("today-lessons"); action-label: Tr.text("see-all"); activated => { Backend.navigate("timetable"); } }
-            if HomeData.show-timetable && HomeData.lessons.length == 0: Label {
-                text: HomeData.lessons-hint; wrap: word-wrap; color: Palette.on-surface-variant;
+            if row == 1: VerticalLayout {
+                if HomeData.show-timetable: Heading { title: Tr.text("today-lessons"); action-label: Tr.text("see-all"); activated => { Backend.navigate("timetable"); } }
+                if HomeData.show-timetable && HomeData.lessons.length == 0: Label {
+                    text: HomeData.lessons-hint; wrap: word-wrap; color: Palette.on-surface-variant;
+                }
             }
-            if HomeData.lessons.length > 0: Rectangle {
-                border-radius: Shape.extra-large;
+            if row >= 2 && row < HomeData.lessons.length + 2: Rectangle {
+                min-height: lesson.min-height;
+                border-radius: Shape.medium;
                 background: Palette.surface-container-low;
-                min-height: timeline.min-height;
-                preferred-height: timeline.min-height;
-                timeline := VerticalLayout {
-                    padding-top: 6px; padding-bottom: 6px; padding-left: 8px; padding-right: 8px;
-                    for item[index] in HomeData.lessons: ActionArea {
-                        property <bool> wrap-row: Type.scale > 1.15 || self.width < 310px;
-                        min-height: max(56px, lesson-text.min-height + 12px);
-                        border-radius: Shape.medium;
-                        background: item.state == 3 ? Palette.primary-container : transparent;
-                        ink: item.state == 3 ? Palette.on-primary-container : Palette.on-surface;
-                        description: item.title + " " + item.subtitle + " " + item.tag;
-                        activated => { Backend.action("lesson", item.id); }
-                        HorizontalLayout {
-                            padding-left: 8px; padding-right: 8px; spacing: 8px;
-                            Label { min-width: 39px; text: item.value; color: item.state == 3 ? Palette.on-primary-container : Palette.on-surface-variant; font-size: Type.label-medium; font-weight: 700; }
+                lesson := ActionArea {
+                        captures-origin: true;
+                    property <int> index: row - 2;
+                    property <Entry> item: HomeData.lessons[index];
+                    property <bool> wrap-row: Type.scale > 1.15 || root.width < 370px;
+                    min-height: max(56px, lesson-text.min-height + 12px);
+                    border-radius: Shape.medium;
+                    background: item.highlighted ? Palette.primary-container : transparent;
+                    ink: item.highlighted ? Palette.on-primary-container : Palette.on-surface;
+                    description: item.title + " " + item.subtitle + " " + item.tag;
+                    activated => { Backend.action("lesson", item.id); }
+                    HorizontalLayout {
+                        padding-left: 8px; padding-right: 8px; spacing: 8px;
+                        Label { min-width: 39px; text: item.value; color: item.highlighted ? Palette.on-primary-container : Palette.on-surface-variant; font-size: Type.label-medium; font-weight: 700; }
+                        Rectangle {
+                            width: 11px;
                             Rectangle {
-                                width: 11px;
-                                Rectangle {
-                                    x: 5px; y: index == 0 ? parent.height / 2 : 0px; width: 1px;
-                                    height: index == 0 || index == HomeData.lessons.length - 1 ? parent.height / 2 : parent.height;
-                                    visible: HomeData.lessons.length > 1;
-                                    background: Palette.outline-variant;
-                                }
-                                Rectangle { x: 2px; y: (parent.height - self.height) / 2; width: 7px; height: 7px; border-radius: Shape.full; background: item.state == 2 ? Palette.outline : item.tint; }
+                                x: 5px; y: index == 0 ? parent.height / 2 : 0px; width: 1px;
+                                height: index == 0 || index == HomeData.lessons.length - 1 ? parent.height / 2 : parent.height;
+                                visible: HomeData.lessons.length > 1;
+                                background: Palette.outline-variant;
                             }
-                            lesson-text := VerticalLayout {
-                                horizontal-stretch: 1; alignment: center; spacing: 2px;
-                                Label { text: item.title; color: item.state == 3 ? Palette.on-primary-container : item.state == 2 ? Palette.on-surface-variant : Palette.on-surface; font-size: Type.title-small; font-weight: 700; wrap: wrap-row ? word-wrap : no-wrap; }
-                                Label { text: item.subtitle; color: item.state == 3 ? Palette.on-primary-container : Palette.on-surface-variant; font-size: Type.body-small; wrap: wrap-row ? word-wrap : no-wrap; }
-                                if wrap-row && item.tag != "": Label {
-                                    text: item.tag; color: item.state == 2 ? Palette.error : item.state == 3 ? Palette.on-primary-container : Palette.primary;
-                                    font-size: Type.label-small; font-weight: 600; wrap: word-wrap;
-                                }
-                            }
-                            if !wrap-row && item.tag != "": VerticalLayout { alignment: center; Badge { label: item.tag; critical: item.state == 2; } }
+                            Rectangle { x: 2px; y: (parent.height - self.height) / 2; width: 7px; height: 7px; border-radius: Shape.full; background: item.critical ? Palette.outline : item.tint; }
                         }
+                        lesson-text := VerticalLayout {
+                            horizontal-stretch: 1; alignment: center; spacing: 2px;
+                            Label { text: item.title; color: item.highlighted ? Palette.on-primary-container : item.critical ? Palette.on-surface-variant : Palette.on-surface; font-size: Type.title-small; font-weight: 700; wrap: wrap-row ? word-wrap : no-wrap; overflow: wrap-row ? clip : elide; }
+                            Label { text: item.subtitle; color: item.highlighted ? Palette.on-primary-container : Palette.on-surface-variant; font-size: Type.body-small; wrap: wrap-row ? word-wrap : no-wrap; overflow: wrap-row ? clip : elide; }
+                            if wrap-row && item.tag != "": Label {
+                                text: item.tag; color: item.critical ? Palette.error : item.highlighted ? Palette.on-primary-container : Palette.primary;
+                                font-size: Type.label-small; font-weight: 600; wrap: word-wrap;
+                            }
+                        }
+                        if !wrap-row && item.tag != "": VerticalLayout { alignment: center; Badge { label: item.tag; critical: item.critical; } }
                     }
                 }
             }
-            if HomeData.show-homework: Heading { title: Tr.text("next-homework"); action-label: Tr.text("see-all"); activated => { Backend.navigate("homework"); } }
-            if HomeData.show-homework && HomeData.homework.length == 0: Label {
-                text: HomeData.homework-hint; wrap: word-wrap; color: Palette.on-surface-variant;
+            if row == HomeData.lessons.length + 2: VerticalLayout {
+                spacing: 10px; padding-top: 10px; padding-bottom: Spacing.xl;
+                if HomeData.show-homework: Heading { title: Tr.text("next-homework"); action-label: Tr.text("see-all"); activated => { Backend.navigate("homework"); } }
+                if HomeData.show-homework && HomeData.homework.length == 0: Label {
+                    text: HomeData.homework-hint; wrap: word-wrap; color: Palette.on-surface-variant;
+                }
+                for item in HomeData.homework: RecordRow {
+                    item: item;
+                    opened(id) => { Backend.action("homework", id); }
+                }
+                if HomeData.show-grades: Heading { title: Tr.text("latest-grades"); action-label: Tr.text("see-all"); activated => { Backend.navigate("grades"); } }
+                if HomeData.show-grades && HomeData.grades.length == 0: Label {
+                    text: HomeData.grades-hint; wrap: word-wrap; color: Palette.on-surface-variant;
+                }
+                for item in HomeData.grades: RecordRow {
+                    item: item;
+                    opened(id) => { Backend.action("grade", id); }
+                }
+                if HomeData.updates.length > 0: Heading { title: Tr.text("school-updates"); }
+                for item in HomeData.updates: RecordRow {
+                    item: item;
+                    opened(id) => { Backend.navigate(id); }
+                }
+                Button { label: Tr.text("refresh"); style: ButtonStyle.text; has-icon: true; glyph: @image-url("../icons/refresh.svg"); activated => { Backend.refresh(); } }
             }
-            for item in HomeData.homework: RecordRow {
-                item: item;
-                opened(id) => { Backend.action("homework", id); }
-            }
-            if HomeData.show-grades: Heading { title: Tr.text("latest-grades"); action-label: Tr.text("see-all"); activated => { Backend.navigate("grades"); } }
-            if HomeData.show-grades && HomeData.grades.length == 0: Label {
-                text: HomeData.grades-hint; wrap: word-wrap; color: Palette.on-surface-variant;
-            }
-            for item in HomeData.grades: RecordRow {
-                item: item;
-                opened(id) => { Backend.action("grade", id); }
-            }
-            if HomeData.updates.length > 0: Heading { title: Tr.text("school-updates"); }
-            for item in HomeData.updates: RecordRow {
-                item: item;
-                opened(id) => { Backend.navigate(id); }
-            }
-            Button { label: Tr.text("refresh"); style: 2; has-icon: true; glyph: @image-url("../icons/refresh.svg"); activated => { Backend.refresh(); } }
         }
     }
 }

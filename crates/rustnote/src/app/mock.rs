@@ -748,6 +748,29 @@ pub fn snapshot(scope: &Scope) -> SchoolData {
         information: information(),
         menus: menus(),
         teachers: teachers(),
+        agenda: vec![AgendaEvent {
+            id: "event-0".into(),
+            starts: at(today(), 15, 30),
+            ends: Some(at(today(), 16, 15)),
+            title: "Atelier de lecture".into(),
+            location: "CDI".into(),
+            body: "Apportez un livre pour le présenter au groupe.".into(),
+        }],
+        lesson_log: vec![LessonLogEntry {
+            id: "log-0".into(),
+            date: today(),
+            subject: "Français".into(),
+            title: "Étude de la scène d'exposition".into(),
+            body: "Identifier les personnages et les enjeux du dialogue.".into(),
+            attachments: vec![attachment("Support de cours.pdf", "documents/lecture.pdf")],
+        }],
+        documents: vec![SchoolDocument {
+            id: "document-0".into(),
+            published: Some(today()),
+            title: "Calendrier des rencontres".into(),
+            body: "Les horaires des rencontres parents-professeurs.".into(),
+            attachment: attachment("Calendrier.pdf", "documents/rencontres.pdf"),
+        }],
     };
     if scope.account == "student" && scope.child == "lea" {
         return data;
@@ -807,6 +830,9 @@ impl DataProvider for MockProvider {
         if mode == ReadMode::CacheOnly {
             return Box::pin(async { Err(ProviderError::CacheMiss) });
         }
+        if matches!(key, ReadKey::Detail(_)) {
+            return Box::pin(async { Err(ProviderError::Unsupported) });
+        }
         self.response(move || {
             let mut records = self.records.lock().expect("demo records");
             let data = records
@@ -858,6 +884,22 @@ impl DataProvider for MockProvider {
                 ReadKey::News => SchoolResource::News(data.information.clone()),
                 ReadKey::Menus(_) => SchoolResource::Menus(data.menus.clone()),
                 ReadKey::Teachers => SchoolResource::Teachers(data.teachers.clone()),
+                ReadKey::Agenda { first, last } => SchoolResource::Agenda(
+                    data.agenda
+                        .iter()
+                        .filter(|item| (first..=last).contains(&item.starts.date()))
+                        .cloned()
+                        .collect(),
+                ),
+                ReadKey::LessonLog { first, last } => SchoolResource::LessonLog(
+                    data.lesson_log
+                        .iter()
+                        .filter(|item| (first..=last).contains(&item.date))
+                        .cloned()
+                        .collect(),
+                ),
+                ReadKey::Documents => SchoolResource::Documents(data.documents.clone()),
+                ReadKey::Detail(_) => unreachable!("demo supplies details in list records"),
             }
         })
     }

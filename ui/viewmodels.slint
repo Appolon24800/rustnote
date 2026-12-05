@@ -3,18 +3,22 @@ export struct Choice { key: string, label: string, icon: image, badge: string }
 export struct Day { label: string, number: string, today: bool }
 export struct Entry {
     id: string, group: string, title: string, subtitle: string, meta: string,
-    value: string, tag: string, icon: image, tint: color, state: int, checked: bool, levels: [int], toggle: bool, pending: bool,
+    value: string, tag: string, icon: image, tint: color, highlighted: bool, critical: bool, checked: bool, levels: [int], toggle: bool, pending: bool,
     bubble: bool, outgoing: bool,
 }
+export enum LessonDisplayStatus { scheduled, modified, cancelled }
 export struct Slot {
     id: string, title: string, room: string, label: string, column: int, start: float,
-    duration: float, tint: color, state: int, lane: int, lanes: int,
+    duration: float, tint: color, status: LessonDisplayStatus, lane: int, lanes: int,
 }
 export struct Tick { label: string, offset: float }
 export struct Point { x: float, y: float, label: string }
+export struct Bounds { x: length, y: length, width: length, height: length, radius: length }
+export enum DetailKind { none, compose, account, picker, scanner, remove-account, lesson, homework, grade, skill, report, attendance, thread, article, about, document, agenda, lesson-log, documents }
 export struct Detail {
-    kind: string, title: string, subtitle: string, summary: string, lead: string, body: string,
+    kind: DetailKind, title: string, subtitle: string, summary: string, lead: string, body: string,
     symbol: image, tint: color, action: string, checked: bool, pending: bool, rows: [Entry],
+    loading: bool, status: string, retry: bool,
     points: [Point], attachments: [Entry],
 }
 
@@ -39,6 +43,9 @@ export global Backend {
     callback retry();
     callback notification(string);
     callback appearance-changed();
+    callback accessibility-changed(bool, int);
+    callback scroll(float);
+    callback save-position();
 }
 
 export global Session {
@@ -56,6 +63,7 @@ export global Session {
     in-out property <string> resource-issue;
     in-out property <string> cache-age;
     in-out property <string> snackbar;
+    in-out property <bool> snackbar-retry;
     in-out property <string> name;
     in-out property <string> initials;
     in-out property <string> establishment;
@@ -64,9 +72,11 @@ export global Session {
     in-out property <[Choice]> destinations;
     in-out property <Detail> sheet;
     in-out property <bool> sheet-open;
+    in-out property <Bounds> action-origin;
+    in-out property <Bounds> sheet-origin;
     out property <bool> modal-open: drawer || sheet-open;
-    in-out property <string> detail-page;
-    in-out property <string> retained-detail-page;
+    in-out property <DetailKind> detail-page;
+    in-out property <DetailKind> retained-detail-page;
     in-out property <Detail> detail;
     in-out property <string> setup;
     in-out property <string> setup-error;
@@ -90,6 +100,8 @@ export global Session {
     in-out property <bool> sending;
     in-out property <bool> send-uncertain;
     in-out property <bool> file-loading;
+    in-out property <float> scroll-offset;
+    in-out property <bool> scrolled;
     in-out property <[Entry]> establishments;
 }
 export global HomeData {
@@ -122,6 +134,7 @@ export global WeekData {
 export global PageData {
     in-out property <string> eyebrow;
     in-out property <string> description;
+    in-out property <string> week-range;
     in-out property <string> summary;
     in-out property <string> summary-meta;
     in-out property <string> summary-value;

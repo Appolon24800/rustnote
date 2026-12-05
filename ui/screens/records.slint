@@ -1,7 +1,7 @@
 import { ListView } from "std-widgets.slint";
 import { Backend, PageData, Session, Tr } from "../viewmodels.slint";
 import { Palette, Shape, Spacing, Type } from "../m3/tokens.slint";
-import { Badge, Button, Chip, EmptyState, GroupedRow, Heading, IconButton, Intro, Label, LevelBar, RecordRow, Symbol, WeekDay } from "../m3/components.slint";
+import { Badge, Chip, EmptyState, FloatingButton, GroupedRow, IconButton, Intro, Label, LevelBar, WeekDay } from "../m3/components.slint";
 import { Field } from "./forms.slint";
 
 export component Records inherits VerticalLayout {
@@ -9,13 +9,13 @@ export component Records inherits VerticalLayout {
     padding-top: 6px;
     padding-bottom: 0px;
     spacing: 8px;
-    HorizontalLayout {
+    property <bool> compose-available: Session.destination == "messages" && Session.can-send;
+    Intro { kicker: PageData.eyebrow; title: Session.title; description: PageData.description; }
+    if PageData.week-range != "": HorizontalLayout {
         spacing: 4px;
-        Intro { kicker: PageData.eyebrow; title: Session.title; description: PageData.description; horizontal-stretch: 1; }
-        if Session.destination == "messages" && Session.can-send: VerticalLayout {
-            alignment: end;
-            IconButton { glyph: @image-url("../icons/edit.svg"); tonal: true; description: Tr.text("new-message"); activated => { Backend.action("compose", ""); } }
-        }
+        IconButton { glyph: @image-url("../icons/left.svg"); description: Tr.text("previous-week"); activated => { Backend.step(-1); } }
+        Label { text: PageData.week-range; horizontal-stretch: 1; wrap: word-wrap; horizontal-alignment: center; }
+        IconButton { glyph: @image-url("../icons/right.svg"); description: Tr.text("next-week"); activated => { Backend.step(1); } }
     }
     if Session.destination == "messages": Field {
         hint: Tr.text("search-discussions"); text: Session.query;
@@ -60,15 +60,15 @@ export component Records inherits VerticalLayout {
         }
     }
     if PageData.summary != "": Rectangle {
-        height: PageData.summary-value == "" ? 84px : 136px;
+        min-height: max(PageData.summary-value == "" ? 84px : 136px, summary-content.min-height);
         border-radius: Shape.extra-large;
         background: Session.destination == "menus" ? Palette.tertiary-container : Palette.primary-container;
-        HorizontalLayout {
+        summary-content := HorizontalLayout {
             padding: 16px; spacing: 8px;
             VerticalLayout {
                 horizontal-stretch: 1;
                 alignment: center; spacing: 5px;
-                Label { text: PageData.summary; color: Session.destination == "menus" ? Palette.on-tertiary-container : Palette.on-primary-container; font-size: Type.title-medium; font-weight: 700; }
+                Label { text: PageData.summary; color: Session.destination == "menus" ? Palette.on-tertiary-container : Palette.on-primary-container; font-size: Type.title-medium; font-weight: 700; wrap: word-wrap; overflow: clip; }
                 if PageData.summary-value != "": Label { text: PageData.summary-value; color: Session.destination == "menus" ? Palette.on-tertiary-container : Palette.on-primary-container; font-size: Type.display-small; font-weight: 700; }
                 if PageData.levels.length > 0: LevelBar { levels: PageData.levels; }
                 Label { text: PageData.summary-meta; color: Session.destination == "menus" ? Palette.on-tertiary-container : Palette.on-primary-container; font-size: Type.body-small; wrap: word-wrap; }
@@ -76,21 +76,34 @@ export component Records inherits VerticalLayout {
             if PageData.summary-tag != "": VerticalLayout { alignment: center; Badge { label: PageData.summary-tag; } }
         }
     }
-    if PageData.rows.length > 0: ListView {
+    Rectangle {
         vertical-stretch: 1;
-        vertical-scrollbar-policy: always-off;
-        for item in PageData.rows: GroupedRow {
-            item: item;
-            checkable: Session.destination == "homework" && Session.can-mark-homework;
-            opened(id) => { Backend.action("row", id); }
-            toggled(id) => { Backend.action("toggle-homework", id); }
+        if PageData.rows.length > 0: ListView {
+            vertical-scrollbar-policy: always-off;
+            content-y: -min(Session.scroll-offset * 1px, max(0px, self.content-height - self.height));
+            scrolled => { Backend.scroll(-self.content-y / 1px); }
+            for index in PageData.rows.length + (root.compose-available ? 1 : 0): VerticalLayout {
+                if index < PageData.rows.length: GroupedRow {
+                    item: PageData.rows[index];
+                    checkable: Session.destination == "homework" && Session.can-mark-homework;
+                    opened(id) => { Backend.action("row", id); }
+                    toggled(id) => { Backend.action("toggle-homework", id); }
+                }
+                if index == PageData.rows.length: Rectangle { height: 80px; }
+            }
         }
-    }
-    if PageData.rows.length == 0: EmptyState {
-        vertical-stretch: 1;
-        title: Tr.text("empty-title");
-        description: PageData.empty-description;
-        action-label: PageData.can-reset ? Tr.text("reset-filter") : "";
-        activated => { Backend.action("reset-filter", ""); }
+        if PageData.rows.length == 0: EmptyState {
+            title: Tr.text("empty-title");
+            description: PageData.empty-description;
+            action-label: PageData.can-reset ? Tr.text("reset-filter") : "";
+            activated => { Backend.action("reset-filter", ""); }
+        }
+        if root.compose-available: FloatingButton {
+            x: parent.width - self.width;
+            y: max(0px, parent.height - self.height - Spacing.l);
+            glyph: @image-url("../icons/edit.svg");
+            description: Tr.text("new-message");
+            activated => { Backend.action("compose", ""); }
+        }
     }
 }

@@ -1,5 +1,5 @@
 import { ListView } from "std-widgets.slint";
-import { Backend, Tr, WeekData } from "../viewmodels.slint";
+import { Backend, LessonDisplayStatus, Session, Tr, WeekData } from "../viewmodels.slint";
 import { Palette, Shape, Spacing, Type } from "../m3/tokens.slint";
 import { ActionArea, EmptyState, IconButton, Intro, Label, RecordRow, WeekDay } from "../m3/components.slint";
 
@@ -55,6 +55,8 @@ export component Timetable inherits VerticalLayout {
     if day-view && WeekData.lessons.length > 0: ListView {
         vertical-stretch: 1;
         vertical-scrollbar-policy: always-off;
+        content-y: -min(Session.scroll-offset * 1px, max(0px, self.content-height - self.height));
+        scrolled => { Backend.scroll(-self.content-y / 1px); }
         for item in WeekData.lessons: VerticalLayout {
             padding-bottom: 8px;
             RecordRow { item: item; opened(id) => { Backend.action("lesson", id); } }
@@ -91,25 +93,27 @@ export component Timetable inherits VerticalLayout {
             x: parent.gutter + col * parent.column-width; width: 1px; background: Palette.outline-variant.with-alpha(0.5);
         }
         for slot in WeekData.slots: ActionArea {
+            captures-origin: true;
             x: parent.gutter + (slot.column + slot.lane / slot.lanes) * parent.column-width + 1px;
             y: 14px + slot.start * parent.grid-height;
             width: parent.column-width / slot.lanes - 2px;
             height: max(1px, slot.duration * parent.grid-height - 2px);
             border-radius: Shape.small;
-            background: slot.state == 2 ? Palette.surface-container-highest : slot.tint.with-alpha(0.23);
+            background: slot.status == LessonDisplayStatus.cancelled ? Palette.surface-container-highest :
+                Palette.surface-container-low.mix(slot.tint, 12%);
             description: slot.label;
             activated => { Backend.action("lesson", slot.id); }
             Rectangle {
                 x: 0; width: 3px;
-                background: slot.state == 2 ? Palette.outline : slot.tint;
+                background: slot.status == LessonDisplayStatus.cancelled ? Palette.outline : slot.tint;
             }
             VerticalLayout {
                 padding-left: 5px; padding-right: 2px; padding-top: 2px; alignment: start; spacing: 1px;
                 Label { text: slot.title; font-size: Type.label-small; font-weight: 700; }
                 if parent.height >= 27px: Label { text: slot.room; color: Palette.on-surface-variant; font-size: Type.label-small; }
-                if slot.state != 0 && parent.height >= 43px: Label {
-                    text: Tr.text(slot.state == 2 ? "cancelled-short" : "modified-short");
-                    color: slot.state == 2 ? Palette.error : Palette.primary;
+                if slot.status != LessonDisplayStatus.scheduled && parent.height >= 43px: Label {
+                    text: Tr.text(slot.status == LessonDisplayStatus.cancelled ? "cancelled-short" : "modified-short");
+                    color: slot.status == LessonDisplayStatus.cancelled ? Palette.error : Palette.primary;
                     font-size: Type.label-small; font-weight: 700;
                 }
             }

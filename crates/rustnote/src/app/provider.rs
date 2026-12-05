@@ -146,6 +146,37 @@ pub enum ReadKey {
     News,
     Menus(NaiveDate),
     Teachers,
+    Agenda { first: NaiveDate, last: NaiveDate },
+    LessonLog { first: NaiveDate, last: NaiveDate },
+    Documents,
+    Detail(DetailKey),
+}
+
+/// A durable record ID for content loaded separately from its parent list.
+#[derive(Clone, Debug, Eq, Hash, PartialEq)]
+pub enum DetailKey {
+    Lesson(String),
+    Discussion(String),
+    Report(String),
+}
+
+/// Identifies the kinds of detail read a provider implements.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum DetailResource {
+    Lesson,
+    Discussion,
+    Report,
+}
+
+impl DetailKey {
+    /// Returns the capability needed to load this detail.
+    pub fn resource(&self) -> DetailResource {
+        match self {
+            Self::Lesson(_) => DetailResource::Lesson,
+            Self::Discussion(_) => DetailResource::Discussion,
+            Self::Report(_) => DetailResource::Report,
+        }
+    }
 }
 
 /// Data returned for one key. A provider must never substitute another scope.
@@ -162,6 +193,12 @@ pub enum SchoolResource {
     News(Vec<Information>),
     Menus(Vec<Menu>),
     Teachers(Vec<TeachingStaff>),
+    Agenda(Vec<AgendaEvent>),
+    LessonLog(Vec<LessonLogEntry>),
+    Documents(Vec<SchoolDocument>),
+    LessonContent(LessonContent),
+    Discussion(Discussion),
+    Report(Report),
 }
 
 /// Capabilities checked both for display and immediately before submitting a write.
@@ -245,6 +282,8 @@ pub struct Startup {
     pub theme_mode: usize,
     pub theme_seed: Option<usize>,
     pub reduced_motion: bool,
+    /// Vertical offset in logical pixels for the restored destination.
+    pub scroll_offset: f32,
 }
 
 /// A stable destination or record link, used by restoration and notification taps.
@@ -267,6 +306,9 @@ pub enum SchoolRoute {
     Teachers,
     Identity,
     Settings,
+    Agenda(Option<String>),
+    LessonLog(Option<String>),
+    Documents(Option<String>),
 }
 
 /// A cold or warm tap must be validated against the roster and permitted tab.
@@ -322,6 +364,12 @@ pub trait DataProvider: Send + Sync {
         key: ReadKey,
         mode: ReadMode,
     ) -> Request<'_, Resource<SchoolResource>>;
+
+    /// Specifies which detail reads this provider implements separately.
+    /// Embedded detail remains usable for a provider that loads whole records.
+    fn reads_detail(&self, _resource: DetailResource) -> bool {
+        false
+    }
 
     /// Applies a school action, returning success only after server confirmation.
     fn write(&self, _scope: Scope, _mutation: Mutation) -> Request<'_, WriteOutcome> {

@@ -1,13 +1,14 @@
 import { ListView } from "std-widgets.slint";
-import { Backend, Detail, Entry, Session, Tr } from "../viewmodels.slint";
+import { Backend, Detail, DetailKind, Entry, Session, Tr } from "../viewmodels.slint";
 import { Palette, Shape, Spacing, Type } from "../m3/tokens.slint";
-import { Badge, Button, Heading, Intro, Label, RecordRow, Symbol } from "../m3/components.slint";
+import { Badge, Button, ButtonStyle, Heading, Intro, Label, RecordRow, Symbol } from "../m3/components.slint";
 
 export component Details inherits ListView {
     min-width: 0px;
     max-width: 10000px;
     in property <Detail> info;
     in property <bool> in-modal;
+    in property <bool> interactive: true;
     vertical-scrollbar-policy: always-off;
     private property <int> file-heading: 1 + info.rows.length;
     private property <int> first-file: file-heading + (info.attachments.length > 0 ? 1 : 0);
@@ -15,61 +16,76 @@ export component Details inherits ListView {
     for row in footer + 1: VerticalLayout {
         padding-left: 16px; padding-right: 16px; padding-bottom: row == root.footer ? 18px : 6px;
         if row == 0: VerticalLayout {
-        spacing: 10px; padding-top: 6px; padding-bottom: 8px;
-        if info.kind != "account" && info.kind != "picker": Rectangle {
-            height: 56px;
-            Rectangle {
-                x: 0; width: 56px; height: 56px; border-radius: Shape.large;
-                background: root.info.tint.with-alpha(0.18);
-                Symbol { x: 14px; y: 14px; width: 28px; height: 28px; glyph: root.info.symbol; ink: Palette.primary; }
-            }
-        }
-        Intro { kicker: root.info.subtitle; title: root.info.title; description: root.info.summary; }
-        if root.info.kind == "article" && root.info.lead != "": Label {
-            text: root.info.lead; wrap: word-wrap; font-size: Type.body-large; font-weight: 600;
-        }
-        if root.info.body != "": Label {
-            text: root.info.body; wrap: word-wrap; font-size: Type.body-large;
-            color: Palette.on-surface-variant;
-        }
-        if root.info.kind == "report" && root.info.action != "": Button {
-            in-modal: root.in-modal;
-            label: root.info.action; has-icon: true; glyph: @image-url("../icons/download.svg");
-            interactive: !Session.file-loading;
-            activated => { Backend.action("detail-primary", root.info.kind); }
-        }
-        if root.info.points.length > 1: Rectangle {
-            height: 174px; border-radius: Shape.large; background: Palette.surface-container-low;
-            Label { x: 12px; y: 4px; height: 30px; text: Tr.text("grade-trend"); font-size: Type.label-medium; font-weight: 700; }
-            Rectangle {
-                x: 20px; y: 42px; width: parent.width - 40px; height: 100px;
-                for line in 3: Rectangle {
-                    y: parent.height * line / 2; height: 1px;
-                    background: Palette.outline-variant;
-                }
-                for p[i] in root.info.points: Path {
-                    fit: fill;
-                    width: parent.width; height: parent.height;
-                    stroke: Palette.primary; stroke-width: 3px; fill: transparent;
-                    viewbox-width: 100; viewbox-height: 100;
-                    MoveTo { x: p.x; y: p.y; }
-                    LineTo { x: i + 1 < root.info.points.length ? root.info.points[i+1].x : p.x;
-                        y: i + 1 < root.info.points.length ? root.info.points[i+1].y : p.y; }
-                }
-                for p in root.info.points: Rectangle {
-                    x: parent.width * p.x / 100 - self.width/2;
-                    y: parent.height * p.y / 100 - self.height/2;
-                    width: 8px; height: 8px; border-radius: Shape.full; background: Palette.primary;
-                    Label { width: 34px; height: 14px; x: -13px; y: -17px; horizontal-alignment: center; text: p.label; font-size: Type.label-small; color: Palette.on-surface-variant; }
+            spacing: 10px; padding-top: 6px; padding-bottom: 8px;
+            if info.kind != DetailKind.account && info.kind != DetailKind.picker: Rectangle {
+                height: 56px;
+                Rectangle {
+                    x: 0; width: 56px; height: 56px; border-radius: Shape.large;
+                    background: root.info.tint.with-alpha(0.18);
+                    Symbol { x: 14px; y: 14px; width: 28px; height: 28px; glyph: root.info.symbol; ink: Palette.on-surface; }
                 }
             }
-        }
+            Intro { kicker: root.info.subtitle; title: root.info.title; description: root.info.summary; }
+            if root.info.loading: Label {
+                accessible-role: progress-indicator;
+                accessible-label: self.text;
+                text: Tr.text("refreshing"); color: Palette.on-surface-variant; wrap: word-wrap;
+            }
+            if root.info.status != "": Label {
+                accessible-live-region: polite;
+                text: root.info.status; color: Palette.on-surface-variant; wrap: word-wrap;
+            }
+            if root.info.retry: Button {
+                in-modal: root.in-modal;
+                interactive: root.interactive;
+                label: Tr.text("retry");
+                activated => { Backend.action("retry-detail", ""); }
+            }
+            if root.info.kind == DetailKind.article && root.info.lead != "": Label {
+                text: root.info.lead; wrap: word-wrap; font-size: Type.body-large; font-weight: 600;
+            }
+            if root.info.body != "": Label {
+                text: root.info.body; wrap: word-wrap; font-size: Type.body-large;
+                color: Palette.on-surface-variant;
+            }
+            if root.info.kind == DetailKind.report && root.info.action != "": Button {
+                in-modal: root.in-modal;
+                label: root.info.action; has-icon: true; glyph: @image-url("../icons/download.svg");
+                interactive: root.interactive && !Session.file-loading;
+                activated => { Backend.action("detail-primary", ""); }
+            }
+            if root.info.points.length > 1: Rectangle {
+                height: 174px; border-radius: Shape.large; background: Palette.surface-container-low;
+                Label { x: 12px; y: 4px; height: 30px; text: Tr.text("grade-trend"); font-size: Type.label-medium; font-weight: 700; }
+                Rectangle {
+                    x: 20px; y: 42px; width: parent.width - 40px; height: 100px;
+                    for line in 3: Rectangle {
+                        y: parent.height * line / 2; height: 1px;
+                        background: Palette.outline-variant;
+                    }
+                    for p[i] in root.info.points: Path {
+                        fit: fill;
+                        width: parent.width; height: parent.height;
+                        stroke: Palette.primary; stroke-width: 3px; fill: transparent;
+                        viewbox-width: 100; viewbox-height: 100;
+                        MoveTo { x: p.x; y: p.y; }
+                        LineTo { x: i + 1 < root.info.points.length ? root.info.points[i+1].x : p.x;
+                            y: i + 1 < root.info.points.length ? root.info.points[i+1].y : p.y; }
+                    }
+                    for p in root.info.points: Rectangle {
+                        x: parent.width * p.x / 100 - self.width/2;
+                        y: parent.height * p.y / 100 - self.height/2;
+                        width: 8px; height: 8px; border-radius: Shape.full; background: Palette.primary;
+                        Label { width: 34px; height: 14px; x: -13px; y: -17px; horizontal-alignment: center; text: p.label; font-size: Type.label-small; color: Palette.on-surface-variant; }
+                    }
+                }
+            }
         }
         if row > 0 && row < root.file-heading: VerticalLayout {
             property <Entry> item: root.info.rows[row - 1];
             spacing: 4px;
             if item.group != "": Label { text: item.group; min-height: 28px; color: Palette.primary; font-size: Type.label-large; font-weight: 700; }
-            if root.info.kind == "thread" && item.bubble: HorizontalLayout {
+            if root.info.kind == DetailKind.thread && item.bubble: HorizontalLayout {
                 alignment: item.outgoing ? end : start;
                 Rectangle {
                     width: parent.width * 0.87;
@@ -86,7 +102,7 @@ export component Details inherits ListView {
             }
             if !item.bubble: RecordRow {
                 in-modal: root.in-modal;
-                item: item; wrap-meta: true; interactive: item.id != "";
+                item: item; wrap-meta: true; interactive: root.interactive && item.id != "";
                 opened(id) => { Backend.action("detail-row", id); }
             }
         }
@@ -94,14 +110,14 @@ export component Details inherits ListView {
         if row >= root.first-file && row < root.footer: RecordRow {
             in-modal: root.in-modal;
             item: root.info.attachments[row - root.first-file];
-            interactive: !Session.file-loading; wrap-meta: true;
+            interactive: root.interactive && !Session.file-loading; wrap-meta: true;
             opened(id) => { Backend.action("open-link", id); }
         }
-        if row == root.footer && root.info.action != "" && root.info.kind != "report": Button {
+        if row == root.footer && root.info.action != "" && root.info.kind != DetailKind.report: Button {
             in-modal: root.in-modal;
-            label: root.info.action; style: root.info.checked ? 1 : 0;
-            interactive: !root.info.pending && !(root.info.kind == "thread" && (Session.sending || Session.send-uncertain));
-            activated => { Backend.action("detail-primary", root.info.kind); }
+            label: root.info.action; style: root.info.checked ? ButtonStyle.tonal : ButtonStyle.filled;
+            interactive: root.interactive && !root.info.pending && !(root.info.kind == DetailKind.thread && (Session.sending || Session.send-uncertain));
+            activated => { Backend.action("detail-primary", ""); }
         }
     }
 }

@@ -128,6 +128,12 @@ export global Motion {
     out property <duration> extra-long-4: 1000ms;
 }
 
+export global Easing {
+    out property <easing> standard: cubic-bezier(0.2,0,0,1);
+    out property <easing> enter: cubic-bezier(0.05,0.7,0.1,1);
+    out property <easing> exit: cubic-bezier(0.3,0,0.8,0.15);
+}
+
 export global Spacing {
     // 4 dp baseline grid.
     out property <length> xs: 4px;
@@ -136,6 +142,7 @@ export global Spacing {
     out property <length> l: 16px;
     out property <length> xl: 24px;
     out property <length> xxl: 32px;
+    out property <length> touch-target: 48px;
     // Horizontal margin of a screen.
     out property <length> screen-margin: 16px;
     // Height of the bottom navigation bar.
