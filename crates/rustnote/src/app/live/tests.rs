@@ -1029,6 +1029,8 @@ pub(in crate::app) fn production_student_records_writes_and_routes(headless: &He
         screen.settle(headless, |view| view.setup() == "success");
         let account = stores.accounts.selected().unwrap().unwrap().id;
         assert_eq!(session.get_name(), "Fixture text");
+        // Desktop services report no system bars.
+        assert_eq!((ui.get_safe_top(), ui.get_safe_bottom()), (0.0, 0.0));
         assert!(session.get_can_send() && session.get_can_mark_homework());
         assert!(!online.can_reply(), "the repository has no reply command");
         // A remembered account schedules the background sync.

@@ -531,6 +531,14 @@ fn injected_controller_keeps_school_scopes_and_terminal_outcomes_separate() {
 }
 
 #[test]
+fn safe_area_heights_follow_the_scale_factor() {
+    assert_eq!(super::safe_lengths(120, 48, 3.0), (40.0, 16.0));
+    assert_eq!(super::safe_lengths(80, 24, 1.5), (80.0 / 1.5, 16.0));
+    assert_eq!(super::safe_lengths(120, 48, 0.0), (0.0, 0.0));
+    assert_eq!(super::safe_lengths(120, 48, f32::NAN), (0.0, 0.0));
+}
+
+#[test]
 fn generated_text_color_pairs_meet_normal_text_contrast() {
     use material_colors::{color::Rgb, theme::ThemeBuilder};
 

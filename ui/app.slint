@@ -75,6 +75,10 @@ export component App inherits Window {
     min-height: 480px;
     default-font-family: Type.family;
     in property <length> platform-font-base: 12px;
+    // What the system bars and the display cutout cover of the window, from
+    // the platform, in logical pixels.
+    in-out property <length> safe-top: 0px;
+    in-out property <length> safe-bottom: 0px;
     private property <float> font-scale: 1rem / root.platform-font-base;
     private property <int> modal-layer: Session.sheet-open ? 2 : Session.drawer ? 1 : 0;
     init => { Type.scale = root.font-scale; }
@@ -84,7 +88,9 @@ export component App inherits Window {
         else if (root.modal-layer == 1) { drawer-focus.focus(); }
         else { chrome-back.focus(); }
     }
-    background: Palette.surface;
+    // The window shows behind the system bars, above and below the shell:
+    // it takes the tone of the app bar.
+    background: Session.scrolled && Session.detail-page == DetailKind.none ? Palette.surface-container : Palette.surface;
     forward-focus: keys;
     BitmapFontCoverage {}
     callback copy-link(string);
@@ -105,7 +111,8 @@ export component App inherits Window {
     shell := Rectangle {
         width: min(parent.width, 660px);
         x: (parent.width - self.width) / 2;
-        height: parent.height;
+        y: root.safe-top;
+        height: parent.height - root.safe-top - root.safe-bottom;
         background: Palette.surface;
         clip: true;
         VerticalLayout {

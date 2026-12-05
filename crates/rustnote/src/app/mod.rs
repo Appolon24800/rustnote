@@ -1202,6 +1202,29 @@ impl State {
     }
 }
 
+/// Moves the interface out of the system bars. The platform reports their
+/// heights in physical pixels; the shell takes them in logical pixels.
+fn apply_safe_area(ui: &App) {
+    let services = platform::services();
+    let (top, bottom) = safe_lengths(
+        services.safe_area_top(),
+        services.safe_area_bottom(),
+        ui.window().scale_factor(),
+    );
+    ui.set_safe_top(top);
+    ui.set_safe_bottom(bottom);
+}
+
+/// Heights in logical pixels for heights the platform reports in physical
+/// pixels on a window of the given scale factor.
+fn safe_lengths(top: u32, bottom: u32, scale: f32) -> (f32, f32) {
+    if scale > 0.0 && scale.is_finite() {
+        (top as f32 / scale, bottom as f32 / scale)
+    } else {
+        (0.0, 0.0)
+    }
+}
+
 fn detail_matches(key: &DetailKey, value: &SchoolResource) -> bool {
     match (key, value) {
         (DetailKey::Lesson(id), SchoolResource::LessonContent(content)) => id == &content.lesson_id,
@@ -1309,6 +1332,29 @@ fn setup_controller(
                 None
             }
         });
+    }
+    apply_safe_area(ui);
+    {
+        let weak = ui.as_weak();
+        state
+            .borrow()
+            .services
+            .on_safe_area_changed(Arc::new(move || {
+                if let Some(ui) = weak.upgrade() {
+                    apply_safe_area(&ui);
+                }
+            }));
+    }
+    {
+        // A look change also moves the content: a new display density
+        // changes the scale factor the safe area is divided by.
+        let weak = ui.as_weak();
+        state.borrow().services.on_look_changed(Arc::new(move || {
+            if let Some(ui) = weak.upgrade() {
+                apply_safe_area(&ui);
+                ui.global::<Backend>().invoke_appearance_changed();
+            }
+        }));
     }
     macro_rules! callback {
         ($name:ident, [$($argument:ident),*], $body:expr, $default:expr) => {{

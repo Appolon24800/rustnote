@@ -110,6 +110,11 @@ impl State {
             "document-sheet" => {
                 self.open_record(ui, "documents", "document-0", false);
             }
+            "home-safe-area" => {
+                // A status bar of 28 and a navigation bar of 24 logical pixels.
+                ui.set_safe_top(28.0);
+                ui.set_safe_bottom(24.0);
+            }
             "drawer" => session.set_drawer(true),
             "account" => self.sheets.push(Sheet::Account),
             "account-parent" => self.select_scope(ui, "parent".into(), None),
@@ -135,6 +140,7 @@ pub fn preview_pages() -> Vec<Shot> {
         "home-dark",
         "home-en",
         "home-es-narrow",
+        "home-safe-area",
         "drawer",
         "timetable",
         "timetable-day",
