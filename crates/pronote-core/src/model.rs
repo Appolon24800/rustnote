@@ -709,6 +709,12 @@ pub struct SubjectAverage {
     pub averages: Averages,
     /// Group.
     pub group: bool,
+    /// Class supplied with a shared selector row.
+    pub class: Option<Group>,
+    /// Group supplied with a shared selector row.
+    pub group_context: Option<Group>,
+    /// Nested services in the shared selector.
+    pub services: Vec<SubjectAverage>,
 }
 
 /// Assignments, subject averages, and general averages for a period.

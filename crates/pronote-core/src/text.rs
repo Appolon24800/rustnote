@@ -185,7 +185,8 @@ fn plain_blocks(blocks: &[Block]) -> String {
 
 fn plain_table(rows: &[Vec<Cell>]) -> String {
     let mut occupied_until = Vec::new();
-    rows.iter()
+    let rows = rows
+        .iter()
         .enumerate()
         .map(|(index, row)| {
             let mut fields = Vec::new();
@@ -206,6 +207,12 @@ fn plain_table(rows: &[Vec<Cell>]) -> String {
                 fields.push(plain_blocks(&cell.blocks));
                 fields.resize(column + width, String::new());
             }
+            fields
+        })
+        .collect::<Vec<_>>();
+    rows.into_iter()
+        .map(|mut fields| {
+            fields.resize(occupied_until.len(), String::new());
             fields.join("\t")
         })
         .collect::<Vec<_>>()

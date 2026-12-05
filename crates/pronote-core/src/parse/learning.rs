@@ -300,10 +300,21 @@ fn averages(v: &Value) -> Averages {
 }
 
 fn subject_average(v: &Value) -> SubjectAverage {
+    service_at_depth(v, 0)
+}
+
+fn service_at_depth(v: &Value, depth: u8) -> SubjectAverage {
     SubjectAverage {
         subject: subject(v),
         averages: averages(v),
         group: flag(&v["estServiceEnGroupe"]),
+        class: optional(&v["classe"], group),
+        group_context: optional(&v["groupe"], group),
+        services: if depth < 32 {
+            rows(&v["services"], |row| service_at_depth(row, depth + 1))
+        } else {
+            Vec::new()
+        },
     }
 }
 

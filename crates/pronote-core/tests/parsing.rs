@@ -248,3 +248,38 @@ fn resolves_safe_images_and_links_and_preserves_image_only_content() {
     assert_eq!(content.blocks[1], Block::Preformatted(" A\n B ".into()));
     assert_eq!(RichText::from_html("<img src='photo.png'>").blocks.len(), 1);
 }
+#[test]
+fn shared_services_keep_class_group_and_child_services() {
+    let rows = parse::services(&json!({"services": {"_T": 24, "V": [
+        {},
+        {"L": "Mathematics", "classe": {"L": "Year 8"}, "services": [
+            {"N": "service", "L": "Geometry", "groupe": {"L": "Group 2"}}
+        ]}
+    ]}}));
+    assert_eq!(rows.len(), 1);
+    assert_eq!(rows[0].class.as_ref().unwrap().reference.label, "Year 8");
+    let nested = &rows[0].services[0];
+    assert_eq!(nested.subject.reference.id, "service");
+    assert_eq!(
+        nested.group_context.as_ref().unwrap().reference.label,
+        "Group 2"
+    );
+}
+
+#[test]
+fn plain_table_keeps_caption_style_and_spanning_columns() {
+    let text = RichText::from_html(concat!(
+        "<table><caption>Caption</caption><thead style='color: red'>",
+        "<tr><th colspan='3'>Heading</th></tr></thead>",
+        "<tbody><tr><td rowspan='2'>A</td><td>B</td><td rowspan='2'>C</td></tr>",
+        "<tr><td colspan='invalid'>D</td></tr></tbody></table>"
+    ));
+    assert_eq!(text.plain_text(), "Caption\nHeading\t\t\nA\tB\tC\n\tD\t");
+    let Block::Table(rows) = &text.blocks[1] else {
+        panic!("expected table");
+    };
+    let Block::Paragraph(runs) = &rows[0][0].blocks[0] else {
+        panic!("expected heading text");
+    };
+    assert_eq!(runs[0].style.colour.as_deref(), Some("red"));
+}
