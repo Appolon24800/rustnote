@@ -152,6 +152,8 @@ struct Instance {
     block: AtomicBool,
     /// Serve an assignment the student can mark done inside the homework window.
     window_work: AtomicBool,
+    /// Serve a received survey, without its questions, in the student news.
+    survey: AtomicBool,
     qr_logins: AtomicUsize,
 }
 
@@ -171,6 +173,7 @@ impl Instance {
             refuse: AtomicBool::new(false),
             block: AtomicBool::new(false),
             window_work: AtomicBool::new(false),
+            survey: AtomicBool::new(false),
             qr_logins: AtomicUsize::new(0),
         }
     }
@@ -400,6 +403,19 @@ impl Instance {
                 wire.key,
                 None,
             ),
+            "PageActualites" if data["genreRequeteActualite"] == 1 => {
+                // The detail of an item carries the questions of its survey,
+                // which the list leaves out.
+                assert_eq!(data["modeAffActu"], 0);
+                (
+                    json!({
+                        "genreRequeteActualite": 1,
+                        "detailsActualite": {"listeQuestions": survey_questions()}
+                    }),
+                    wire.key,
+                    None,
+                )
+            }
             "SaisieTAFFaitEleve" | "SaisieActualites" => {
                 let refused = self.refuse.load(Ordering::SeqCst);
                 if !refused {
@@ -625,7 +641,11 @@ impl Instance {
                 Some(&mut value["travailAFaire"]["listeTAF"]["V"])
             }
             "PageActualites_student" => {
-                value["listeModesAff"][0]["listeActualites"] = json!({"_T": 24, "V": [news_row()]});
+                let mut items = vec![news_row()];
+                if self.survey.load(Ordering::SeqCst) {
+                    items.push(survey_row());
+                }
+                value["listeModesAff"][0]["listeActualites"] = json!({"_T": 24, "V": items});
                 Some(&mut value["listeModesAff"][0]["listeActualites"]["V"])
             }
             _ => None,
@@ -740,6 +760,33 @@ fn news_row() -> Value {
     })
 }
 
+/// A received survey. As on an instance, the list names it without its
+/// questions: those come with its detail, as `survey_questions` writes them.
+fn survey_row() -> Value {
+    json!({
+        "N": "70#fixture-survey", "G": 0, "L": "Sortie au musée", "estSondage": true,
+        "dateDebut": {"_T": 7, "V": "18/09/2026 08:00:00"},
+        "informationListeContenu": {"_T": 21, "V": "<p>Choisissez le créneau de visite.</p>"},
+        "elmauteur": "M. PROFESSEUR M.",
+        "genrePublic": 0,
+        "public": {"_T": 24, "V": {"N": "audience"}}
+    })
+}
+
+/// The question of the survey: one choice among three slots.
+fn survey_questions() -> Value {
+    json!({"_T": 24, "V": [{
+        "N": "fixture-question", "G": 0, "titre": "Créneau",
+        "texte": "Quel créneau préférez-vous ?", "genreReponse": 2,
+        "listeChoix": {"_T": 24, "V": [
+            {"N": "slot-1", "L": "Lundi 10 h"},
+            {"N": "slot-2", "L": "Mardi 14 h"},
+            {"N": "slot-3", "L": "Vendredi 9 h"}
+        ]},
+        "reponse": {"N": "fixture-answer", "avecReponse": false}
+    }]})
+}
+
 /// A QR code as PRONOTE prints it: both fields sealed with the four-digit code.
 fn qr_code(with_login_page: bool) -> String {
     let seal = |text: &str| {
@@ -792,6 +839,39 @@ fn provider(
     let provider = LiveProvider::new(services.clone(), false, move || Ok(transport.clone()));
     assert!(provider.0.stores.set(Ok(stores)).is_ok());
     Arc::new(provider)
+}
+
+/// A controller booted on a student account of the replayed instance. The
+/// account is saved beforehand, and the start opens `route` in its scope.
+fn student_screen(
+    instance: &Arc<Instance>,
+    services: &Arc<RecordingServices>,
+    runtime: &tokio::runtime::Runtime,
+    route: SchoolRoute,
+) -> Screen {
+    let stores = isolated_stores();
+    let online = provider(instance.transport(), services, stores.clone());
+    let account = call(runtime, async {
+        stores
+            .accounts
+            .add(
+                Account::new("Fixture text", Space::Student, ADDRESS, "demo"),
+                &Credential::Password(PASSWORD.into()),
+            )
+            .unwrap()
+    });
+    call(
+        runtime,
+        online.save_startup(Startup {
+            account: Some(account.id.clone()),
+            child: Some("student".into()),
+            route: Some(route),
+            language: Some("fr".into()),
+            ..Startup::default()
+        }),
+    )
+    .unwrap();
+    Screen::boot(online.clone(), None)
 }
 
 /// A controller booted with a provider.
@@ -1486,6 +1566,223 @@ pub(in crate::app) fn production_student_records_writes_and_routes(headless: &He
     };
     assert!(std::fs::read(&path).unwrap().starts_with(b"%PDF-"));
     assert_eq!(Instance::requests(&transport, "GenerationPDF"), 1);
+}
+
+/// A row of a detail as the replays compare it: its group, title, subtitle
+/// and identifier.
+type Row = (String, String, String, String);
+
+/// What the open article shows: its introduction, its paragraphs and its
+/// rows.
+fn article(screen: &Screen) -> (String, String, Vec<Row>) {
+    let detail = screen.ui.global::<UiSession>().get_detail();
+    (
+        detail.lead.to_string(),
+        detail.body.to_string(),
+        detail
+            .rows
+            .iter()
+            .map(|row| {
+                (
+                    row.group.to_string(),
+                    row.title.to_string(),
+                    row.subtitle.to_string(),
+                    row.id.to_string(),
+                )
+            })
+            .collect(),
+    )
+}
+
+/// Replays a student account whose news page holds a survey. As on an
+/// instance, the list names the survey without its questions: the live read
+/// asks for its detail, from the server and again from a page read out of the
+/// cache, and the interface shows the question it can answer.
+pub(in crate::app) fn production_news_asks_for_the_questions_of_a_survey(headless: &Headless) {
+    let instance = Arc::new(Instance::new());
+    instance.survey.store(true, Ordering::SeqCst);
+    let services = Arc::new(RecordingServices::default());
+    let runtime = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .unwrap();
+    let screen = student_screen(&instance, &services, &runtime, SchoolRoute::News(None));
+    let ui = &screen.ui;
+    let backend = ui.global::<Backend>();
+    let opened =
+        |view: &Screen| view.ui.global::<UiSession>().get_detail_page() == DetailKind::Article;
+    screen.settle(headless, |view| {
+        view.destination() == "news" && view.records().len() == 2
+    });
+    let rows = screen.records();
+    assert_eq!(rows[0].tag, text("unread"));
+    assert_eq!(rows[1].tag, text("survey"));
+    assert!(rows[1].highlighted, "the survey is not answered yet");
+    let survey = rows[1].id.clone();
+    let row = |group: &str, title: &str| {
+        (
+            group.to_owned(),
+            title.to_owned(),
+            String::new(),
+            String::new(),
+        )
+    };
+    let questions = (
+        "Choisissez le créneau de visite.".to_owned(),
+        "Quel créneau préférez-vous ?".to_owned(),
+        vec![
+            row(&text("survey"), "Créneau"),
+            row("", "Lundi 10 h"),
+            row("", "Mardi 14 h"),
+            row("", "Vendredi 9 h"),
+        ],
+    );
+
+    backend.invoke_action("row".into(), survey.clone());
+    screen.settle(headless, opened);
+    assert_eq!(article(&screen), questions);
+    // A survey is acknowledged by its answers, never by opening it.
+    assert!(instance.writes("SaisieActualites").is_empty());
+    assert!(screen.snackbar().is_empty());
+
+    // Out of the cache, the page names the survey the same way: its
+    // questions are asked for again.
+    assert!(backend.invoke_back());
+    screen.settle(headless, |view| {
+        view.ui.global::<UiSession>().get_detail_page() == DetailKind::None
+    });
+    screen.open(headless, "home");
+    screen.open(headless, "news");
+    assert_eq!(screen.records().len(), 2);
+    backend.invoke_action("row".into(), survey);
+    screen.settle(headless, opened);
+    assert_eq!(article(&screen), questions);
+    assert!(instance.writes("SaisieActualites").is_empty());
+}
+
+#[test]
+fn a_survey_shows_only_the_question_the_interface_can_answer() {
+    // The item as the parser reads it from a list that carries the questions.
+    let item = |is_survey: bool, questions: Option<Value>| {
+        let mut row = survey_row();
+        row["estSondage"] = json!(is_survey);
+        if let Some(questions) = questions {
+            row["listeQuestions"] = questions;
+        }
+        let mut news = parse::news(&json!({"listeModesAff": [
+            {"G": 0, "listeActualites": [row]}
+        ]}));
+        let parsed = news.modes.remove(0).items.remove(0);
+        mapping::news(vec![parsed]).pop().expect("a published item")
+    };
+    let question = |mode: i64, answer: Value| {
+        json!({
+            "N": "question", "G": 0, "titre": "Short title",
+            "texte": "<p>Which slot do you prefer?</p>", "genreReponse": mode,
+            "listeChoix": {"_T": 24, "V": [{"L": "Monday"}, {"L": "Tuesday"}, {"L": "Wednesday"}]},
+            "reponse": answer
+        })
+    };
+    let details = |questions: Vec<Value>| json!({"_T": 24, "V": questions});
+    let unanswered = json!({"avecReponse": false, "valeurReponse": {"_T": 26, "V": "[2]"}});
+
+    // One single-choice question beside an introduction: the interface
+    // answers it, and the article keeps both texts.
+    let information = item(
+        true,
+        Some(details(vec![
+            json!({"N": "text", "texte": "<p>Choose a slot for the visit.</p>", "genreReponse": 0}),
+            question(
+                2,
+                json!({"avecReponse": true, "valeurReponse": {"_T": 26, "V": "[2]"}}),
+            ),
+        ])),
+    );
+    let survey = information.survey.as_ref().expect("an answerable survey");
+    assert_eq!(survey.question, "Short title");
+    assert_eq!(survey.options, ["Monday", "Tuesday", "Wednesday"]);
+    assert_eq!(survey.response, Some(1));
+    assert_eq!(
+        information.paragraphs,
+        ["Choose a slot for the visit.", "Which slot do you prefer?"]
+    );
+
+    // The ranks of an answer arrive typed or plain, and start at one.
+    for (answer, response) in [
+        (json!({"avecReponse": true, "valeurReponse": [3]}), Some(2)),
+        (json!({"avecReponse": true, "valeurReponse": 1}), Some(0)),
+        (json!({"avecReponse": true, "valeurReponse": "2"}), Some(1)),
+        // No answer, or a rank outside the choices, selects nothing.
+        (unanswered.clone(), None),
+        (
+            json!({"avecReponse": true, "valeurReponse": {"_T": 26, "V": "[4]"}}),
+            None,
+        ),
+        (
+            json!({"avecReponse": true, "valeurReponse": {"_T": 26, "V": "[1..2]"}}),
+            None,
+        ),
+        (Value::Null, None),
+    ] {
+        let shown = answer.to_string();
+        assert_eq!(
+            item(true, Some(details(vec![question(2, answer)])))
+                .survey
+                .expect("one single-choice question")
+                .response,
+            response,
+            "for {shown}"
+        );
+    }
+
+    // Without a short title, the text of the question stands above the
+    // options and is not repeated in the article.
+    let untitled = {
+        let mut untitled = question(2, unanswered.clone());
+        untitled["titre"] = json!("");
+        untitled
+    };
+    let information = item(true, Some(details(vec![untitled])));
+    assert_eq!(
+        information
+            .survey
+            .as_ref()
+            .map(|survey| survey.question.as_str()),
+        Some("Which slot do you prefer?")
+    );
+    assert!(information.paragraphs.is_empty());
+
+    // Everything the interface has no form for stays plain content.
+    let without_choice = {
+        let mut without_choice = question(2, unanswered.clone());
+        without_choice["listeChoix"] = Value::Null;
+        without_choice
+    };
+    for (questions, texts) in [
+        // Several questions.
+        (
+            vec![question(1, Value::Null), question(2, unanswered.clone())],
+            2,
+        ),
+        // A free-text answer.
+        (vec![question(1, Value::Null)], 1),
+        // Several allowed choices.
+        (vec![question(3, unanswered.clone())], 1),
+        // No option to choose from.
+        (vec![without_choice], 1),
+    ] {
+        let information = item(true, Some(details(questions)));
+        assert!(information.survey.is_none());
+        assert_eq!(information.paragraphs.len(), texts);
+    }
+    // The same question in an item that is not a survey.
+    assert!(
+        item(false, Some(details(vec![question(2, unanswered.clone())])))
+            .survey
+            .is_none()
+    );
+    // A survey whose detail was not read yet.
+    assert!(item(true, None).survey.is_none());
 }
 
 /// The transport of a live run, letting one identification through: a lost

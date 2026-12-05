@@ -942,9 +942,18 @@ impl DataProvider for MockProvider {
                     .information
                     .iter_mut()
                     .find(|row| row.id == id)
-                    .and_then(|row| row.survey.as_mut())
-                    .filter(|survey| option < survey.options.len())
-                    .map(|survey| survey.response = Some(option)),
+                    .filter(|row| {
+                        row.survey
+                            .as_ref()
+                            .is_some_and(|survey| option < survey.options.len())
+                    })
+                    .map(|row| {
+                        // The school takes an answer as the receipt of the survey.
+                        row.read = true;
+                        if let Some(survey) = row.survey.as_mut() {
+                            survey.response = Some(option);
+                        }
+                    }),
                 Mutation::Send {
                     target,
                     subject,

@@ -1,8 +1,9 @@
 use chrono::NaiveDate;
 use pronote_core::{
-    model as core,
+    model as core, parse,
     repository::{MessageRecipient, PeriodIdentity},
 };
+use serde_json::Value;
 
 use super::super::model::*;
 
@@ -486,10 +487,81 @@ pub(super) fn news_id(row: &core::NewsItem) -> String {
     ))
 }
 
+/// The survey of a received item when the interface has a form for it: one
+/// question that takes one choice. Several questions, a free-text question or
+/// several allowed choices need a form the interface does not have, and such
+/// a survey stays plain content. Returns the position of the question among
+/// the components of the item, and the survey.
+pub(super) fn survey(row: &core::NewsItem) -> Option<(usize, Survey)> {
+    if !row.is_survey {
+        return None;
+    }
+    let mut questions = row
+        .details
+        .as_ref()?
+        .components
+        .iter()
+        .enumerate()
+        .filter(|(_, component)| matches!(component.response_mode, Some(1..=3)));
+    let (index, question) = questions.next()?;
+    if questions.next().is_some()
+        || question.response_mode != Some(2)
+        || question.choices.is_empty()
+    {
+        return None;
+    }
+    // The instance may give a question a short title of its own; its text stands in otherwise.
+    let title = question.title.plain_text();
+    Some((
+        index,
+        Survey {
+            question: if title.is_empty() {
+                question.body.plain_text()
+            } else {
+                title
+            },
+            options: question
+                .choices
+                .iter()
+                .map(|choice| choice.label.trim().to_owned())
+                .collect(),
+            response: chosen(&question.answer, question.choices.len()),
+        },
+    ))
+}
+
+/// The option a single-choice answer names, as a zero-based position among
+/// `options`. The instance reports a choice answer as the ranks of the chosen
+/// options, starting at one, in a set of numbers that may be typed or plain.
+/// Anything else, and an unanswered question, give `None`.
+fn chosen(answer: &Value, options: usize) -> Option<usize> {
+    if parse::typed(&answer["avecReponse"]).as_bool() != Some(true) {
+        return None;
+    }
+    let value = parse::typed(&answer["valeurReponse"]);
+    let rank = match value {
+        Value::Array(items) if items.len() == 1 => items[0].as_i64(),
+        Value::String(text) => text
+            .trim_matches(|character| character == '[' || character == ']')
+            .parse()
+            .ok(),
+        Value::Number(_) => value.as_i64(),
+        _ => None,
+    }?;
+    usize::try_from(rank.checked_sub(1)?)
+        .ok()
+        .filter(|index| *index < options)
+}
+
 pub(super) fn news(rows: Vec<core::NewsItem>) -> Vec<Information> {
     rows.into_iter()
         .filter_map(|row| {
             let id = news_id(&row);
+            // The question of a survey stands above its options. A question
+            // without a title of its own shows its text there, which is then
+            // left out of the paragraphs of the article.
+            let answered = survey(&row);
+            let question = answered.as_ref().map(|(index, _)| *index);
             let components = row
                 .details
                 .map_or_else(Vec::new, |details| details.components);
@@ -506,13 +578,20 @@ pub(super) fn news(rows: Vec<core::NewsItem>) -> Vec<Information> {
                 paragraphs: if components.is_empty() {
                     vec![summary]
                 } else {
-                    components.iter().map(|row| row.body.plain_text()).collect()
+                    components
+                        .iter()
+                        .enumerate()
+                        .filter(|(index, component)| {
+                            Some(*index) != question || !component.title.plain_text().is_empty()
+                        })
+                        .map(|(_, component)| component.body.plain_text())
+                        .collect()
                 },
                 attachments: components
                     .iter()
                     .flat_map(|row| attachments(&format!("news/{id}"), &row.attachments))
                     .collect(),
-                survey: None,
+                survey: answered.map(|(_, survey)| survey),
             })
         })
         .collect()
