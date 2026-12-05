@@ -197,10 +197,9 @@ pub fn protocol_decrypt(
     iv_material: Option<&[u8]>,
     hex: &str,
 ) -> Result<Vec<u8>> {
-    let ciphertext =
-        from_hex(hex).ok_or_else(|| Error::Crypto("cipher text is not a hex string".into()))?;
-    aes_decrypt(&md5(key_material), &effective_iv(iv_material), &ciphertext)
-        .ok_or_else(|| Error::Crypto("padding check failed (wrong key or IV)".into()))
+    let invalid = || Error::Crypto("invalid encrypted payload".into());
+    let ciphertext = from_hex(hex).ok_or_else(invalid)?;
+    aes_decrypt(&md5(key_material), &effective_iv(iv_material), &ciphertext).ok_or_else(invalid)
 }
 
 /// Cryptographically secure random bytes.

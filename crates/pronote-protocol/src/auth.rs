@@ -113,24 +113,21 @@ pub fn session_key_from_cle(
     challenge_key: &[u8; 16],
     iv: &[u8; 16],
 ) -> Result<[u8; 16]> {
-    let cipher = from_hex(cle).ok_or_else(|| Error::Crypto("`cle` is not a hex string".into()))?;
-    let plain = aes_decrypt(challenge_key, iv, &cipher)
-        .ok_or_else(|| Error::Crypto("`cle` does not decrypt with the challenge key".into()))?;
-    let list = String::from_utf8(plain)
-        .map_err(|_| Error::Crypto("`cle` does not hold a byte list".into()))?;
-    let mut bytes = Vec::with_capacity(list.len() / 2);
+    const MAX_KEY_BYTES: usize = 256;
+    let invalid = || Error::Crypto("invalid encrypted payload".into());
+    if cle.len() > MAX_KEY_BYTES * 8 {
+        return Err(invalid());
+    }
+    let cipher = from_hex(cle).ok_or_else(invalid)?;
+    let plain = aes_decrypt(challenge_key, iv, &cipher).ok_or_else(invalid)?;
+    let list = std::str::from_utf8(&plain).map_err(|_| invalid())?;
+    let mut bytes = Vec::new();
     for item in list.split(',') {
         let item = item.trim();
-        if item.is_empty() {
-            continue;
+        if bytes.len() == MAX_KEY_BYTES || item.is_empty() || !item.bytes().all(|byte| byte.is_ascii_digit()) {
+            return Err(invalid());
         }
-        let value: u8 = item
-            .parse()
-            .map_err(|_| Error::Crypto("`cle` holds a byte out of range".into()))?;
-        bytes.push(value);
-    }
-    if bytes.is_empty() {
-        return Err(Error::Crypto("`cle` holds no byte".into()));
+        bytes.push(item.parse::<u8>().map_err(|_| invalid())?);
     }
     Ok(md5(&bytes))
 }
@@ -362,6 +359,19 @@ mod tests {
             &wrong_iv
         )
         .is_err());
+    }
+
+    #[test]
+    fn encrypted_key_handoff_rejects_malformed_lists_uniformly() {
+        let key = [1; 16];
+        let iv = [2; 16];
+        for plaintext in ["", "1,,2", "1,2,", "1,+2", "1,256", "private"] {
+            let ciphertext = hex_upper(&aes_encrypt(&key, &iv, plaintext.as_bytes()));
+            assert_eq!(session_key_from_cle(&ciphertext, &key, &iv),
+                Err(Error::Crypto("invalid encrypted payload".into())));
+        }
+        assert_eq!(session_key_from_cle("not-hex", &key, &iv),
+            Err(Error::Crypto("invalid encrypted payload".into())));
     }
 
     #[test]
