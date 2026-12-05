@@ -380,8 +380,5 @@ fn maps_empty_and_numeric_grade_labels() {
         GradeLabel::Value("15,5".into())
     );
     assert_eq!(parse::grade_label("19"), GradeLabel::Value("19".into()));
-    assert_eq!(
-        parse::grade_label("|19"),
-        GradeLabel::Value("|19".into())
-    );
+    assert_eq!(parse::grade_label("|19"), GradeLabel::Value("|19".into()));
 }

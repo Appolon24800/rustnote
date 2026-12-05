@@ -109,9 +109,9 @@ impl PronoteApi for Scripted {
                         "listePiecesJointes": [{"N": "37#fixture-news-file", "G": 1, "L": "News.pdf"}]}]
                 }}))
             }
-            "PageActualites" => {
-                Ok(json!({"listeModesAff": [{"G": 0, "listeActualites": [news_row(), survey_row()]}]}))
-            }
+            "PageActualites" => Ok(
+                json!({"listeModesAff": [{"G": 0, "listeActualites": [news_row(), survey_row()]}]}),
+            ),
             "PageAccueil" => {
                 let mut value = self.fixtures.call(request, member).await?;
                 value["actualites"] = json!({"listeModesAff": [{"G": 0, "listeActualites": [news_row(), survey_row()]}]});
@@ -671,7 +671,8 @@ async fn reply_to_discussion_sends_exact_wire_request_and_decodes_outcomes() {
 
     *api.send_reply.lock().unwrap() = Some(Err(Error::Transport("reset".into())));
     assert!(matches!(
-        repo.reply_to_discussion(reply, Some(action), "Uncertain").await,
+        repo.reply_to_discussion(reply, Some(action), "Uncertain")
+            .await,
         Err(RepositoryError::WriteUncertain(_))
     ));
 
@@ -735,7 +736,8 @@ async fn set_discussion_read_sends_exact_wire_request_and_decodes_outcomes() {
         WriteOutcome::Accepted { notice: None }
     ));
 
-    *api.send_reply.lock().unwrap() = Some(Ok(json!({"RapportSaisie": {"messageToast": "Unread"}})));
+    *api.send_reply.lock().unwrap() =
+        Some(Ok(json!({"RapportSaisie": {"messageToast": "Unread"}})));
     assert!(matches!(
         repo.set_discussion_read(discussion, false).await.unwrap(),
         WriteOutcome::Accepted { notice: Some(notice) } if notice == "Unread"
