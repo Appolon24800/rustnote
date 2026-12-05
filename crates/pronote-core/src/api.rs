@@ -16,6 +16,27 @@ pub trait PronoteApi: Send + Sync {
     /// Sends a data request for the given parent member and returns its payload.
     async fn call(&self, request: Request, member: Option<&Reference>) -> Result<Value, Error>;
 
+    /// Returns an epoch that changes before new login-scoped references become visible.
+    /// APIs representing exactly one session may use the default.
+    fn generation(&self) -> u64 {
+        0
+    }
+
+    /// Sends a request only on the generation that supplied its references.
+    /// Reconnecting implementations must check this under their send lock,
+    /// then return `SessionExpired` without replaying the old request.
+    async fn call_at_generation(
+        &self,
+        generation: u64,
+        request: Request,
+        member: Option<&Reference>,
+    ) -> Result<Value, Error> {
+        if self.generation() != generation {
+            return Err(Error::SessionExpired);
+        }
+        self.call(request, member).await
+    }
+
     /// Copies the current instance settings.
     async fn params(&self) -> InstanceParams;
 
@@ -35,15 +56,21 @@ pub trait PronoteApi: Send + Sync {
 pub struct SessionApi {
     session: Mutex<Session>,
     space: Space,
+    params: InstanceParams,
+    user_params: Value,
     transport: Option<Arc<dyn Transport>>,
 }
 
 impl SessionApi {
     /// Wraps an authenticated session for data requests.
     pub fn new(session: Session, space: Space) -> Self {
+        let params = session.params().clone();
+        let user_params = session.user_params().clone();
         Self {
             session: Mutex::new(session),
             space,
+            params,
+            user_params,
             transport: None,
         }
     }
@@ -59,17 +86,20 @@ impl SessionApi {
 impl PronoteApi for SessionApi {
     async fn call(&self, mut request: Request, member: Option<&Reference>) -> Result<Value, Error> {
         if let Some(member) = member {
-            request.member = Some((member.id.clone(), member.kind.unwrap_or(4)));
+            let kind = member
+                .kind
+                .ok_or_else(|| Error::Protocol("parent member lacks kind".into()))?;
+            request.member = Some((member.id.clone(), kind));
         }
         self.session.lock().await.call(request).await
     }
 
     async fn params(&self) -> InstanceParams {
-        self.session.lock().await.params().clone()
+        self.params.clone()
     }
 
     async fn user_params(&self) -> Value {
-        self.session.lock().await.user_params().clone()
+        self.user_params.clone()
     }
 
     fn space(&self) -> Space {

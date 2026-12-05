@@ -56,7 +56,7 @@ impl FixtureApi {
             .filter(|line| !line.trim().is_empty())
             .map(|line| serde_json::from_str::<Capture>(line).map_err(fixture_json))
             .collect::<Result<Vec<_>, _>>()?;
-        let user = read(
+        let mut user = read(
             &directory,
             match space {
                 Space::Parent => "ParametresUtilisateur_parent",
@@ -68,6 +68,20 @@ impl FixtureApi {
                 }
             },
         )?;
+        // The redactor replaces both pupils' names with the same label. Give the
+        // replay roster distinct synthetic names; never alter their wire references.
+        if let Some(children) = user["ressource"]["listeRessources"].as_array_mut() {
+            for child in children {
+                if child["L"] == "Fixture text" {
+                    if let Some(position) = child["P"].as_i64() {
+                        child["L"] = json!(format!("Fixture pupil {position}"));
+                    }
+                }
+                fixture_period_labels(child);
+            }
+        } else {
+            fixture_period_labels(&mut user["ressource"]);
+        }
         Ok(Self {
             directory,
             index,
@@ -121,6 +135,20 @@ impl FixtureApi {
                     !record.fixture.ends_with("_child2"),
                 )
             })
+    }
+}
+
+fn fixture_period_labels(resource: &mut Value) {
+    if let Some(maps) = resource["listeOngletsPourPeriodes"]["V"].as_array_mut() {
+        for map in maps {
+            if let Some(periods) = map["listePeriodes"]["V"].as_array_mut() {
+                for (index, period) in periods.iter_mut().enumerate() {
+                    if period["L"] == "Fixture text" {
+                        period["L"] = json!(format!("Fixture period {}", index + 1));
+                    }
+                }
+            }
+        }
     }
 }
 
