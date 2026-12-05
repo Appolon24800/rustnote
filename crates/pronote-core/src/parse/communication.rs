@@ -7,45 +7,57 @@ fn news_category(v: &Value) -> NewsCategory {
     }
 }
 
-fn survey_question(v: &Value) -> SurveyQuestion {
-    SurveyQuestion {
+fn news_component(v: &Value) -> NewsComponent {
+    NewsComponent {
         reference: reference(v),
-        prompt: rich(choose(v, &["question", "intitule", "L"])),
+        title: rich(&v["titre"]),
+        body: html(&v["texte"]),
+        attachments: rows(&v["listePiecesJointes"], attachment),
         response_mode: integer(&v["genreReponse"]),
-        choices: refs(choose(v, &["listeChoix", "listeReponses"])),
+        choices: refs(&v["listeChoix"]),
         answer: data(&v["reponse"]),
+        acknowledges: boolean(&v["avecAR"]),
     }
 }
 
-fn survey(v: &Value) -> Survey {
-    Survey {
-        questions: rows(&v["listeQuestions"], survey_question),
+/// Reads display components and recipient options from a news detail payload.
+pub fn news_details(v: &Value) -> NewsDetails {
+    let v = typed(v);
+    NewsDetails {
+        components: rows(&v["listeQuestions"], news_component),
+        audience_options: data(&v["listeModalitesParPublic"]),
     }
 }
 
-pub(super) fn news_item(v: &Value) -> NewsItem {
+pub(crate) fn news_item(v: &Value) -> NewsItem {
     NewsItem {
         reference: reference(v),
         category: optional(choose(v, &["nature", "categorie"]), reference),
-        body: rich(choose(v, &["contenu", "texte"])),
-        author: named_reference(choose(v, &["auteur", "expediteur"])),
-        published_at: datetime(choose(v, &["datePublication", "date"])),
+        preview: rich(&v["informationListeContenu"]),
+        author: named_reference(&v["elmauteur"]),
+        published_at: datetime(&v["dateDebut"]),
         expires_at: datetime(&v["dateFin"]),
         read: flag(&v["lue"]),
         audience_kind: integer(&v["genrePublic"]),
-        audience: data(&v["public"]),
-        attachments: rows(
-            choose(v, &["listeFichiers", "ListePieceJointe"]),
-            attachment,
-        ),
-        survey: (!typed(&v["listeQuestions"]).is_null()).then(|| survey(v)),
+        audience: v["public"].clone(),
+        is_survey: flag(&v["estSondage"]),
+        details: typed(&v["listeQuestions"])
+            .is_array()
+            .then(|| news_details(v)),
+        action: Some(crate::repository::ActionHandle::unbound(v)),
     }
 }
 
 fn news_mode(v: &Value) -> NewsMode {
     NewsMode {
         kind: integer(&v["G"]),
-        items: rows(&v["listeActualites"], news_item),
+        items: rows(&v["listeActualites"], |row| {
+            let mut item = news_item(row);
+            if let Some(action) = &mut item.action {
+                action.mode = integer(&v["G"]);
+            }
+            item
+        }),
     }
 }
 
@@ -84,9 +96,13 @@ pub(super) fn discussion(v: &Value) -> Discussion {
         date: datetime(&v["libelleDate"]),
         possessions: refs(&v["listePossessionsMessages"]),
         latest_possession: optional(&v["dernierPossessionMessage"], reference),
-        participant_message: optional(&v["messagePourParticipants"], reference),
+        participant_message: typed(&v["messagePourParticipants"])
+            .is_object()
+            .then(|| reference(&v["messagePourParticipants"])),
+        participant_permission: typed(&v["messagePourParticipants"]).as_bool(),
         window_message: optional(&v["messageFenetre"], reference),
         labels: refs(&v["listeEtiquettes"]),
+        action: Some(crate::repository::ActionHandle::unbound(v)),
     }
 }
 
@@ -100,16 +116,23 @@ pub fn discussions(v: &Value) -> Discussions {
 }
 
 fn message(v: &Value) -> Message {
+    let is_html = boolean(&v["estHTML"]);
     Message {
         reference: reference(v),
-        sender: named_reference(choose(v, &["expediteur", "auteur", "initiateur"])),
-        body: rich(choose(v, &["contenu", "texte"])),
-        sent_at: datetime(choose(v, &["date", "libelleDate"])),
+        sent_by_me: boolean(&v["emetteur"]),
+        body: match is_html {
+            Some(true) => html(&v["contenu"]),
+            Some(false) => plain(&v["contenu"]),
+            None => rich(&v["contenu"]),
+        },
+        sent_at: datetime(&v["date"]),
+        date_label: string(&v["libelleDate"]),
+        is_html,
+        source: optional(&v["messageSource"], reference),
+        possession: optional(&v["possessionMessage"], reference),
+        participants: [string(&v["public_gauche"]), string(&v["public_droite"])],
         read: flag(&v["lu"]),
-        attachments: rows(
-            choose(v, &["listeFichiers", "ListePieceJointe"]),
-            attachment,
-        ),
+        attachments: rows(&v["listeDocumentsJoints"], attachment),
     }
 }
 
@@ -118,6 +141,11 @@ pub fn messages(v: &Value) -> Messages {
     Messages {
         items: rows(&v["listeMessages"], message),
         reply_actions: refs(&v["listeBoutons"]),
+        possession_count: integer(&v["nbPossessionsMessage"]),
+        reply_context: optional(&v["messagePourReponse"], |row| ReplyContext {
+            reference: reference(row),
+            recipient_count: integer(&row["nbDestinataires"]),
+        }),
         read_count: integer(&v["nbMarquerLu"]),
         refresh_error: string(&v["messageErreurActualisation"]),
     }
@@ -127,6 +155,7 @@ fn messaging_day(v: &Value) -> MessagingDay {
     MessagingDay {
         day: integer(&v["jour"]),
         enabled: flag(&v["actif"]),
+        holiday: flag(&v["estJourFerie"]),
     }
 }
 
@@ -148,8 +177,8 @@ fn notification(v: &Value) -> Notification {
         kind: integer(&v["type"]),
         action: integer(&v["action"]),
         count: integer(&v["compteur"]),
-        title: rich(&v["titre"]),
-        message: rich(&v["message"]),
+        title: html(&v["titre"]),
+        message: html(&v["message"]),
         modalities: string(&v["modalites"]),
     }
 }

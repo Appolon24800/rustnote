@@ -19,6 +19,7 @@ fn period(v: &Value) -> Period {
         grading_kind: integer(&v["GenreNotation"]),
         start: date(choose(v, &["DateDebut", "dateDebut"])),
         end: date(choose(v, &["DateFin", "dateFin"])),
+        publication_date: date(&v["datePublication"]),
     }
 }
 
@@ -127,8 +128,6 @@ pub fn user(v: &Value) -> User {
 fn calendar_export(v: &Value) -> CalendarExport {
     CalendarExport {
         reference: reference(v),
-        secret: string(&v["paramICal"]),
-        supplement: string(&v["paramSuppl"]),
         name: string(&v["nom"]),
         timetable: boolean(&v["exportEDT"]),
         agenda: boolean(&v["exportAgenda"]),
@@ -169,6 +168,10 @@ fn dietary_item(v: &Value) -> DietaryItem {
 pub fn child_information(v: &Value) -> ChildInformation {
     ChildInformation {
         national_student_number: string(&v["numeroINE"]),
+        login: string(&typed(&v["informationsCompte"])["Identifiant"]),
+        has_password: typed(&typed(&v["informationsCompte"])["MotDePasse"])
+            .as_str()
+            .is_some_and(|value| !value.is_empty()),
         eats_at_school: boolean(&v["mangeALaCantine"]),
         allows_image: boolean(&typed(&v["droitImage"])["autoriser"]),
         allergies_editable: flag(&v["allergiesModifiables"]),

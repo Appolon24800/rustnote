@@ -1,8 +1,9 @@
 //! Account metadata, credential storage, and parent child selection.
 
 use std::{
+    collections::{BTreeMap, BTreeSet},
     fmt,
-    sync::{Arc, Mutex},
+    sync::Arc,
 };
 
 use chrono::{DateTime, Utc};
@@ -10,9 +11,57 @@ use pronote_protocol::{Credentials, Space};
 use serde::{Deserialize, Serialize};
 use url::Url;
 
-use pronote_store::{Cache, SecretStore, StoreError};
+use pronote_store::{Cache, CacheTransaction, SecretStore, StoreError};
+
+use crate::model::{Resource, User};
 
 const INDEX: &str = "accounts/v1";
+
+/// A locally assigned child ID and the metadata needed to resolve it at login.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ChildIdentity {
+    id: uuid::Uuid,
+    name: String,
+    school: String,
+}
+
+impl ChildIdentity {
+    /// Returns the local ID used for this child's cache and sync history.
+    pub fn id(&self) -> uuid::Uuid {
+        self.id
+    }
+
+    fn evidence(child: &Resource) -> Option<(&str, &str)> {
+        let name = child.reference.label.trim();
+        let school = child.school.as_ref()?.label.trim();
+        (!name.is_empty() && !school.is_empty()).then_some((name, school))
+    }
+
+    /// Resolves the selected child only if its name and school still identify
+    /// exactly one valid student resource in the current parent roster.
+    pub fn resolve<'a>(&self, user: &'a User) -> Result<&'a Resource, AccountError> {
+        let mut matches = user.children.iter().filter(|child| {
+            Self::evidence(child) == Some((self.name.as_str(), self.school.as_str()))
+        });
+        let child = matches.next().ok_or(AccountError::ReselectChild)?;
+        if matches.next().is_some()
+            || child.reference.kind != Some(4)
+            || child.reference.id.is_empty()
+            || user.children.iter().any(|entry| {
+                entry.reference.label.trim() == self.name && Self::evidence(entry).is_none()
+            })
+            || user
+                .children
+                .iter()
+                .filter(|entry| entry.reference.id == child.reference.id)
+                .count()
+                != 1
+        {
+            return Err(AccountError::ReselectChild);
+        }
+        Ok(child)
+    }
+}
 
 /// A local account record. Use [`AccountManager::credential`] to load its secret.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -28,10 +77,14 @@ pub struct Account {
     pub instance_url: String,
     /// Login identifier.
     pub login: String,
-    /// Index of the selected child in the parent resource list.
-    pub selected_child: Option<usize>,
-    /// Time of the last successful background sync.
-    pub last_sync: Option<DateTime<Utc>>,
+    /// Verified parent selection. Legacy roster indices are discarded on read.
+    #[serde(default)]
+    pub child_identity: Option<ChildIdentity>,
+    #[serde(default)]
+    known_children: Vec<ChildIdentity>,
+    /// Last successful sync timestamps by local child ID, or `student`.
+    #[serde(default)]
+    pub last_sync_by_child: BTreeMap<String, DateTime<Utc>>,
 }
 
 /// Authentication material kept in the secret store.
@@ -75,6 +128,9 @@ pub enum AccountError {
     /// Child selection applies only to the parent space.
     #[error("child selection requires a parent account")]
     ChildSelection,
+    /// The saved child is missing, unverified, or ambiguous in the current roster.
+    #[error("select a child again from the current parent roster")]
+    ReselectChild,
     /// The instance address cannot be used for HTTP requests.
     #[error("invalid PRONOTE instance address")]
     Address,
@@ -94,9 +150,60 @@ impl Account {
             space,
             instance_url: instance_url.into(),
             login: login.into(),
-            selected_child: None,
-            last_sync: None,
+            child_identity: None,
+            known_children: Vec::new(),
+            last_sync_by_child: BTreeMap::new(),
         }
+    }
+
+    /// Resolves an explicit picker index against the current roster and saves
+    /// only the durable identity. The index is never persisted or used as a key.
+    pub fn choose_child(&mut self, user: &User, index: usize) -> Result<(), AccountError> {
+        if self.space != Space::Parent {
+            return Err(AccountError::ChildSelection);
+        }
+        let child = user
+            .children
+            .get(index)
+            .ok_or(AccountError::ReselectChild)?;
+        let (name, school) = ChildIdentity::evidence(child).ok_or(AccountError::ReselectChild)?;
+        let identity = self
+            .known_children
+            .iter()
+            .find(|saved| (saved.name.as_str(), saved.school.as_str()) == (name, school))
+            .cloned();
+        let identity = match identity {
+            Some(saved) => saved,
+            None => ChildIdentity {
+                id: uuid::Uuid::new_v4(),
+                name: name.into(),
+                school: school.into(),
+            },
+        };
+        identity.resolve(user)?;
+        if !self.known_children.contains(&identity) {
+            self.known_children.push(identity.clone());
+        }
+        self.child_identity = Some(identity);
+        Ok(())
+    }
+
+    /// Returns the last successful sync time for the current selection.
+    pub fn last_sync(&self) -> Option<DateTime<Utc>> {
+        self.sync_partition()
+            .ok()
+            .and_then(|key| self.last_sync_by_child.get(&key).copied())
+    }
+
+    fn sync_partition(&self) -> Result<String, AccountError> {
+        if self.space == Space::Parent {
+            return self
+                .child_identity
+                .as_ref()
+                .map(|child| child.id.to_string())
+                .ok_or(AccountError::ReselectChild);
+        }
+        Ok("student".into())
     }
 
     /// Resolves the instance root from the saved address.
@@ -155,42 +262,61 @@ impl Account {
 struct Index {
     accounts: Vec<Account>,
     selected: Option<String>,
+    #[serde(default)]
+    pending_secret_deletions: BTreeSet<String>,
 }
 
 /// Manages the local list of accounts and their selection.
 pub struct AccountManager {
     cache: Arc<dyn Cache>,
     secrets: Arc<dyn SecretStore>,
-    lock: Mutex<()>,
 }
 
 impl AccountManager {
     /// Uses the provided cache for metadata and secret store for credentials.
     pub fn new(cache: Arc<dyn Cache>, secrets: Arc<dyn SecretStore>) -> Self {
-        Self {
-            cache,
-            secrets,
-            lock: Mutex::new(()),
+        let manager = Self { cache, secrets };
+        if let Ok(index) = manager.read() {
+            for id in index.pending_secret_deletions {
+                if let Err(error) = manager.finish_removal(&id) {
+                    log::warn!("credential cleanup still pending: {error}");
+                }
+            }
         }
-    }
-
-    fn lock(&self) -> Result<std::sync::MutexGuard<'_, ()>, StoreError> {
-        self.lock
-            .lock()
-            .map_err(|_| StoreError::Unavailable("account lock poisoned".into()))
+        manager
     }
 
     fn read(&self) -> Result<Index, AccountError> {
-        self.cache
-            .try_get(INDEX)?
-            .map(|(value, _)| serde_json::from_str(&value).map_err(|_| AccountError::Data))
-            .unwrap_or_else(|| Ok(Index::default()))
+        read_index(self.cache.try_get(INDEX)?)
     }
 
-    fn write(&self, index: &Index) -> Result<(), AccountError> {
-        let value = serde_json::to_string(index).map_err(|_| AccountError::Data)?;
-        self.cache.put(INDEX, &value, Utc::now().timestamp())?;
-        Ok(())
+    fn update<T>(
+        &self,
+        operation: impl FnOnce(&mut Index, &dyn CacheTransaction) -> Result<T, AccountError>,
+    ) -> Result<T, AccountError> {
+        let mut operation = Some(operation);
+        let mut result = None;
+        self.cache.transaction(&mut |tx| {
+            let mut index = match read_index(tx.get(INDEX)?) {
+                Ok(index) => index,
+                Err(error) => {
+                    result = Some(Err(error));
+                    return Ok(false);
+                }
+            };
+            result = Some(operation.take().expect("transaction callback runs once")(
+                &mut index, tx,
+            ));
+            if result.as_ref().is_some_and(Result::is_ok) {
+                let value = serde_json::to_string(&index)
+                    .map_err(|_| StoreError::Corrupted("invalid account index".into()))?;
+                tx.put(INDEX, &value, Utc::now().timestamp())?;
+                Ok(true)
+            } else {
+                Ok(false)
+            }
+        })?;
+        result.expect("transaction callback runs once")
     }
 
     /// Returns the accounts saved on this device.
@@ -216,28 +342,29 @@ impl AccountManager {
     }
 
     /// Adds an account and selects it when there is no current selection.
-    pub fn add(&self, account: Account, credential: &Credential) -> Result<Account, AccountError> {
-        account.root_url()?;
-        let _guard = self.lock()?;
-        let mut index = self.read()?;
-        if index.accounts.iter().any(|entry| entry.id == account.id) {
-            return Err(StoreError::Unavailable("account ID already exists".into()).into());
-        }
+    pub fn add(
+        &self,
+        mut account: Account,
+        credential: &Credential,
+    ) -> Result<Account, AccountError> {
+        account.instance_url = account.root_url()?.to_string();
         let secret = serde_json::to_string(credential).map_err(|_| AccountError::Data)?;
         let key = account_key(&account.id);
-        self.secrets.set(&key, &secret)?;
-        index.selected.get_or_insert_with(|| account.id.clone());
-        index.accounts.push(account.clone());
-        if let Err(error) = self.write(&index) {
-            self.secrets.try_delete(&key)?;
-            return Err(error);
-        }
-        Ok(account)
+        self.update(|index, tx| {
+            if index.accounts.iter().any(|entry| entry.id == account.id)
+                || tx.get(&removed_key(&account.id))?.is_some()
+            {
+                return Err(StoreError::Unavailable("account ID already used".into()).into());
+            }
+            self.secrets.set(&key, &secret)?;
+            index.selected.get_or_insert_with(|| account.id.clone());
+            index.accounts.push(account.clone());
+            Ok(account)
+        })
     }
 
     /// Loads the secret needed to sign in to a local account.
     pub fn credential(&self, id: &str) -> Result<Credential, AccountError> {
-        let _guard = self.lock()?;
         self.get(id)?;
         let value = self
             .secrets
@@ -248,49 +375,48 @@ impl AccountManager {
 
     /// Removes an account, its cached resources, and its credential.
     pub fn remove(&self, id: &str) -> Result<(), AccountError> {
-        let _guard = self.lock()?;
-        let mut index = self.read()?;
-        if let Some(position) = index.accounts.iter().position(|account| account.id == id) {
-            index.accounts.remove(position);
-            if index.selected.as_deref() == Some(id) {
-                index.selected = index.accounts.first().map(|account| account.id.clone());
+        self.update(|index, tx| {
+            if let Some(position) = index.accounts.iter().position(|account| account.id == id) {
+                index.accounts.remove(position);
+                if index.selected.as_deref() == Some(id) {
+                    index.selected = index.accounts.first().map(|account| account.id.clone());
+                }
+                tx.remove_prefix(&cache_prefix(id))?;
+                tx.put(&removed_key(id), "removed", Utc::now().timestamp())?;
+            } else if tx.get(&removed_key(id))?.is_none() {
+                return Err(AccountError::Unknown(id.into()));
             }
-        }
-        self.cache.try_remove_prefix(&cache_prefix(id))?;
-        let key = account_key(id);
-        let secret = self.secrets.try_get(&key)?;
-        if secret.is_some() {
-            self.secrets.try_delete(&key)?;
-        }
-        if let Err(error) = self.write(&index) {
-            if let Some(secret) = secret {
-                self.secrets.set(&key, &secret)?;
-            }
-            return Err(error);
-        }
-        Ok(())
+            index.pending_secret_deletions.insert(id.into());
+            Ok(())
+        })?;
+        self.finish_removal(id)
+    }
+
+    fn finish_removal(&self, id: &str) -> Result<(), AccountError> {
+        self.secrets.try_delete(&account_key(id))?;
+        self.update(|index, _| {
+            index.pending_secret_deletions.remove(id);
+            Ok(())
+        })
     }
 
     /// Makes an account the default for new operations.
     pub fn select(&self, id: &str) -> Result<Account, AccountError> {
-        let _guard = self.lock()?;
-        let mut index = self.read()?;
-        let account = find(&mut index, id)?.clone();
-        index.selected = Some(account.id.clone());
-        self.write(&index)?;
-        Ok(account)
+        self.update(|index, _| {
+            let account = find(index, id)?.clone();
+            index.selected = Some(account.id.clone());
+            Ok(account)
+        })
     }
 
     /// Saves the parent child selection for subsequent repositories.
-    pub fn select_child(&self, id: &str, child: usize) -> Result<Account, AccountError> {
-        self.edit(id, |account| {
-            if account.space != Space::Parent {
-                return Err(AccountError::ChildSelection);
-            }
-            account.selected_child = Some(child);
-            account.last_sync = None;
-            Ok(())
-        })
+    pub fn select_child(
+        &self,
+        id: &str,
+        user: &User,
+        child: usize,
+    ) -> Result<Account, AccountError> {
+        self.edit(id, |account| account.choose_child(user, child))
     }
 
     /// Records a successful sync for the selected child or student account.
@@ -299,10 +425,10 @@ impl AccountManager {
         account: &Account,
         at: DateTime<Utc>,
     ) -> Result<Account, AccountError> {
+        let key = account.sync_partition()?;
         self.edit(&account.id, |stored| {
-            if stored.selected_child == account.selected_child {
-                stored.last_sync = Some(at);
-            }
+            let last = stored.last_sync_by_child.entry(key).or_insert(at);
+            *last = (*last).max(at);
             Ok(())
         })
     }
@@ -312,14 +438,23 @@ impl AccountManager {
         id: &str,
         edit: impl FnOnce(&mut Account) -> Result<(), AccountError>,
     ) -> Result<Account, AccountError> {
-        let _guard = self.lock()?;
-        let mut index = self.read()?;
-        let account = find(&mut index, id)?;
-        edit(account)?;
-        let account = account.clone();
-        self.write(&index)?;
-        Ok(account)
+        self.update(|index, _| {
+            let account = find(index, id)?;
+            edit(account)?;
+            Ok(account.clone())
+        })
     }
+}
+
+fn read_index(entry: Option<(String, i64)>) -> Result<Index, AccountError> {
+    let mut index: Index = entry
+        .map(|(value, _)| serde_json::from_str(&value).map_err(|_| AccountError::Data))
+        .transpose()?
+        .unwrap_or_default();
+    for account in &mut index.accounts {
+        account.instance_url = account.root_url()?.to_string();
+    }
+    Ok(index)
 }
 
 fn find<'a>(index: &'a mut Index, id: &str) -> Result<&'a mut Account, AccountError> {
@@ -336,6 +471,10 @@ fn account_key(id: &str) -> String {
 
 pub(crate) fn cache_prefix(id: &str) -> String {
     format!("account/{id}/")
+}
+
+pub(crate) fn removed_key(id: &str) -> String {
+    format!("removed-account/{id}")
 }
 
 mod space_serde {
