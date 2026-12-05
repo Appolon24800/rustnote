@@ -5,13 +5,13 @@
 //! through an ENT. It searches schools around the phone's position through
 //! Index Éducation's `geoloc.php`.
 
-use serde_json::{json, Value};
+use serde_json::Value;
 use url::Url;
 
 use crate::error::{Error, Result};
 use crate::session::instance_root;
 use crate::space::Space;
-use crate::transport::{Method, Request, Transport};
+use crate::transport::{Request, Transport};
 
 /// Value of the `id` query parameter the official app sends with the
 /// information file.
@@ -301,7 +301,8 @@ pub fn parse_schools(document: &Value) -> Result<Vec<School>> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::transport::{MockReply, MockTransport};
+    use crate::transport::{Method, MockReply, MockTransport};
+    use serde_json::json;
     use std::sync::Arc;
 
     const INFO: &str = r#"{"modeModif":true,"version":[2026,2,9],"date":"2026-12-04T21:46:59.880Z","espaces":[{"nom":"Espace Direction","URL":"mobile.direction.html","genreEspace":17},{"nom":"Espace Parents","URL":"mobile.parent.html","genreEspace":7,"avecDelegation":true},{"nom":"Espace Élèves","URL":"mobile.eleve.html","genreEspace":6}],"CAS":{"actif":false,"casURL":""},"nomEtab":"SITE DE DEMONSTRATION","collectivite":{"L":"Collectivite","genreCollectivite":0}}"#;

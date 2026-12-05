@@ -323,7 +323,7 @@ impl CookieJar {
         let host = host_of(url);
         let local = url.scheme() == "https" || host == "localhost" || host == "127.0.0.1";
         let mut cookies = self.cookies.lock().unwrap_or_else(|e| e.into_inner());
-        cookies.retain(|c| c.expires.map_or(true, |e| e > now));
+        cookies.retain(|c| c.expires.is_none_or(|e| e > now));
         let mut matching: Vec<&StoredCookie> = cookies
             .iter()
             .filter(|c| {

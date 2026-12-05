@@ -9,14 +9,9 @@ use crate::transport::{Method, MockReply, MockTransport, Request as HttpRequest}
 use std::sync::Arc;
 
 const ESPACE: &str = "https://inst.example.fr/pronote/mobile.eleve.html";
-const PARENT_ESPACE: &str = "https://inst.example.fr/pronote/mobile.parent.html";
 
 fn espace() -> Url {
     Url::parse(ESPACE).unwrap()
-}
-
-fn parent_espace() -> Url {
-    Url::parse(PARENT_ESPACE).unwrap()
 }
 
 fn instance() -> Url {
@@ -288,11 +283,12 @@ async fn cas_educonnect_flow_posts_the_saml_request_then_the_credentials() {
         .starts_with("https://educonnect.education.gouv.fr/idp/j_security_check"));
     // EduConnect's session cookie went back with the credentials.
     assert_eq!(posts[1].header("Cookie"), Some("JSESSIONID=edu-1"));
-    let saml_response = body_of(&posts[3]);
+    // The answer EduConnect returns is posted to the CAS that asked for it.
+    let saml_response = body_of(&posts[2]);
     assert!(saml_response.starts_with("SAMLResponse="));
-    assert_eq!(posts[3].url.as_str(), VAL_DE_MARNE_CONSUMER);
+    assert_eq!(posts[2].url.as_str(), VAL_DE_MARNE_CONSUMER);
     // The CAS receives its own session cookie, and none of EduConnect's.
-    assert_eq!(posts[3].header("Cookie"), Some("CASSESSION=cas-1"));
+    assert_eq!(posts[2].header("Cookie"), Some("CASSESSION=cas-1"));
     assert!(transport
         .cookie_header(&Url::parse("https://educonnect.education.gouv.fr/idp/x").unwrap())
         .unwrap()
@@ -1176,7 +1172,7 @@ async fn flow_kind_keycloak_and_oidc_need_a_browser() {
         ),
     ] {
         assert_eq!(flow_kind(id), Some(kind));
-        assert!(matches!(flow(id), None));
+        assert!(flow(id).is_none());
         let step = login(id, &*transport, &espace(), "a", "b").await.unwrap();
         assert!(matches!(
             &step,

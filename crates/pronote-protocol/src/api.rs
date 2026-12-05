@@ -166,6 +166,8 @@ pub mod onglet {
     pub const EQUIPE_PEDAGOGIQUE: u32 = 37;
     pub const INFOS_PERSO: u32 = 49;
     pub const CAHIER_DE_TEXTE: u32 = 88;
+    /// The lesson log, which reads `PageCahierDeTexte` too.
+    pub const LESSON_LOG: u32 = 89;
     pub const NOTES: u32 = 198;
     pub const EVALUATIONS: u32 = 201;
     pub const MESSAGERIE: u32 = 131;
@@ -492,22 +494,26 @@ pub fn timetable(user_params: &Value, week: i64) -> Request {
 }
 
 /// `PageEmploiDuTemps` for the week that contains `date`, in the form the
-/// official mobile client sends (a day, from which the server takes the week).
+/// official mobile client sends: the day without a time part, under both
+/// the lowercase and the capitalized key.
 pub fn timetable_of(user_params: &Value, date: NaiveDate) -> Request {
     let ressource = member(user_params);
+    let day = typed::day(date);
     Request::new(
         "PageEmploiDuTemps",
         onglet::EMPLOI_DU_TEMPS,
         json!({
             "ressource": ressource,
             "Ressource": ressource,
-            "dateDebut": typed::date(date),
-            "estEDTAnnuel": false,
+            "dateDebut": day,
+            "DateDebut": day,
+            "avecAbsencesEleve": false,
             "avecConseilDeClasse": true,
+            "avecRetenuesEleve": true,
+            "estEDTPermanence": false,
             "avecInfosPrefsGrille": true,
             "avecCoursSortiePeda": true,
             "avecAbsencesRessource": true,
-            "avecRetenuesEleve": true,
             "avecDisponibilites": false,
         }),
     )
@@ -595,6 +601,21 @@ pub fn homework(week_from: i64, week_to: i64) -> Request {
     )
 }
 
+/// `PageCahierDeTexte` on the lesson log tab ([`onglet::LESSON_LOG`]): the
+/// lessons of the weeks from `week_from` to `week_to`, around `date`, for
+/// the current student. This is the shape the official mobile client sends.
+pub fn lesson_log(user_params: &Value, date: NaiveDate, week_from: i64, week_to: i64) -> Request {
+    Request::new(
+        "PageCahierDeTexte",
+        onglet::LESSON_LOG,
+        json!({
+            "date": typed::day(date),
+            "domaine": typed::domaine(week_from, week_to),
+            "eleve": member(user_params),
+        }),
+    )
+}
+
 fn homework_done(id: Value, done: bool) -> Request {
     Request::new(
         "SaisieTAFFaitEleve",
@@ -633,12 +654,14 @@ pub fn set_homework_file(homework_id: &str, file_id: &str, uploaded: bool) -> Re
 // Grades
 // ---------------------------------------------------------------------------
 
-/// `DernieresNotes` for one period.
+/// `DernieresNotes` for one period, sent as the period list of the grades
+/// tab gives it ([`periods_for_tab`]): the tab's genre, not the one
+/// `FonctionParametres` lists, which differs on recent instances.
 pub fn grades(period: &PeriodRef) -> Request {
     Request::new(
         "DernieresNotes",
         onglet::NOTES,
-        json!({ "Periode": period.element() }),
+        json!({ "Periode": period.tab_element() }),
     )
 }
 
@@ -788,12 +811,13 @@ pub fn competences_report_pdf(period: &PeriodRef) -> Request {
 // Evaluations
 // ---------------------------------------------------------------------------
 
-/// `DernieresEvaluations` for one period.
+/// `DernieresEvaluations` for one period, with the genre of the evaluations
+/// tab's period list.
 pub fn evaluations(period: &PeriodRef) -> Request {
     Request::new(
         "DernieresEvaluations",
         onglet::EVALUATIONS,
-        json!({ "periode": period.element() }),
+        json!({ "periode": period.tab_element() }),
     )
 }
 
@@ -844,7 +868,8 @@ pub fn themes() -> Request {
 // ---------------------------------------------------------------------------
 
 /// `PagePresence`: absences, delays, punishments and exclusions of one
-/// period.
+/// period, between its dates. The period carries the genre of the attendance
+/// tab's period list.
 pub fn presence(period: &PeriodRef) -> Request {
     Request::new(
         "PagePresence",
@@ -852,7 +877,7 @@ pub fn presence(period: &PeriodRef) -> Request {
         json!({
             "DateDebut": typed::day(period.start),
             "DateFin": typed::day(period.end),
-            "periode": period.element(),
+            "periode": period.tab_element(),
         }),
     )
 }
@@ -1157,6 +1182,16 @@ pub fn teaching_staff() -> Request {
         onglet::EQUIPE_PEDAGOGIQUE,
         json!({}),
     )
+}
+
+/// `PageEquipePedagogique` of the current student: the teachers and staff of
+/// their class, with the student context the official page supplies.
+pub fn teaching_staff_for(user_params: &Value) -> Request {
+    let mut data = json!({ "eleve": member(user_params) });
+    if let Some(numero) = class_of(user_params).get("N") {
+        data["classe"] = json!({ "N": numero });
+    }
+    Request::new("PageEquipePedagogique", onglet::EQUIPE_PEDAGOGIQUE, data)
 }
 
 /// `PageEquipePedagogique` of a class (`{"N", "L"}` element) for accounts
@@ -1636,10 +1671,14 @@ mod tests {
             data(&request)["ressource"],
             json!({"N": "46#abc", "G": 4, "L": "ÉLÈVE Test"})
         );
+        // The documented daily request: the day alone, under both keys.
         assert_eq!(
             data(&request)["dateDebut"],
-            json!({"_T": 7, "V": "05/01/2026 0:0:0"})
+            json!({"_T": 7, "V": "05/01/2026"})
         );
+        assert_eq!(data(&request)["DateDebut"], data(&request)["dateDebut"]);
+        assert_eq!(data(&request)["avecAbsencesEleve"], false);
+        assert!(data(&request).get("estEDTAnnuel").is_none());
         assert_eq!(data(&request)["avecDisponibilites"], false);
         assert!(data(&request).get("numeroSemaine").is_none());
         assert_eq!(data(&timetable_resources()), json!({}));
@@ -1686,6 +1725,23 @@ mod tests {
             json!({"listeTAF": [{"N": "147#abc", "E": 2, "TAFFait": false}]})
         );
         assert_eq!(set_homework_done(1, true).onglet, Some(88));
+        // The lesson log reads the same page on its own tab, with the day
+        // and the student.
+        let log = lesson_log(
+            &user_params(),
+            NaiveDate::from_ymd_opt(2026, 9, 21).unwrap(),
+            1,
+            52,
+        );
+        assert_eq!((log.function, log.onglet), ("PageCahierDeTexte", Some(89)));
+        assert_eq!(
+            data(&log),
+            json!({
+                "date": {"_T": 7, "V": "21/09/2026"},
+                "domaine": {"_T": 8, "V": "[1..52]"},
+                "eleve": {"N": "46#abc", "G": 4, "L": "ÉLÈVE Test"}
+            })
+        );
         assert_eq!(
             data(&set_homework_file("147#abc", "F1", true)),
             json!({"listeFichiers": [{"idFichier": "F1", "TAF": {"N": "147#abc"}}]})
@@ -1702,7 +1758,7 @@ mod tests {
         let period = period();
         assert_eq!(
             data(&grades(&period)),
-            json!({"Periode": {"N": "105#t1", "L": "Trimestre 1", "G": 1}})
+            json!({"Periode": {"N": "105#t1", "L": "Trimestre 1", "G": 2}})
         );
         assert_eq!(grades(&period).onglet, Some(198));
         assert_eq!(
@@ -1773,9 +1829,11 @@ mod tests {
     fn evaluations_and_presence_payloads() {
         let params = user_params();
         let period = period();
+        // The period carries the genre of the tab's own list (2 here), not
+        // the one FonctionParametres gives (1).
         assert_eq!(
             data(&evaluations(&period)),
-            json!({"periode": {"N": "105#t1", "L": "Trimestre 1", "G": 1}})
+            json!({"periode": {"N": "105#t1", "L": "Trimestre 1", "G": 2}})
         );
         assert_eq!(evaluations(&period).onglet, Some(201));
         let relations = [json!({"N": "119#a"}), json!({"N": "119#b", "G": 9})];
@@ -1812,7 +1870,7 @@ mod tests {
         );
         assert_eq!(
             presence_data["periode"],
-            json!({"N": "105#t1", "L": "Trimestre 1", "G": 1})
+            json!({"N": "105#t1", "L": "Trimestre 1", "G": 2})
         );
         assert_eq!(presence(&period).onglet, Some(19));
         let year = json!({"G": 1, "L": "Année"});
@@ -1957,7 +2015,7 @@ mod tests {
             ]}
         });
         let request = answer_survey(
-            &[actualite.clone()],
+            std::slice::from_ref(&actualite),
             &[
                 (0, SurveyAnswer::Text("oui".into())),
                 (1, SurveyAnswer::Choice(vec![1, 3])),
@@ -1981,7 +2039,7 @@ mod tests {
             })
         );
         // Without answers, the questions keep what they hold.
-        let request = mark_news_read(&[actualite.clone()]);
+        let request = mark_news_read(std::slice::from_ref(&actualite));
         let kept = &data(&request)["listeActualites"][0]["listeQuestions"];
         assert_eq!(
             kept[0],
@@ -1995,7 +2053,10 @@ mod tests {
             kept[2],
             json!({"reponse": {"avecReponse": true}, "genreReponse": 0})
         );
-        let request = answer_survey(&[actualite.clone()], &[(2, SurveyAnswer::NotAnswered)]);
+        let request = answer_survey(
+            std::slice::from_ref(&actualite),
+            &[(2, SurveyAnswer::NotAnswered)],
+        );
         let cleared = &data(&request)["listeActualites"][0]["listeQuestions"][2];
         assert_eq!(
             *cleared,
@@ -2016,6 +2077,19 @@ mod tests {
         );
         assert_eq!(data(&teaching_staff()), json!({}));
         assert_eq!(teaching_staff().onglet, Some(37));
+        assert_eq!(
+            data(&teaching_staff_for(&user_params())),
+            json!({
+                "eleve": {"N": "46#abc", "G": 4, "L": "ÉLÈVE Test"},
+                "classe": {"N": "23#cls"}
+            })
+        );
+        assert_eq!(
+            data(&teaching_staff_for(
+                &json!({"ressource": {"N": "46#x", "G": 4}})
+            )),
+            json!({ "eleve": {"N": "46#x", "G": 4} })
+        );
         assert_eq!(
             data(&teaching_staff_of(&json!({"N": "23#c", "L": "3B"}))),
             json!({"classe": {"N": "23#c", "L": "3B"}})

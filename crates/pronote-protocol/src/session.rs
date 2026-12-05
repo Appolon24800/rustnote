@@ -72,8 +72,11 @@ pub struct PeriodRef {
     /// (1 trimester, 2 semester, 3 year, 0 none).
     #[serde(default)]
     pub genre: Option<i64>,
-    /// Genre of the same period in the period lists of the tabs that show
-    /// grades and reports. Reports need this one. Filled after [`Session::login`].
+    /// Genre (`G`) of the period in the period lists the tabs carry
+    /// (`listeOngletsPourPeriodes` of `ParametresUtilisateur`). Grades,
+    /// evaluations, attendance and reports are sent with this genre, which
+    /// differs from the one `FonctionParametres` gives on recent instances.
+    /// Filled after [`Session::login`]; `None` when no tab lists the period.
     #[serde(default)]
     pub tab_genre: Option<i64>,
 }
@@ -751,9 +754,9 @@ impl Session {
             .ok_or_else(|| Error::Protocol("Identification returned no challenge".into()))?
             .to_owned();
         let flag = |name: &str| {
-            identified.get(name).map_or(false, |v| {
-                v.as_i64() == Some(1) || v.as_bool() == Some(true)
-            })
+            identified
+                .get(name)
+                .is_some_and(|v| v.as_i64() == Some(1) || v.as_bool() == Some(true))
         };
         let alea = identified
             .get("alea")
@@ -793,9 +796,8 @@ impl Session {
                 info.mobile_token = Some(token);
             }
         }
-        self.user_params = self
-            .call_raw("ParametresUtilisateur", Some(json!({})))
-            .await?;
+        // The client sends neither a signature nor data with this call.
+        self.user_params = self.call_raw("ParametresUtilisateur", None).await?;
         if self.member.is_none() {
             self.member = self.children().into_iter().next();
         }
@@ -874,11 +876,18 @@ impl Session {
     }
 
     /// Records in each period the genre the tab period lists use, which the
-    /// report requests need.
+    /// grades, attendance and report requests need. The lists hang on the
+    /// account or, on the parent space, on the selected child.
     fn enrich_period_genres(&mut self) {
         let lists = self
-            .user_params
-            .pointer("/ressource/listeOngletsPourPeriodes")
+            .member
+            .as_ref()
+            .and_then(|member| member.get("listeOngletsPourPeriodes"))
+            .or_else(|| {
+                self.user_params
+                    .pointer("/ressource/listeOngletsPourPeriodes")
+            })
+            .filter(|lists| !lists.is_null())
             .map(typed::list_items)
             .unwrap_or_default();
         let mut genres: Vec<(Value, i64)> = Vec::new();
@@ -1033,7 +1042,7 @@ impl Session {
         let echoed = answer
             .get("no")
             .and_then(Value::as_str)
-            .and_then(|no| from_hex(no))
+            .and_then(from_hex)
             .and_then(|no| aes_decrypt(&key, &iv, &no))
             .and_then(|no| String::from_utf8(no).ok())
             .and_then(|no| no.trim().parse::<i64>().ok());
@@ -1078,15 +1087,20 @@ impl Session {
             .unwrap_or(Value::Null))
     }
 
-    /// The `Signature` object of a request: the tab, and the member on
-    /// parent spaces.
+    /// The `Signature` object of a request: the tab, and on parent spaces
+    /// the child as a reference made of its `N` and `G`, the way the
+    /// official client writes it.
     fn signature(&self, onglet: u32, member: Option<(Value, i64)>) -> Value {
         let mut signature = json!({ "onglet": onglet });
         match member {
             Some((numero, genre)) => signature["membre"] = json!({ "N": numero, "G": genre }),
             None => {
                 if let Some(member) = &self.member {
-                    signature["membre"] = member.clone();
+                    let mut reference = json!({ "N": member["N"] });
+                    if let Some(genre) = member.get("G") {
+                        reference["G"] = genre.clone();
+                    }
+                    signature["membre"] = reference;
                 }
             }
         }
@@ -1137,9 +1151,9 @@ impl Session {
             return Err(Error::Refused(message.to_owned()));
         }
         if let Some(report) = answer.get("RapportSaisie") {
-            let failed = report.get("_erreurSaisie_").map_or(false, |v| {
-                v.as_bool() == Some(true) || v.as_i64() == Some(1)
-            });
+            let failed = report
+                .get("_erreurSaisie_")
+                .is_some_and(|v| v.as_bool() == Some(true) || v.as_i64() == Some(1));
             if failed {
                 let messages: Vec<&str> = report
                     .get("_messagesErreur_")
@@ -1179,9 +1193,11 @@ impl Session {
     }
 
     /// Selects the child the next requests are for, on parent spaces. `member`
-    /// is an element of [`Session::children`].
+    /// is an element of [`Session::children`]. The genre the periods take in
+    /// requests is read again from that child's period lists.
     pub fn select_member(&mut self, member: Value) {
         self.member = Some(member);
+        self.enrich_period_genres();
     }
 
     /// Starts over with the stored credentials: new espace page, new
@@ -1215,12 +1231,14 @@ impl Session {
 
     /// `SaisieDeconnexion`, then drops the session. A session the server
     /// already forgot counts as logged out.
+    /// `SaisieDeconnexion`, then drops the session. The call goes out with
+    /// neither a signature nor data, as both mobile clients send it. A
+    /// session the server already forgot counts as logged out.
     pub async fn logout(mut self) -> Result<()> {
         if !self.logged_in {
             return Ok(());
         }
-        let request = Request::new("SaisieDeconnexion", 7, Value::Null);
-        match self.call_request(&request).await {
+        match self.call_raw("SaisieDeconnexion", None).await {
             Ok(_) | Err(Error::SessionExpired) => Ok(()),
             Err(error) => Err(error),
         }
@@ -1245,6 +1263,88 @@ impl Session {
         }
         Ok(response.body)
     }
+
+    /// URL that downloads a file published in this session: an attachment
+    /// (`ListePieceJointe` item, `{"N", "G", "L"}`) of a lesson, a homework
+    /// item or a message. `G` is `1` for a file and `0` for a stored link,
+    /// which the instance answers with its target. The reference travels
+    /// encrypted with the session key, so the URL is valid until the session
+    /// ends. Fetch it with [`Session::download`]. Cloud, kiosk and video
+    /// attachments (`G` 2 to 4) open through their own services and have no
+    /// download URL.
+    pub fn attachment_url(&self, attachment: &Value) -> Result<Url> {
+        /// A stored link: the path segment is the literal `link`.
+        const LINK: i64 = 0;
+        /// A file of the instance.
+        const FILE: i64 = 1;
+        let piece = typed::untyped(attachment);
+        let reference = piece
+            .get("N")
+            .and_then(Value::as_str)
+            .filter(|n| !n.is_empty())
+            .ok_or_else(|| Error::Protocol("the attachment has no reference".into()))?;
+        let name = match piece.get("G").and_then(Value::as_i64) {
+            Some(LINK) => "link".to_owned(),
+            Some(FILE) => {
+                decode_entities(piece.get("L").and_then(Value::as_str).unwrap_or_default())
+            }
+            Some(kind) => {
+                return Err(Error::Unsupported(format!(
+                    "attachments of kind {kind} have no download URL"
+                )))
+            }
+            None => return Err(Error::Protocol("the attachment has no kind".into())),
+        };
+        if name.is_empty() {
+            return Err(Error::Protocol("the attachment has no file name".into()));
+        }
+        // The compact JSON the official client encrypts, in its key order.
+        let json = format!(
+            "{{\"N\":{},\"Actif\":true}}",
+            serde_json::to_string(reference)
+                .map_err(|e| Error::Protocol(format!("cannot serialise the reference: {e}")))?
+        );
+        let token = hex_lower(&aes_encrypt(&self.key, &self.iv, json.as_bytes()));
+        let path = format!(
+            "FichiersExternes/{token}/{}?Session={}",
+            encode_segment(&name),
+            self.attributes.session_id
+        );
+        self.root
+            .join(&path)
+            .map_err(|e| Error::Protocol(format!("bad attachment URL: {e}")))
+    }
+}
+
+/// Removes the five HTML entities the official client removes from a file
+/// label before it builds the file URL.
+fn decode_entities(label: &str) -> String {
+    label
+        .replace("&lt;", "<")
+        .replace("&gt;", ">")
+        .replace("&quot;", "\"")
+        .replace("&#039;", "'")
+        .replace("&amp;", "&")
+}
+
+/// Percent-encodes `text` as one URL path segment: letters, digits and
+/// `-._~` stay, every other byte of its UTF-8 form travels as `%XX`.
+fn encode_segment(text: &str) -> String {
+    const HEX: &[u8; 16] = b"0123456789ABCDEF";
+    let mut out = String::with_capacity(text.len());
+    for byte in text.bytes() {
+        match byte {
+            b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'-' | b'.' | b'_' | b'~' => {
+                out.push(byte as char)
+            }
+            other => {
+                out.push('%');
+                out.push(HEX[(other >> 4) as usize] as char);
+                out.push(HEX[(other & 0xf) as usize] as char);
+            }
+        }
+    }
+    out
 }
 
 #[cfg(test)]
@@ -1816,7 +1916,9 @@ mod tests {
         assert_eq!(calls[1].2, Value::Null);
         assert_eq!(calls[2].1["espace"], 6);
         assert_eq!(calls[2].1["connexion"], 0);
-        assert_eq!(calls[3].1, json!({}));
+        // ParametresUtilisateur carries neither a signature nor data.
+        assert_eq!(calls[3].1, Value::Null);
+        assert_eq!(calls[3].2, Value::Null);
         assert!(session.is_logged_in());
         assert_eq!(info.label, "ÉLÈVE Test");
         assert_eq!(info.last_connection.as_deref(), Some("06/07/2023 09:23:59"));
@@ -2437,16 +2539,20 @@ mod tests {
             .call(Request::new("DernieresNotes", 198, json!({})))
             .await
             .unwrap();
+        // The selected child travels as a reference of its N and G only.
         assert_eq!(
             fake.calls().pop().unwrap().2["membre"],
-            json!({"N": "46#a", "G": 4, "L": "Enfant A"})
+            json!({"N": "46#a", "G": 4})
         );
         session.select_member(session.children().remove(1));
         session
             .call(Request::new("DernieresNotes", 198, json!({})))
             .await
             .unwrap();
-        assert_eq!(fake.calls().pop().unwrap().2["membre"]["L"], "Enfant B");
+        assert_eq!(
+            fake.calls().pop().unwrap().2["membre"],
+            json!({"N": "46#b", "G": 4})
+        );
         // A numeric member on the request wins.
         session
             .call(Request::new("DernieresNotes", 198, json!({})).with_member(7i64, 4))
@@ -2462,7 +2568,81 @@ mod tests {
             .call(Request::new("DernieresNotes", 198, json!({})))
             .await
             .unwrap();
-        assert_eq!(fake.calls().pop().unwrap().2["membre"]["L"], "Enfant B");
+        assert_eq!(
+            fake.calls().pop().unwrap().2["membre"],
+            json!({"N": "46#b", "G": 4})
+        );
+    }
+
+    #[tokio::test]
+    async fn period_genres_come_from_the_tab_lists_of_the_account_or_of_the_child() {
+        // The fake lists one period, "105#t1", with the genre 1 of
+        // FonctionParametres.
+        let fake = Fake::new("", false, false);
+        fake.edit(|s| {
+            s.user_params = json!({
+                "ressource": {"N": "46#s", "G": 4, "L": "Élève", "listeOngletsPourPeriodes": {"_T": 24, "V": [
+                    {"G": 198, "listePeriodes": {"_T": 24, "V": [{"N": "105#t1", "G": 2, "L": "Trimestre 1"}]}}
+                ]}},
+                "listeOnglets": [{"G": 198}]
+            });
+        });
+        let transport = new_transport();
+        fake.install(&transport, "mobile.eleve.html");
+        let mut session = Session::open(config(transport.clone(), Space::Student))
+            .await
+            .unwrap();
+        session
+            .login(&Credentials::Password {
+                identifiant: "demonstration".into(),
+                password: "pronotevs".into(),
+                pour_ent: false,
+            })
+            .await
+            .unwrap();
+        assert_eq!(session.params().periods[0].genre, Some(1));
+        assert_eq!(session.params().periods[0].tab_genre, Some(2));
+
+        // A parent account has no period lists of its own: they hang on the
+        // children, and follow the selected one.
+        fake.edit(|s| {
+            s.espace = 7;
+            s.user_params = json!({
+                "ressource": {"N": "p", "G": 5, "L": "Parent", "listeRessources": {"_T": 24, "V": [
+                    {"N": "46#a", "G": 4, "L": "Enfant A", "listeOngletsPourPeriodes": {"_T": 24, "V": [
+                        {"G": 198, "listePeriodes": {"_T": 24, "V": [{"N": "105#t1", "G": 2, "L": "Trimestre 1"}]}}
+                    ]}},
+                    {"N": "46#b", "G": 4, "L": "Enfant B", "listeOngletsPourPeriodes": {"_T": 24, "V": [
+                        // A plain list is read too.
+                        {"G": 198, "listePeriodes": [{"N": "105#t1", "G": 9, "L": "Trimestre 1"}]}
+                    ]}}
+                ]}},
+                "listeOnglets": [{"G": 198}]
+            });
+        });
+        fake.install(&transport, "mobile.parent.html");
+        let mut session = Session::open(config(transport, Space::Parent))
+            .await
+            .unwrap();
+        session
+            .login(&Credentials::Password {
+                identifiant: "demonstration".into(),
+                password: "pronotevs".into(),
+                pour_ent: false,
+            })
+            .await
+            .unwrap();
+        // The login selected the first child.
+        let period = session.params().periods[0].clone();
+        assert_eq!(period.tab_genre, Some(2));
+        assert_eq!(
+            period.tab_element(),
+            json!({"N": "105#t1", "L": "Trimestre 1", "G": 2})
+        );
+        session.select_member(session.children().remove(1));
+        assert_eq!(session.params().periods[0].tab_genre, Some(9));
+        // FonctionParametres keeps its own genre.
+        assert_eq!(session.params().periods[0].element()["G"], 1);
     }
 
     #[tokio::test]
@@ -2503,11 +2683,12 @@ mod tests {
         fake.edit(|s| s.expire_next = Some(10));
         session.keepalive().await.unwrap();
         assert_eq!(fake.state(|s| s.logins), 2);
+        // The logout carries neither a tab nor data.
         session.logout().await.unwrap();
         let call = fake.calls().pop().unwrap();
         assert_eq!(
-            (call.0.as_str(), call.2["onglet"].clone()),
-            ("SaisieDeconnexion", json!(7))
+            (call.0.as_str(), call.1.clone(), call.2.clone()),
+            ("SaisieDeconnexion", Value::Null, Value::Null)
         );
         // A logout the server answers with an expiry is still a logout.
         let session = logged(&fake, &transport).await;
@@ -2557,6 +2738,74 @@ mod tests {
             .unwrap_err();
         assert!(matches!(error, Error::Http { status: 404, .. }));
         assert!(session.download("http://[::1").await.is_err());
+    }
+
+    #[tokio::test]
+    async fn attachment_urls_encrypt_the_reference_with_the_session_key() {
+        let fake = Fake::new("", false, false);
+        let transport = new_transport();
+        let session = logged(&fake, &transport).await;
+        let (key, iv) = fake.state(|s| (s.key, s.iv));
+        let token = |json: &str| hex_lower(&aes_encrypt(&key, &iv, json.as_bytes()));
+        // A typed element, as the lesson log lists its attachments.
+        let file = json!({"_T": 24, "V": {
+            "N": "37#pj", "G": 1, "L": "Devoir &amp; cours &#039;1&#039;.pdf", "estUnLienInterne": false
+        }});
+        let url = session.attachment_url(&file).unwrap();
+        assert_eq!(
+            url.as_str(),
+            format!(
+                "https://inst.test/pronote/FichiersExternes/{}/Devoir%20%26%20cours%20%271%27.pdf?Session=1001",
+                token(r#"{"N":"37#pj","Actif":true}"#)
+            )
+        );
+        // Non-ASCII names travel as UTF-8.
+        let file = json!({"N": "37#pj", "G": 1, "L": "Éléve_2.pdf"});
+        assert!(session
+            .attachment_url(&file)
+            .unwrap()
+            .path()
+            .ends_with("/%C3%89l%C3%A9ve_2.pdf"));
+        // A stored link asks for the literal `link` segment.
+        let link = json!({"N": "37#lnk", "G": 0, "L": "https://x.test/a"});
+        assert_eq!(
+            session.attachment_url(&link).unwrap().as_str(),
+            format!(
+                "https://inst.test/pronote/FichiersExternes/{}/link?Session=1001",
+                token(r#"{"N":"37#lnk","Actif":true}"#)
+            )
+        );
+        // What cannot be downloaded is reported, not guessed.
+        let cloud = json!({"N": "37#c", "G": 2, "L": "x"});
+        assert!(matches!(
+            session.attachment_url(&cloud),
+            Err(Error::Unsupported(_))
+        ));
+        assert_eq!(
+            session.attachment_url(&json!({"G": 1, "L": "x"})),
+            Err(Error::Protocol("the attachment has no reference".into()))
+        );
+        assert_eq!(
+            session.attachment_url(&json!({"N": "37#x", "L": "x"})),
+            Err(Error::Protocol("the attachment has no kind".into()))
+        );
+        assert_eq!(
+            session.attachment_url(&json!({"N": "37#x", "G": 1})),
+            Err(Error::Protocol("the attachment has no file name".into()))
+        );
+        // The file is an ordinary GET of the transport: no request number
+        // is spent on it.
+        transport.route_url(
+            "FichiersExternes/",
+            MockReply::status(200)
+                .with_header("Content-Type", "application/pdf")
+                .with_body("%PDF-1.4"),
+        );
+        let file = json!({"N": "37#pj", "G": 1, "L": "Devoir &amp; cours &#039;1&#039;.pdf"});
+        let url = session.attachment_url(&file).unwrap();
+        assert_eq!(session.download(url.as_str()).await.unwrap(), b"%PDF-1.4");
+        assert_eq!(transport.requests().last().unwrap().url, url);
+        assert_eq!(fake.state(|s| s.order), 9);
     }
 
     #[test]
