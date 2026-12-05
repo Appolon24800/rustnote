@@ -7,8 +7,9 @@
 //! `notify=<page|scoped>`, `badge=<count>`, `open-url=<url>`,
 //! `share=<text>`, `browser=<url>|<stop prefix>`, `scan`, `info`, `look`,
 //! `safe-area`, `deep-link`, `forget-grade`, `sync-run`,
-//! `sync-schedule=<minutes>`, `sync-cancel`. `docs/BUILD-ANDROID.md` says
-//! what each one shows.
+//! `sync-schedule=<minutes>`, `sync-cancel`, `files`,
+//! `open-file=<name>|<mime type>`, `share-file=<name>|<mime type>`, `motion`.
+//! `docs/BUILD-ANDROID.md` says what each one shows.
 //!
 //! The services run on a fresh native thread, as the app's runtime threads
 //! call them, and log their outcome under the tag `rustnote`.
@@ -16,6 +17,7 @@
 //! [`add_account`] serves the debug receiver of the Android project, which
 //! saves an account without the interface.
 
+use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
@@ -32,6 +34,10 @@ const SECRET_VALUE: &str = "démo: pronotevs 💥";
 /// Identifiers of the two notifications the probe posts.
 const NOTIFICATION_PAGE: i32 = 7101;
 const NOTIFICATION_SCOPED: i32 = 7102;
+/// The two files the hand-off probes write where the app's downloads go.
+const SAMPLE_PDF: &str = "probe.pdf";
+const SAMPLE_TEXT: &str = "probe.txt";
+const SAMPLE_TEXT_CONTENT: &str = "Rustnote probe\n\nCe fichier texte a été écrit dans le cache par la sonde de débogage,\npuis ouvert dans une autre application.\n";
 
 /// Starts the probe named by `spec` on a native thread. Returns at once.
 pub(crate) fn start(spec: String) {
@@ -72,6 +78,10 @@ fn run(spec: &str) {
         "sync-cancel" => services
             .cancel_background_sync()
             .map(|_| "periodic sync cancelled".to_owned()),
+        "files" => files(&services),
+        "open-file" => hand_over(&services, argument, false),
+        "share-file" => hand_over(&services, argument, true),
+        "motion" => motion(&services),
         other => Err(format!("unknown probe {other:?}")),
     };
     log::info!(
@@ -225,6 +235,119 @@ fn scan(services: &Arc<dyn Services>) -> Result<String, String> {
         log::info!("probe scan result: {}", report(result))
     }));
     Ok("scanner started; its result follows when it closes".to_owned())
+}
+
+/// Logs what the system asks of the interface, and keeps the handler that
+/// logs it again at each change.
+fn motion(services: &Arc<dyn Services>) -> Result<String, String> {
+    let current = Arc::clone(services);
+    services.on_motion_setting_changed(Arc::new(move || {
+        log::info!(
+            "probe motion setting changed: animations {}, snackbar {} ms",
+            if current.reduced_motion() {
+                "removed"
+            } else {
+                "on"
+            },
+            current.snackbar_timeout_ms()
+        );
+    }));
+    let animations = if services.reduced_motion() {
+        "removed"
+    } else {
+        "on"
+    };
+    Ok(format!(
+        "handler registered; animations are {animations}, a snackbar stays {} ms. Change the animator duration scale or the accessibility timeout.",
+        services.snackbar_timeout_ms()
+    ))
+}
+
+/// Writes the two files the hand-off probes use, where the app's downloads
+/// go: a one-page PDF and a text file with non-ASCII text.
+fn files(services: &Arc<dyn Services>) -> Result<String, String> {
+    let pdf = services.cache_file_path(SAMPLE_PDF);
+    let text = services.cache_file_path(SAMPLE_TEXT);
+    let content = sample_pdf();
+    std::fs::write(&pdf, &content).map_err(|e| format!("{}: {e}", pdf.display()))?;
+    std::fs::write(&text, SAMPLE_TEXT_CONTENT).map_err(|e| format!("{}: {e}", text.display()))?;
+    Ok(format!(
+        "wrote {} ({} bytes) and {} ({} bytes)",
+        pdf.display(),
+        content.len(),
+        text.display(),
+        SAMPLE_TEXT_CONTENT.len()
+    ))
+}
+
+/// Hands one of them to another app, as the interface does for a lesson
+/// attachment or a report PDF. `argument` is `<name>|<mime type>`; an empty
+/// type lets the system read it from the file name. A name that starts
+/// with a slash is a path as it is, to try a file outside the downloads.
+fn hand_over(services: &Arc<dyn Services>, argument: &str, share: bool) -> Result<String, String> {
+    let (name, kind) = argument
+        .split_once('|')
+        .ok_or("the file probes want <name>|<mime type>")?;
+    let path = if name.starts_with('/') {
+        PathBuf::from(name)
+    } else {
+        services.cache_file_path(name)
+    };
+    if share {
+        services
+            .share_file(&path, kind)
+            .map(|_| format!("share sheet opened for {}", path.display()))
+    } else {
+        services.open_file(&path, kind).map(|_| {
+            format!(
+                "{} opened in another app; its viewer should be on screen",
+                path.display()
+            )
+        })
+    }
+}
+
+/// A one-page PDF built by hand: only the probe needs one, so the app
+/// carries no PDF writer for it.
+fn sample_pdf() -> Vec<u8> {
+    let lines = [
+        "Rustnote",
+        "Bulletin de notes, periode 1",
+        "Fichier de la sonde de debogage, ouvert dans une autre application.",
+    ];
+    let text = lines
+        .iter()
+        .enumerate()
+        .map(|(index, line)| {
+            let step = if index == 0 { "" } else { "0 -30 Td " };
+            format!("{step}({line}) Tj")
+        })
+        .collect::<Vec<_>>()
+        .join("\n");
+    let stream = format!("BT /F1 20 Tf 40 760 Td\n{text}\nET");
+    let objects = [
+        "<< /Type /Catalog /Pages 2 0 R >>".to_owned(),
+        "<< /Type /Pages /Kids [3 0 R] /Count 1 >>".to_owned(),
+        "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Resources << /Font << /F1 5 0 R >> >> /Contents 4 0 R >>".to_owned(),
+        format!("<< /Length {} >>\nstream\n{stream}\nendstream", stream.len()),
+        "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>".to_owned(),
+    ];
+    // Each entry of the cross-reference table needs the offset of its object.
+    let mut pdf = String::from("%PDF-1.4\n");
+    let mut offsets = [0; 5];
+    for (index, object) in objects.iter().enumerate() {
+        offsets[index] = pdf.len();
+        pdf.push_str(&format!("{} 0 obj\n{object}\nendobj\n", index + 1));
+    }
+    let table = pdf.len();
+    pdf.push_str("xref\n0 6\n0000000000 65535 f \n");
+    for offset in offsets {
+        pdf.push_str(&format!("{offset:010} 00000 n \n"));
+    }
+    pdf.push_str(&format!(
+        "trailer\n<< /Size 6 /Root 1 0 R >>\nstartxref\n{table}\n%%EOF\n"
+    ));
+    pdf.into_bytes()
 }
 
 fn info(services: &Arc<dyn Services>) -> Result<String, String> {

@@ -8,6 +8,8 @@
 //! [`Services::open_in_app_browser`] hand their result to a callback on the
 //! UI thread.
 
+use std::ffi::OsStr;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -182,6 +184,22 @@ pub type LookChangeHandler = Arc<dyn Fn() + Send + Sync>;
 /// it. Shared for the same reason as [`LookChangeHandler`].
 pub type SafeAreaChangeHandler = Arc<dyn Fn() + Send + Sync>;
 
+/// Called on the UI thread each time the system's motion setting or its
+/// recommended timeout changed: it now removes animations or no longer
+/// does, or asks for a longer time to act. The UI reads
+/// [`Services::reduced_motion`] and [`Services::snackbar_timeout_ms`] again
+/// in it. Shared for the same reason as [`LookChangeHandler`].
+pub type MotionChangeHandler = Arc<dyn Fn() + Send + Sync>;
+
+/// Directory of the cache where the downloads go. Android declares its
+/// `FileProvider` over it, in `res/xml/file_paths.xml` of the Android
+/// project: the two must name the same directory.
+const DOWNLOADS_DIR: &str = "downloads";
+
+/// Snackbar duration of Material Design when the system recommends none:
+/// long enough to read a line and reach its action.
+const DEFAULT_SNACKBAR_TIMEOUT_MS: u64 = 4_000;
+
 pub trait Services: Send + Sync {
     fn secret_store(&self) -> Arc<dyn SecretStore>;
     /// The cache database of the app. The UI and the background sync open the
@@ -263,6 +281,78 @@ pub trait Services: Send + Sync {
     /// Keeps `handler` for the rest of the process and calls it on the UI
     /// thread after each change of the safe area.
     fn on_safe_area_changed(&self, _handler: SafeAreaChangeHandler) {}
+
+    /// Where a download named `name` goes: a file in a private directory of
+    /// the app's cache, which [`Services::open_file`] and
+    /// [`Services::share_file`] serve to other apps. The data layer writes
+    /// lesson attachments and report PDFs there. The directory is created
+    /// when it does not exist, and the system may empty it for storage
+    /// space. Only the last component of `name` is kept, so that a name
+    /// from outside cannot reach another directory; `download` when nothing
+    /// is left.
+    fn cache_file_path(&self, name: &str) -> PathBuf {
+        let dir = std::env::temp_dir().join("rustnote").join(DOWNLOADS_DIR);
+        if let Err(error) = std::fs::create_dir_all(&dir) {
+            log::warn!("download directory {}: {error}", dir.display());
+        }
+        dir.join(download_name(name))
+    }
+
+    /// Opens a downloaded file in another app: the one the system picks for
+    /// `mime_type`, or a chooser when several can. The file must be under
+    /// the directory of [`Services::cache_file_path`]: the other app reads
+    /// it through a link that lends it the file for that one opening, and
+    /// never sees the private directory. An empty `mime_type` lets the
+    /// system read the type from the file name. Fails when the file is
+    /// missing or when no app can open that type.
+    fn open_file(&self, path: &Path, mime_type: &str) -> ServiceResult {
+        let _ = (path, mime_type);
+        Err("opening files: not available on this platform".to_owned())
+    }
+
+    /// Sends a downloaded file to another app through the system share
+    /// sheet, as `mime_type`. The file must be under the directory of
+    /// [`Services::cache_file_path`]; the app the user picks receives the
+    /// right to read it for as long as it holds the share. An empty
+    /// `mime_type` lets the system read the type from the file name. Fails
+    /// when the file is missing.
+    fn share_file(&self, path: &Path, mime_type: &str) -> ServiceResult {
+        let _ = (path, mime_type);
+        Err("sharing files: not available on this platform".to_owned())
+    }
+
+    /// Whether the system removes its animations, because the user asked for
+    /// none: the accessibility option that removes animations, or an
+    /// animator duration scale of zero. The interface then shows the end
+    /// state of its animations at once. `false` where the system has no
+    /// such setting.
+    fn reduced_motion(&self) -> bool {
+        false
+    }
+
+    /// How long a snackbar stays, in milliseconds: the time the
+    /// accessibility settings recommend for text with a control when the
+    /// user asked for more time to act, else the 4 seconds of Material
+    /// Design. Read it at start and in
+    /// [`Services::on_motion_setting_changed`]. A platform may report no
+    /// change of the timeout; reading it when a snackbar is shown keeps it
+    /// right there.
+    fn snackbar_timeout_ms(&self) -> u64 {
+        DEFAULT_SNACKBAR_TIMEOUT_MS
+    }
+
+    /// Keeps `handler` for the rest of the process and calls it on the UI
+    /// thread after each change of the motion setting, and of the
+    /// accessibility timeout behind [`Services::snackbar_timeout_ms`].
+    fn on_motion_setting_changed(&self, _handler: MotionChangeHandler) {}
+}
+
+/// The file name a download goes under. See [`Services::cache_file_path`].
+pub(crate) fn download_name(name: &str) -> &str {
+    Path::new(name)
+        .file_name()
+        .and_then(OsStr::to_str)
+        .unwrap_or("download")
 }
 
 #[cfg(target_os = "android")]
@@ -336,5 +426,37 @@ mod tests {
             let link = format!("rustnote://{}", route.id());
             assert_eq!(Route::from_link(&link), Some(route), "{link}");
         }
+    }
+
+    #[test]
+    fn downloads_stay_in_their_directory() {
+        for (name, kept) in [
+            ("bulletin.pdf", "bulletin.pdf"),
+            ("élève/notes.txt", "notes.txt"),
+            ("../../etc/passwd", "passwd"),
+            ("/absolute/path.pdf", "path.pdf"),
+            ("dir/", "dir"),
+            ("a/./b.txt", "b.txt"),
+            ("", "download"),
+            (".", "download"),
+            ("..", "download"),
+            ("a/..", "download"),
+            ("/", "download"),
+        ] {
+            assert_eq!(download_name(name), kept, "{name:?}");
+        }
+    }
+
+    #[test]
+    fn other_platforms_refuse_to_hand_files_over() {
+        let services = desktop::DesktopServices::new();
+        let file = Path::new("/tmp/x.pdf");
+
+        let opened = services.open_file(file, "application/pdf").unwrap_err();
+        assert!(opened.contains("not available"), "{opened}");
+        let shared = services.share_file(file, "application/pdf").unwrap_err();
+        assert!(shared.contains("not available"), "{shared}");
+        assert!(!services.reduced_motion());
+        assert_eq!(services.snackbar_timeout_ms(), DEFAULT_SNACKBAR_TIMEOUT_MS);
     }
 }

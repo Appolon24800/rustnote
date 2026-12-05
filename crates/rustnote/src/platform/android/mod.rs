@@ -8,13 +8,15 @@
 //! Kotlin reaches Rust through [`attach`] and the report functions below,
 //! which `crate::android` exports as native methods.
 
+mod files;
 mod java;
+mod motion;
 mod notifications;
 #[cfg(debug_assertions)]
 mod probe;
 mod secrets;
 
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicI32, AtomicU32, Ordering};
 use std::sync::Arc;
 use std::sync::{LazyLock, Mutex, OnceLock, RwLock};
@@ -29,8 +31,8 @@ use slint::android::AndroidApp;
 use self::java::{call, object, static_call};
 pub(crate) use self::java::{JavaError, JavaResult};
 use super::{
-    BrowserCallback, BrowserSession, LookChangeHandler, Notification, Route, SafeAreaChangeHandler,
-    ScanCallback, ServiceResult, Services,
+    BrowserCallback, BrowserSession, LookChangeHandler, MotionChangeHandler, Notification, Route,
+    SafeAreaChangeHandler, ScanCallback, ServiceResult, Services,
 };
 
 /// `Build.VERSION_CODES.S`: Material You palettes and their resources.
@@ -187,6 +189,12 @@ pub(crate) fn safe_area_changed(top: u32, bottom: u32) {
     if top_changed || bottom_changed {
         wake_ui(&SAFE_AREA, &SAFE_AREA_PENDING, "safe area");
     }
+}
+
+/// The system changed its animator duration scale or the timeouts its
+/// accessibility settings recommend. The UI is woken and reads both again.
+pub(crate) fn motion_setting_changed() {
+    motion::setting_changed();
 }
 
 /// Wakes `handler` on the Slint thread. Changes come in bursts, one per
@@ -432,18 +440,7 @@ impl Services for AndroidServices {
                 &[JValue::Object(&kind)],
             )?;
             extra(env, &send, "android.intent.extra.TEXT", text)?;
-            let title = notifications::resource_string(env, context, "share_title")?;
-            let title = env.new_string(&title)?;
-            let chooser = static_call(
-                env,
-                jni_str!("android/content/Intent"),
-                jni_str!("createChooser"),
-                jni_sig!(
-                    "(Landroid/content/Intent;Ljava/lang/CharSequence;)Landroid/content/Intent;"
-                ),
-                &[JValue::Object(&send), JValue::Object(&title)],
-            )?
-            .l()?;
+            let chooser = files::chooser(env, context, &send)?;
             start_from_context(env, context, &chooser)
         })
     }
@@ -755,6 +752,30 @@ impl Services for AndroidServices {
 
     fn on_safe_area_changed(&self, handler: SafeAreaChangeHandler) {
         *SAFE_AREA.write().unwrap_or_else(|e| e.into_inner()) = Some(handler);
+    }
+
+    fn cache_file_path(&self, name: &str) -> PathBuf {
+        files::cache_file_path(name)
+    }
+
+    fn open_file(&self, path: &Path, mime_type: &str) -> ServiceResult {
+        files::open(path, mime_type)
+    }
+
+    fn share_file(&self, path: &Path, mime_type: &str) -> ServiceResult {
+        files::share(path, mime_type)
+    }
+
+    fn reduced_motion(&self) -> bool {
+        motion::reduced()
+    }
+
+    fn snackbar_timeout_ms(&self) -> u64 {
+        motion::snackbar_timeout_ms()
+    }
+
+    fn on_motion_setting_changed(&self, handler: MotionChangeHandler) {
+        motion::set_handler(handler);
     }
 }
 

@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The one directory the FileProvider of the manifest serves: the
+     downloads of the cache, where `Services::cache_file_path` of the Rust
+     library puts them. A file anywhere else has no link to hand over. -->
+<paths xmlns:android="http://schemas.android.com/apk/res/android">
+    <cache-path
+        name="downloads"
+        path="downloads/" />
+</paths>
