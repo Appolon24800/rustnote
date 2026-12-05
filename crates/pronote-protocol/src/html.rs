@@ -171,7 +171,7 @@ pub fn parse_start_attributes(html: &str) -> Result<SessionAttributes> {
         }
         let mut pieces = split_outside(part, b':');
         if pieces.len() < 2 {
-            return Err(Error::Protocol(format!("bad Start attribute `{part}`")));
+            return Err(Error::Protocol("invalid Start attribute".into()));
         }
         let key = unquote(pieces.remove(0));
         let value = unquote(&pieces.join(":")).to_owned();
@@ -183,7 +183,7 @@ pub fn parse_start_attributes(html: &str) -> Result<SessionAttributes> {
             .find(|(k, _)| *k == key)
             .map(|(_, v)| {
                 v.parse()
-                    .map_err(|_| Error::Protocol(format!("bad `{key}` value `{v}`")))
+                    .map_err(|_| Error::Protocol(format!("invalid Start {key}")))
             })
             .unwrap_or_else(|| Err(Error::Protocol(format!("the Start call has no `{key}`"))))
     };

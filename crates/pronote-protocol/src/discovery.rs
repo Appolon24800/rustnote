@@ -95,14 +95,11 @@ pub async fn instance_info(transport: &dyn Transport, url: &Url) -> Result<Insta
     let response = transport
         .request(Request::get(info_url(url)?))
         .await
-        .map_err(|e| Error::Transport(format!("loading InfoMobileApp.json: {e}")))?;
+        ?;
     if response.status != 200 {
         return Err(Error::Http {
             status: response.status,
-            body: response
-                .text()
-                .map(|t| t.chars().take(200).collect())
-                .unwrap_or_default(),
+            body: String::new(),
         });
     }
     let text = response.text()?;
@@ -122,7 +119,7 @@ fn decode_document(text: &str) -> Result<Value> {
         .map(|(_, body)| body.split_once("</pre>").map_or(body, |(body, _)| body))
         .unwrap_or(trimmed);
     serde_json::from_str(inner.trim())
-        .map_err(|e| Error::Protocol(format!("InfoMobileApp.json is not JSON ({e})")))
+        .map_err(|_| Error::Protocol("the discovery response is not JSON".into()))
 }
 
 /// Reads the content of `InfoMobileApp.json`.
@@ -132,7 +129,7 @@ pub fn parse_instance_info(document: &Value) -> Result<InstanceInfo> {
             .iter()
             .map(|entry| serde_json::from_value(entry.clone()))
             .collect::<std::result::Result<_, _>>()
-            .map_err(|e| Error::Protocol(format!("bad espace entry: {e}")))?,
+            .map_err(|_| Error::Protocol("invalid espace entry".into()))?,
         Some(_) => return Err(Error::Protocol("`espaces` is not a list".into())),
         None => Vec::new(),
     };
@@ -231,14 +228,11 @@ pub async fn search_schools(
     let response = transport
         .request(request)
         .await
-        .map_err(|e| Error::Transport(format!("searching schools: {e}")))?;
+        ?;
     if response.status != 200 {
         return Err(Error::Http {
             status: response.status,
-            body: response
-                .text()
-                .map(|t| t.chars().take(200).collect())
-                .unwrap_or_default(),
+            body: String::new(),
         });
     }
     parse_schools(&decode_document(&response.text()?)?)

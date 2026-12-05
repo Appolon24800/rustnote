@@ -187,19 +187,14 @@ impl Response {
 
     pub fn text(&self) -> Result<String> {
         String::from_utf8(self.body.clone())
-            .map_err(|e| crate::error::Error::Protocol(format!("non utf-8 body: {e}")))
+            .map_err(|_| Error::Protocol("response is not UTF-8".into()))
     }
 
     /// Parses the body as JSON.
     pub fn json(&self) -> Result<serde_json::Value> {
-        let text = self.text()?;
-        serde_json::from_str(&text)
-            .map_err(|e| Error::Protocol(format!("body is not JSON ({e}): {}", head(&text, 120))))
+        serde_json::from_slice(&self.body)
+            .map_err(|_| Error::Protocol("response is not JSON".into()))
     }
-}
-
-fn head(text: &str, max: usize) -> String {
-    text.chars().take(max).collect()
 }
 
 /// Object-safe HTTP client with a persistent cookie jar.
@@ -870,10 +865,7 @@ impl MockTransport {
                 return reply;
             }
         }
-        MockReply::status(404).with_body(format!(
-            "no mock answer for {} {}",
-            request.method, request.url
-        ))
+        MockReply::status(404).with_body("no mock answer")
     }
 
     fn record(&self, request: Request) {

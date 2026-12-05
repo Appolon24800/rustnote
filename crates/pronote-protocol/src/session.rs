@@ -597,10 +597,7 @@ impl Session {
         if response.status != 200 {
             return Err(Error::Http {
                 status: response.status,
-                body: response
-                    .text()
-                    .map(|t| t.chars().take(300).collect())
-                    .unwrap_or_default(),
+                body: String::new(),
             });
         }
         let html = response.text()?;
@@ -991,7 +988,7 @@ impl Session {
         let Value::String(hex) = data_sec else {
             return match data_sec {
                 Value::Object(_) => Ok(data_sec.clone()),
-                _ => Err(Error::Protocol(format!("unexpected dataSec: {data_sec}"))),
+                _ => Err(Error::Protocol("unexpected dataSec shape".into())),
             };
         };
         let mut bytes =
@@ -1023,7 +1020,7 @@ impl Session {
     /// `FonctionParametres`, which already uses the new IV.
     async fn exchange(
         &mut self,
-        function: &str,
+        function: &'static str,
         data_sec: Value,
         cipher: Option<([u8; 16], [u8; 16])>,
     ) -> Result<Value> {
@@ -1058,26 +1055,17 @@ impl Session {
         if response.status != 200 {
             return Err(Error::Http {
                 status: response.status,
-                body: response
-                    .text()
-                    .map(|t| t.chars().take(300).collect())
-                    .unwrap_or_default(),
+                body: String::new(),
             });
         }
-        let mut answer = response.json()?;
+        let mut answer = response.json().map_err(|_| Error::MalformedReply {
+            function,
+            status: response.status,
+        })?;
         if let Some(error) = answer.get("Erreur") {
-            let text = |name: &str| {
-                error
-                    .get(name)
-                    .and_then(Value::as_str)
-                    .unwrap_or_default()
-                    .to_owned()
-            };
-            return Err(Error::from_server_error(
-                error.get("G").and_then(Value::as_i64).unwrap_or(-1),
-                text("Titre"),
-                text("Message"),
-            ));
+            let code = error.get("G").and_then(Value::as_i64)
+                .ok_or(Error::MalformedReply { function, status: response.status })?;
+            return Err(Error::from_server_error(code, "", ""));
         }
         let session = answer.get("session").and_then(Value::as_i64).unwrap_or(0);
         if session != 0 && session != self.attributes.session_id {
@@ -1105,7 +1093,7 @@ impl Session {
     }
 
     /// One call of the login phase: `data` without signature.
-    async fn call_raw(&mut self, function: &str, data: Option<Value>) -> Result<Value> {
+    async fn call_raw(&mut self, function: &'static str, data: Option<Value>) -> Result<Value> {
         let mut body = json!({});
         if let Some(data) = data {
             if !data.is_null() {
@@ -1121,11 +1109,7 @@ impl Session {
             .and_then(Value::as_bool)
             == Some(true)
         {
-            let message = answer
-                .pointer("/dataSec/Signature/MessageErreur")
-                .and_then(Value::as_str)
-                .unwrap_or("insufficient rights");
-            return Err(Error::Refused(message.to_owned()));
+            return Err(Error::Refused(format!("{function} refused (HTTP 200)")));
         }
         Ok(answer
             .pointer("/dataSec/data")
@@ -1224,27 +1208,14 @@ impl Session {
             .and_then(Value::as_bool)
             == Some(true)
         {
-            let message = answer
-                .pointer("/dataSec/Signature/MessageErreur")
-                .and_then(Value::as_str)
-                .unwrap_or("insufficient rights");
-            return Err(Error::Refused(message.to_owned()));
+            return Err(Error::Refused(format!("{} refused (HTTP 200)", request.function)));
         }
         if let Some(report) = answer.get("RapportSaisie") {
             let failed = report
                 .get("_erreurSaisie_")
                 .is_some_and(|v| v.as_bool() == Some(true) || v.as_i64() == Some(1));
             if failed {
-                let messages: Vec<&str> = report
-                    .get("_messagesErreur_")
-                    .and_then(Value::as_array)
-                    .map(|items| items.iter().filter_map(Value::as_str).collect())
-                    .unwrap_or_default();
-                return Err(Error::Refused(if messages.is_empty() {
-                    "the server refused the change".to_owned()
-                } else {
-                    messages.join("\n")
-                }));
+                return Err(Error::Refused(format!("{} refused (HTTP 200)", request.function)));
             }
         }
         let signature = answer
@@ -1323,7 +1294,7 @@ impl Session {
         let url = self
             .root
             .join(url)
-            .map_err(|e| Error::Protocol(format!("bad file URL `{url}`: {e}")))?;
+            .map_err(|e| Error::Protocol(format!("invalid file URL: {e}")))?;
         let response = self
             .transport
             .request(
@@ -1335,10 +1306,7 @@ impl Session {
         if response.status != 200 {
             return Err(Error::Http {
                 status: response.status,
-                body: response
-                    .text()
-                    .map(|t| t.chars().take(300).collect())
-                    .unwrap_or_default(),
+                body: String::new(),
             });
         }
         Ok(response.body)
@@ -1543,14 +1511,14 @@ mod tests {
             serde_json::from_slice(&bytes).ok()
         }
 
-        fn answer(state: &mut FakeState, function: &str, data_sec: Value) -> Value {
+        fn answer(state: &mut FakeState, function: &'static str, data_sec: Value) -> Value {
             let no = Self::cipher_hex(state, (state.order + 1).to_string().as_bytes());
             state.order += 2;
             json!({ "id": function, "session": state.session_id, "no": no, "dataSec": data_sec })
         }
 
         /// Encodes `body` as `dataSec` and wraps it into an answer.
-        fn data_answer(state: &mut FakeState, function: &str, body: Value) -> Value {
+        fn data_answer(state: &mut FakeState, function: &'static str, body: Value) -> Value {
             let encoded = Self::encode(state, &body);
             Self::answer(state, function, encoded)
         }
@@ -2066,7 +2034,7 @@ mod tests {
             .unwrap_err();
         assert_eq!(
             unknown,
-            Error::Refused("Identifiant ou mot de passe incorrect".into())
+            Error::Refused("Identification refused (HTTP 200)".into())
         );
         // Or at Authentification, with an access code.
         fake.edit(|s| {
@@ -2084,7 +2052,7 @@ mod tests {
             .unwrap_err();
         assert_eq!(
             denied,
-            Error::AuthFailed("Identifiant ou mot de passe incorrect".into())
+            Error::AuthFailed("access refused (code 5)".into())
         );
         assert!(!session.is_logged_in());
     }
@@ -2535,7 +2503,7 @@ mod tests {
             .call(Request::general("X", Value::Null))
             .await
             .unwrap_err();
-        assert_eq!(error, Error::RateLimited("La page a expiré !".into()));
+        assert_eq!(error, Error::RateLimited("server limit (code 25)".into()));
         // A rate limit is not an expiry: no re-login.
         assert_eq!(fake.state(|s| s.logins), 1);
         // The fake ends the session after any Erreur, so the next call meets
@@ -2549,7 +2517,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn a_refused_call_is_reported_with_the_server_message() {
+    async fn a_refused_call_names_the_function_and_omits_server_text() {
         let fake = Fake::new("", false, false);
         let transport = new_transport();
         let mut session = logged(&fake, &transport).await;
@@ -2560,7 +2528,7 @@ mod tests {
             .unwrap_err();
         assert_eq!(
             error,
-            Error::Refused("Vos droits sont insuffisants pour effectuer cette opération.".into())
+            Error::Refused("ListePeriodes refused (HTTP 200)".into())
         );
         // The session stays usable and no re-login happened.
         assert!(session
@@ -2609,7 +2577,7 @@ mod tests {
             error,
             Error::Http {
                 status: 500,
-                body: "boom <b>server</b>".into()
+                body: String::new()
             }
         );
         let transport = new_transport();
@@ -2618,7 +2586,7 @@ mod tests {
         let error = Session::open(config(transport.clone(), Space::Student))
             .await
             .unwrap_err();
-        assert!(matches!(error, Error::Protocol(_)));
+        assert_eq!(error, Error::MalformedReply { function: "FonctionParametres", status: 200 });
         // A server error on the handshake is mapped, not retried.
         let transport = new_transport();
         transport.push(MockReply::text("<body onload=\"Start ({h:'5',a:6})\">"));
@@ -2627,7 +2595,7 @@ mod tests {
         let error = Session::open(config(transport, Space::Student))
             .await
             .unwrap_err();
-        assert_eq!(error, Error::RateLimited("Trop de requêtes".into()));
+        assert_eq!(error, Error::RateLimited("server limit (code 25)".into()));
     }
 
     #[tokio::test]

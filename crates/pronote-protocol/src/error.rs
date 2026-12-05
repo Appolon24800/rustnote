@@ -23,12 +23,12 @@ pub enum Error {
     ResponseTooLarge { limit: usize },
 
     /// The server answered HTTP with a non-success status.
-    #[error("http {status}: {body}")]
+    #[error("HTTP {status}")]
     Http { status: u16, body: String },
 
     /// The server rejected a request. `code` is the numeric `Erreur.G` value
     /// (22: object from a previous session, 25: too many requests, ...).
-    #[error("server error {code}: {title} ({message})")]
+    #[error("server error {code}")]
     Server {
         code: i64,
         title: String,
@@ -57,6 +57,10 @@ pub enum Error {
     #[error("decryption failed: {0}")]
     Crypto(String),
 
+    /// A named function returned an unreadable response.
+    #[error("{function} returned an unreadable reply (HTTP {status})")]
+    MalformedReply { function: &'static str, status: u16 },
+
     /// The server sent something this client does not know how to read.
     #[error("unexpected payload: {0}")]
     Protocol(String),
@@ -71,7 +75,7 @@ pub enum Error {
     RateLimited(String),
 
     /// The server refused a request because the account lacks the right for
-    /// it. The message is the server's, in the instance's language.
+    /// it. Diagnostics omit the server's message.
     #[error("request refused: {0}")]
     Refused(String),
 
@@ -85,27 +89,20 @@ pub enum Error {
 }
 
 impl Error {
-    /// Builds the error for a server `Erreur` object: `G` holds a numeric code,
-    /// `Titre` and `Message` are display text.
+    /// Builds an error from the numeric code. Server-supplied text is discarded.
     pub fn from_server_error(
         code: i64,
         title: impl Into<String>,
         message: impl Into<String>,
     ) -> Self {
-        let title = title.into();
-        let message = message.into();
+        let _ = (title, message);
         match code {
-            // Codes the server answers once the session or its request
-            // numbering is no longer valid. 8, 12, 13 and 20 were observed on
-            // the demonstration instance (stale session, unreadable payload,
-            // wrong request number, unknown object); 10 and 22 are documented
-            // by pronotepy. Each of them ends the session.
             8 | 10 | 12 | 13 | 20 | 22 => Error::SessionExpired,
-            25 => Error::RateLimited(if message.is_empty() { title } else { message }),
+            25 => Error::RateLimited("server limit (code 25)".into()),
             _ => Error::Server {
                 code,
-                title,
-                message,
+                title: String::new(),
+                message: String::new(),
             },
         }
     }
@@ -120,6 +117,7 @@ impl Error {
                 | Self::Http { .. }
                 | Self::Crypto(_)
                 | Self::Protocol(_)
+                | Self::MalformedReply { .. }
         )
     }
 
@@ -150,15 +148,15 @@ mod tests {
         assert!(Error::from_server_error(20, "La page a expiré ! (11)", "").is_session_expired());
         assert_eq!(
             Error::from_server_error(25, "trop de requêtes", ""),
-            Error::RateLimited("trop de requêtes".into())
+            Error::RateLimited("server limit (code 25)".into())
         );
         assert_eq!(
             Error::from_server_error(25, "title", "msg"),
-            Error::RateLimited("msg".into())
+            Error::RateLimited("server limit (code 25)".into())
         );
         assert!(matches!(
             Error::from_server_error(99, "Titre", "Message"),
-            Error::Server { code: 99, title, message } if title == "Titre" && message == "Message"
+            Error::Server { code: 99, title, message } if title.is_empty() && message.is_empty()
         ));
         assert!(!Error::Transport("x".into()).is_session_expired());
         assert!(!Error::AuthFailed("x".into()).is_session_expired());

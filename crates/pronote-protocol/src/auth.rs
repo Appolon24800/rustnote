@@ -126,7 +126,7 @@ pub fn session_key_from_cle(
         }
         let value: u8 = item
             .parse()
-            .map_err(|_| Error::Crypto(format!("`cle` holds a byte out of range: {item}")))?;
+            .map_err(|_| Error::Crypto("`cle` holds a byte out of range".into()))?;
         bytes.push(value);
     }
     if bytes.is_empty() {
@@ -192,18 +192,11 @@ pub fn double_auth_actions(data: &Value) -> Vec<i64> {
 
 /// Parses the body of an `Authentification` response.
 ///
-/// A numeric `Acces` means the login was refused and its message is returned
-/// as [`Error::AuthFailed`]. Without `cle` the server did not open a session,
+/// A numeric `Acces` means the login was refused with [`Error::AuthFailed`]. Without `cle` the server did not open a session,
 /// which is what a wrong password or an expired QR code produces.
 pub fn parse_auth_response(data: &Value) -> Result<AuthInfo> {
     if let Some(code) = data.get("Acces").and_then(Value::as_i64) {
-        let message = data
-            .pointer("/AccesMessage/message")
-            .and_then(Value::as_str)
-            .filter(|m| !m.is_empty())
-            .map(str::to_owned)
-            .unwrap_or_else(|| format!("access refused (code {code})"));
-        return Err(Error::AuthFailed(message));
+        return Err(Error::AuthFailed(format!("access refused (code {code})")));
     }
     if data.get("cle").and_then(Value::as_str).is_none() {
         return Err(Error::AuthFailed(
@@ -411,7 +404,7 @@ mod tests {
             &json!({"Acces": 1, "AccesMessage": {"titre": "t", "message": "mdp"}}),
         )
         .unwrap_err();
-        assert_eq!(refused, Error::AuthFailed("mdp".into()));
+        assert_eq!(refused, Error::AuthFailed("access refused (code 1)".into()));
         let bare = parse_auth_response(&json!({"Acces": 5})).unwrap_err();
         assert_eq!(bare, Error::AuthFailed("access refused (code 5)".into()));
         assert!(matches!(
