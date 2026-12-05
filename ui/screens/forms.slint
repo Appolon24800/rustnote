@@ -237,7 +237,6 @@ export component Compose inherits Flickable {
     content-height: max(self.height, page.preferred-height);
     page := VerticalLayout {
         x: 0; y: 0; width: root.width; height: self.preferred-height; padding: 16px; spacing: 12px;
-        Intro { kicker: Tr.text("tab-messages"); title: Tr.text("new-message"); }
         RecordRow {
             item: { title: Session.recipient == "" ? Tr.text("choose-recipient") : Session.recipient, subtitle: Tr.text("recipient"), icon: @image-url("../icons/people.svg"), tint: Palette.primary };
             interactive: !Session.replying && !Session.sending;

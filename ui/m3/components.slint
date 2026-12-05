@@ -267,7 +267,7 @@ export component Intro inherits VerticalLayout {
     in property <string> description;
     spacing: 6px;
     if kicker != "": Label { text: root.kicker; color: Palette.primary; font-size: Type.label-medium; font-weight: 700; letter-spacing: 1.15px; wrap: word-wrap; overflow: clip; }
-    Label {
+    if title != "": Label {
         text: root.title;
         font-size: Type.headline-large;
         font-weight: 700;

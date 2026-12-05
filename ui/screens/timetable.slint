@@ -1,7 +1,7 @@
 import { ListView } from "std-widgets.slint";
 import { Backend, LessonDisplayStatus, Session, Tr, WeekData } from "../viewmodels.slint";
 import { Palette, Shape, Spacing, Type } from "../m3/tokens.slint";
-import { ActionArea, EmptyState, IconButton, Intro, Label, RecordRow, WeekDay } from "../m3/components.slint";
+import { ActionArea, EmptyState, IconButton, Label, RecordRow, WeekDay } from "../m3/components.slint";
 
 export component Timetable inherits VerticalLayout {
     private property <bool> can-show-grid: WeekData.grid-available && self.height >= 500px && self.width >= 345px && Type.scale <= 1.2;
@@ -9,7 +9,6 @@ export component Timetable inherits VerticalLayout {
     padding: Spacing.l;
     padding-top: 6px;
     spacing: 8px;
-    Intro { title: Tr.text("tab-timetable"); }
     HorizontalLayout {
         min-height: 48px; spacing: 4px;
         Label { text: WeekData.title; font-size: Type.title-medium; font-weight: 700; horizontal-stretch: 1; }

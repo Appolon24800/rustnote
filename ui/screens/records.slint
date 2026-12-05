@@ -1,7 +1,7 @@
 import { ListView } from "std-widgets.slint";
 import { Backend, PageData, Session, Tr } from "../viewmodels.slint";
 import { Palette, Shape, Spacing, Type } from "../m3/tokens.slint";
-import { Badge, Chip, EmptyState, FloatingButton, GroupedRow, IconButton, Intro, Label, LevelBar, WeekDay } from "../m3/components.slint";
+import { Badge, Chip, EmptyState, FloatingButton, GroupedRow, IconButton, Label, LevelBar, WeekDay } from "../m3/components.slint";
 import { Field } from "./forms.slint";
 
 export component Records inherits VerticalLayout {
@@ -10,7 +10,13 @@ export component Records inherits VerticalLayout {
     padding-bottom: 0px;
     spacing: 8px;
     property <bool> compose-available: Session.destination == "messages" && Session.can-send;
-    Intro { kicker: PageData.eyebrow; title: Session.title; description: PageData.description; }
+    if PageData.description != "": Label {
+        text: PageData.description;
+        wrap: word-wrap;
+        overflow: clip;
+        color: Palette.on-surface-variant;
+        font-size: Type.body-medium;
+    }
     if PageData.week-range != "": HorizontalLayout {
         spacing: 4px;
         IconButton { glyph: @image-url("../icons/left.svg"); description: Tr.text("previous-week"); activated => { Backend.step(-1); } }
