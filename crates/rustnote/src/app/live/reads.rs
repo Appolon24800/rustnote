@@ -465,6 +465,18 @@ impl LiveProvider {
                 let row = unique(&rows, |row| mapping::news_id(row) == id)?;
                 repository.mark_news_read(row).await
             }
+            Mutation::Vote { id, option } => {
+                let rows = received(repository.refresh_news().await.map_err(repo_error)?.data);
+                let row = unique(&rows, |row| mapping::news_id(row) == id)?;
+                // The questions of a survey come with its detail, as they do for the page.
+                let detail = match row.details {
+                    Some(_) => None,
+                    None => Some(repository.news_detail(row).await.map_err(repo_error)?),
+                };
+                let item = detail.as_ref().unwrap_or(row);
+                let answer = mapping::answer(item, option).ok_or(ProviderError::Unsupported)?;
+                repository.answer_survey(item, &[answer]).await
+            }
             Mutation::ReadThread { id } => {
                 let thread = current_discussion(&repository, &id).await?;
                 repository.set_discussion_read(&thread, true).await
@@ -497,7 +509,6 @@ impl LiveProvider {
                     .send_message(&subject, &body, std::slice::from_ref(recipient))
                     .await
             }
-            _ => return Ok(WriteOutcome::Failed(ProviderError::Unsupported)),
         };
         Ok(match result {
             Ok(CoreWrite::Accepted { .. }) => WriteOutcome::Committed { thread: None },

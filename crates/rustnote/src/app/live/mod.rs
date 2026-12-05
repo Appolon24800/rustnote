@@ -701,8 +701,11 @@ fn access(
         if space == Space::Student && capabilities.allows(88) {
             access.writes.insert(WriteKind::Homework);
         }
+        // Wherever the news can be read, opening an item marks it read and
+        // answering its survey records the answer.
         if capabilities.allows(8) {
             access.writes.insert(WriteKind::ReadNews);
+            access.writes.insert(WriteKind::Vote);
         }
         // Opening a thread marks it read wherever the inbox can be read,
         // which the messaging right of the session decides.

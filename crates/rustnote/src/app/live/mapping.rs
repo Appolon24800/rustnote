@@ -1,7 +1,7 @@
 use chrono::NaiveDate;
 use pronote_core::{
     model as core, parse,
-    repository::{MessageRecipient, PeriodIdentity},
+    repository::{MessageRecipient, PeriodIdentity, QuestionAnswer, SurveyAnswer},
 };
 use serde_json::Value;
 
@@ -551,6 +551,23 @@ fn chosen(answer: &Value, options: usize) -> Option<usize> {
     usize::try_from(rank.checked_sub(1)?)
         .ok()
         .filter(|index| *index < options)
+}
+
+/// The answer the interface sends for `option` of the survey of a received
+/// item, in the shape the data layer takes: the question by its reference,
+/// and the rank of the option as the instance numbers options, from one.
+/// `None` for an item without a survey the interface can answer, or for an
+/// option the survey does not list.
+pub(super) fn answer(row: &core::NewsItem, option: usize) -> Option<QuestionAnswer> {
+    let (index, survey) = survey(row)?;
+    if option >= survey.options.len() {
+        return None;
+    }
+    Some(QuestionAnswer {
+        question: row.details.as_ref()?.components[index].reference.clone(),
+        // The interface numbers the options from zero, the instance from one.
+        answer: SurveyAnswer::Choice(vec![i64::try_from(option).ok()?.checked_add(1)?]),
+    })
 }
 
 pub(super) fn news(rows: Vec<core::NewsItem>) -> Vec<Information> {
