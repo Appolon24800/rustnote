@@ -1222,12 +1222,14 @@ impl Session {
 
     /// `SaisieDeconnexion`, then drops the session. A session the server
     /// already forgot counts as logged out.
+    /// `SaisieDeconnexion`, then drops the session. The call goes out with
+    /// neither a signature nor data, as both mobile clients send it. A
+    /// session the server already forgot counts as logged out.
     pub async fn logout(mut self) -> Result<()> {
         if !self.logged_in {
             return Ok(());
         }
-        let request = Request::new("SaisieDeconnexion", 7, Value::Null);
-        match self.call_request(&request).await {
+        match self.call_raw("SaisieDeconnexion", None).await {
             Ok(_) | Err(Error::SessionExpired) => Ok(()),
             Err(error) => Err(error),
         }
@@ -2601,11 +2603,12 @@ mod tests {
         fake.edit(|s| s.expire_next = Some(10));
         session.keepalive().await.unwrap();
         assert_eq!(fake.state(|s| s.logins), 2);
+        // The logout carries neither a tab nor data.
         session.logout().await.unwrap();
         let call = fake.calls().pop().unwrap();
         assert_eq!(
-            (call.0.as_str(), call.2["onglet"].clone()),
-            ("SaisieDeconnexion", json!(7))
+            (call.0.as_str(), call.1.clone(), call.2.clone()),
+            ("SaisieDeconnexion", Value::Null, Value::Null)
         );
         // A logout the server answers with an expiry is still a logout.
         let session = logged(&fake, &transport).await;
