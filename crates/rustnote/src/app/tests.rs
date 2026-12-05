@@ -739,9 +739,15 @@ fn grade_details_keep_special_marks_and_omit_unpublished_statistics() {
         ..Average::default()
     };
     assert!(pronote_i18n::set_locale("fr"));
-    assert_eq!(view::grade_detail(subject).summary, "16,00 / 20 · Classe 14,00 / 20");
+    assert_eq!(
+        view::grade_detail(subject).summary,
+        "16,00 / 20 · Classe 14,00 / 20"
+    );
     assert!(pronote_i18n::set_locale("en"));
-    assert_eq!(view::grade_detail(subject).summary, "16.00 / 20 · Class 14.00 / 20");
+    assert_eq!(
+        view::grade_detail(subject).summary,
+        "16.00 / 20 · Class 14.00 / 20"
+    );
     assert!(pronote_i18n::set_locale(original));
 }
 
