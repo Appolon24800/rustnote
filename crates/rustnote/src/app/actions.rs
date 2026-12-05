@@ -479,7 +479,11 @@ impl State {
             }
             "attendance" => view::attendance_detail(&data.attendance, id),
             "messages" => self.discussion(id).map(|row| {
-                view::discussion_detail(row, self.can_write(WriteKind::Send), self.files_allowed())
+                view::discussion_detail(
+                    row,
+                    self.can_write(WriteKind::Send) && self.provider.can_reply(),
+                    self.files_allowed(),
+                )
             }),
             "news" => data.information.iter().find(|row| row.id == id).map(|row| {
                 let pending = self.writes.contains_key(&(
@@ -837,7 +841,11 @@ impl State {
 
     pub(super) fn compose(&mut self, ui: &App, recipient: &str, reply: bool) {
         let session = ui.global::<Session>();
-        if !self.can_write(WriteKind::Send) || self.draft.is_some() || session.get_sending() {
+        if !self.can_write(WriteKind::Send)
+            || reply && !self.provider.can_reply()
+            || self.draft.is_some()
+            || session.get_sending()
+        {
             return;
         }
         let draft = if reply {

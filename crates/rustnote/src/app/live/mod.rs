@@ -33,8 +33,11 @@ use crate::platform::Services;
 const STARTUP_KEY: &str = "ui/startup-v1";
 const UUID_KEY: &str = "ui/application-uuid";
 const DEMO_ADDRESS: &str = "https://demo.index-education.net/pronote/mobile.eleve.html";
-// These SessionApi operations return Unsupported in this revision.
-const ONE_SHOT_AVAILABLE: bool = false;
+/// `SessionApi` sends a selection or a change once, on the session that
+/// supplied its references, so the interface can offer the writes below.
+const ONE_SHOT_AVAILABLE: bool = true;
+/// `SessionApi` does not resolve attachment references yet: the trait's
+/// `download_attachment` still answers `Unsupported`.
 const ATTACHMENT_AVAILABLE: bool = false;
 
 type TransportFactory = dyn Fn() -> Result<Arc<dyn Transport>, Error> + Send + Sync;
@@ -334,7 +337,7 @@ impl LiveProvider {
             .capabilities()
             .await
             .map_err(repo_error)?;
-        let access = access(&capabilities, space, !self.0.demo);
+        let access = access(&capabilities, space, !self.0.demo, &user);
         let stored_clock = clock
             .as_ref()
             .map(|clock| (clock.at(Instant::now()), Utc::now()));
@@ -661,10 +664,13 @@ fn student(row: &core::Resource, id: String, access: Capabilities) -> Student {
     }
 }
 
+/// Tabs, files and writes the account may use. `allow_writes` is false for the
+/// read-only demonstration sign-in.
 fn access(
     capabilities: &pronote_core::repository::Capabilities,
     space: Space,
     allow_writes: bool,
+    user: &core::User,
 ) -> Capabilities {
     let mut tabs: std::collections::HashSet<_> = [
         ("timetable", 16),
@@ -691,13 +697,19 @@ fn access(
         ..Capabilities::default()
     };
     if allow_writes && ONE_SHOT_AVAILABLE {
+        // The repository marks homework as done from the student space only.
         if space == Space::Student && capabilities.allows(88) {
             access.writes.insert(WriteKind::Homework);
         }
         if capabilities.allows(8) {
             access.writes.insert(WriteKind::ReadNews);
         }
-        if capabilities.allows(131) {
+        // A new message goes to teachers or to the staff; the right to write
+        // to either is published with the account, not with the inbox.
+        let may_send = ["AvecDiscussionProfesseurs", "AvecDiscussionPersonnels"]
+            .iter()
+            .any(|right| user.permissions[*right].as_bool() == Some(true));
+        if may_send && capabilities.allows(131) {
             access.writes.insert(WriteKind::Send);
         }
     }
@@ -1075,6 +1087,12 @@ impl DataProvider for LiveProvider {
 
     fn can_scan(&self) -> bool {
         cfg!(target_os = "android") && !self.0.demo
+    }
+
+    fn can_reply(&self) -> bool {
+        // The repository sends new messages to recipients only. A reply carries
+        // the discussion it answers and needs its own command.
+        false
     }
 
     fn login_spaces(&self, address: String) -> Request<'_, Vec<bool>> {

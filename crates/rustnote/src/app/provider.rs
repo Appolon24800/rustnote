@@ -426,6 +426,12 @@ pub trait DataProvider: Send + Sync {
         Box::pin(async { Ok(WriteOutcome::Failed(ProviderError::Unsupported)) })
     }
 
+    /// Whether a sent message may answer an existing discussion. A provider
+    /// without a repository command for replies leaves the reply action out.
+    fn can_reply(&self) -> bool {
+        true
+    }
+
     /// Resolves an authenticated file for the platform opener.
     fn file(&self, _scope: Scope, _file: FileRequest) -> Request<'_, OpenFile> {
         Box::pin(async { Err(ProviderError::Unsupported) })

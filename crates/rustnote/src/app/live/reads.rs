@@ -193,7 +193,15 @@ impl LiveProvider {
             ),
             ReadKey::Homework { today } => {
                 let (from, to) = homework_range(*today);
-                read!(homework, refresh_homework, (from, to), |rows| {
+                let mut fetched = match mode {
+                    ReadMode::Force => repo.refresh_homework(from, to).await,
+                    _ => repo.homework(from, to).await,
+                }
+                .map_err(map_error)?;
+                if fetched.data.is_empty() {
+                    fetched = home_assignments(repo, mode, from, to, fetched).await;
+                }
+                projected(fetched, mode, |rows| {
                     SchoolResource::Homework(mapping::homework(rows))
                 })
             }
@@ -308,9 +316,25 @@ impl LiveProvider {
                     SchoolResource::Menus(mapping::menus(rows.days))
                 })
             }
-            ReadKey::Teachers => read!(teaching_staff, refresh_teaching_staff, (), |rows| {
-                SchoolResource::Teachers(mapping::staff(rows))
-            }),
+            ReadKey::Teachers => {
+                let fetched = match mode {
+                    ReadMode::Force => repo.refresh_teaching_staff().await,
+                    _ => repo.teaching_staff().await,
+                }
+                .map_err(map_error)?;
+                // The right to write to a person is published for the current
+                // session only; a stored list keeps the page without the action.
+                let mut recipients = Vec::new();
+                if mode != ReadMode::CacheOnly {
+                    match repo.message_recipients().await {
+                        Ok(rows) => recipients = rows,
+                        Err(error) => log::debug!("Could not list message recipients: {error}"),
+                    }
+                }
+                projected(fetched, mode, |rows| {
+                    SchoolResource::Teachers(mapping::staff(rows, &recipients))
+                })
+            }
             ReadKey::Identity if repo.account().space == Space::Student => read!(
                 user_information,
                 refresh_user_information,
@@ -420,12 +444,8 @@ impl LiveProvider {
             .repository(&scope)?;
         let result = match mutation {
             Mutation::Homework { id, done } => {
-                let (from, to) = homework_range(self.school_now(Some(&scope)).date());
-                let rows = repository
-                    .refresh_homework(from, to)
-                    .await
-                    .map_err(repo_error)?
-                    .data;
+                let today = self.school_now(Some(&scope)).date();
+                let rows = current_homework(&repository, today, &id).await?;
                 let row = unique(&rows, |row| mapping::homework_id(row) == id)?;
                 repository.set_homework_done(row, done).await
             }
@@ -528,9 +548,9 @@ impl LiveProvider {
         let parts: Vec<_> = reference.split('/').collect();
         match parts.as_slice() {
             ["homework", id, _] => {
-                let (from, to) = homework_range(self.school_now(Some(scope)).date());
-                let page = repo.refresh_homework(from, to).await.map_err(repo_error)?;
-                Ok(unique(&page.data, |row| mapping::homework_id(row) == *id)?
+                let today = self.school_now(Some(scope)).date();
+                let rows = current_homework(repo, today, id).await?;
+                Ok(unique(&rows, |row| mapping::homework_id(row) == *id)?
                     .attachments
                     .clone())
             }
@@ -597,6 +617,63 @@ impl LiveProvider {
             _ => Err(ProviderError::Unavailable),
         }
     }
+}
+
+/// Assignments of the home page that fall in a window, when the dated request
+/// of that window brought none. The demonstration instance answers a dated
+/// request with the assignments still to come on its own clock, whichever
+/// weeks were asked for, while its home page follows the date it publishes.
+/// A home page that cannot be read, or that holds nothing for the window,
+/// leaves the result of the window as it came.
+async fn home_assignments(
+    repo: &Repository,
+    mode: ReadMode,
+    from: NaiveDate,
+    to: NaiveDate,
+    window: Fetched<Vec<core::Homework>>,
+) -> Fetched<Vec<core::Homework>> {
+    let home = match mode {
+        ReadMode::Force => repo.refresh_home().await,
+        _ => repo.home().await,
+    };
+    let Ok(home) = home else {
+        return window;
+    };
+    let tasks: Vec<_> = home
+        .data
+        .homework
+        .into_iter()
+        .filter(|task| task.due.is_none_or(|due| (from..=to).contains(&due)))
+        .collect();
+    if tasks.is_empty() {
+        return window;
+    }
+    Fetched {
+        data: tasks,
+        freshness: home.freshness,
+        fetched_at: home.fetched_at,
+        refresh_error: home.refresh_error,
+        cache_error: home.cache_error,
+    }
+}
+
+/// The assignments a durable ID may name, read again for the current session:
+/// those of the window around the school date, or else those of the home page.
+async fn current_homework(
+    repo: &Repository,
+    today: NaiveDate,
+    id: &str,
+) -> Result<Vec<core::Homework>, ProviderError> {
+    let (from, to) = homework_range(today);
+    let rows = repo
+        .refresh_homework(from, to)
+        .await
+        .map_err(repo_error)?
+        .data;
+    if rows.iter().any(|row| mapping::homework_id(row) == id) {
+        return Ok(rows);
+    }
+    Ok(repo.refresh_home().await.map_err(repo_error)?.data.homework)
 }
 
 async fn lesson_source(

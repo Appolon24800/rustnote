@@ -1,5 +1,8 @@
 use chrono::NaiveDate;
-use pronote_core::{model as core, repository::PeriodIdentity};
+use pronote_core::{
+    model as core,
+    repository::{MessageRecipient, PeriodIdentity},
+};
 
 use super::super::model::*;
 
@@ -345,6 +348,12 @@ pub(super) fn report(
         }
     }
     let published = row.availability.published() == Some(true);
+    // Without the reference of its period, the report has nothing to download.
+    let document = (published && files && !period_id.is_empty()).then(|| Attachment {
+        name: "PDF".into(),
+        url: String::new(),
+        reference: Some(period_id.clone()),
+    });
     let mut subjects = Vec::new();
     add_rows(&mut subjects, row.rows);
     let comment = row
@@ -352,11 +361,7 @@ pub(super) fn report(
         .or(row.publication_notice)
         .unwrap_or_else(|| comments(&row.comments));
     Report {
-        document: (published && files).then(|| Attachment {
-            name: "PDF".into(),
-            url: String::new(),
-            reference: Some(period_id.clone()),
-        }),
+        document,
         period_id,
         published,
         published_on: date,
@@ -532,20 +537,50 @@ pub(super) fn menus(rows: Vec<core::MenuDay>) -> Vec<Menu> {
         .collect()
 }
 
-pub(super) fn staff(rows: Vec<core::StaffMember>) -> Vec<TeachingStaff> {
-    rows.into_iter()
-        .map(|row| TeachingStaff {
-            id: record_id(row.teacher.reference.label.trim()),
-            name: row.teacher.reference.label,
-            subjects: row
-                .subjects
-                .iter()
-                .map(|row| subject(Some(&row.subject), "", None))
-                .collect(),
-            can_message: false,
-            head_teacher: row.homeroom == Some(true),
+/// Teaching staff, then the other people who accept messages from this
+/// account. Only a recipient of the current session gets the message action;
+/// an unverified list leaves it out.
+pub(super) fn staff(
+    rows: Vec<core::StaffMember>,
+    recipients: &[MessageRecipient],
+) -> Vec<TeachingStaff> {
+    let accepts = |name: &str| {
+        recipients
+            .iter()
+            .any(|row| row.reference.label.trim() == name)
+    };
+    let mut staff: Vec<TeachingStaff> = rows
+        .into_iter()
+        .map(|row| {
+            let name = row.teacher.reference.label.trim().to_owned();
+            TeachingStaff {
+                id: record_id(&name),
+                can_message: accepts(&name),
+                name: row.teacher.reference.label,
+                subjects: row
+                    .subjects
+                    .iter()
+                    .map(|row| subject(Some(&row.subject), "", None))
+                    .collect(),
+                head_teacher: row.homeroom == Some(true),
+            }
         })
-        .collect()
+        .collect();
+    // The other staff of the school is not on the teaching list.
+    for recipient in recipients {
+        let name = recipient.reference.label.trim();
+        if name.is_empty() || staff.iter().any(|row| row.name.trim() == name) {
+            continue;
+        }
+        staff.push(TeachingStaff {
+            id: record_id(name),
+            name: name.to_owned(),
+            subjects: Vec::new(),
+            can_message: true,
+            head_teacher: false,
+        });
+    }
+    staff
 }
 
 pub(super) fn agenda(rows: Vec<core::AgendaItem>) -> Vec<AgendaEvent> {
