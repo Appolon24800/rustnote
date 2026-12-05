@@ -862,9 +862,11 @@ fn instance_error(error: Error) -> ProviderError {
 
 fn login_error(error: Error) -> ProviderError {
     match error {
+        // A handshake this client cannot decode speaks of an instance it
+        // does not know. A session the instance ended, or a numbering that
+        // stopped matching during the sign-in, is not that: the next
+        // attempt signs in again.
         Error::SessionExpired
-        | Error::ServerSessionExpired { .. }
-        | Error::Desynchronized { .. }
         | Error::Crypto(_)
         | Error::Protocol(_)
         | Error::MalformedReply { .. } => ProviderError::InstanceVersion,
