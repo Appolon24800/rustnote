@@ -96,15 +96,26 @@ official client shows its switch, not for work handed in online. The
 assignment carries `manual_switch`. Its row shows the state with the box
 dimmed and its sheet has no action. The teacher read gives the message
 action to the recipients of the current session only and lists the other
-staff of the school among them. A reply carries the discussion it answers
-and has no repository command: `DataProvider::can_reply` is false for the
-live provider, which leaves the reply action out. Lesson and discussion
+staff of the school among them. A reply answers the message the instance
+names in the messages of its discussion: the live provider reads them once
+before it sends, on the one-shot session that sends a new message. Opening
+a discussion marks it read wherever the session may read its inbox.
+`DataProvider::can_reply` is true for the live provider outside the
+read-only demonstration sign-in. Lesson and discussion
 details read through the one-shot adapter. Report PDFs and lesson
 attachments open on every platform: the download goes where
 `Services::cache_file_path` names, Android hands it to other applications
 with `Services::open_file` and shares it with `Services::share_file`, and a
 desktop opens a link to the file. After a download opened from a record, the
 record offers a share action.
+
+An instance names a survey in the news list without its questions. The
+live news read asks for the detail of each survey. A survey of one
+single-choice question gets the form of the interface; a free-text
+question, several allowed choices or several questions stay plain content.
+The answer names the question by its reference and the option by its rank,
+from one as the instance numbers them. It acknowledges the survey as well,
+so opening one does not ask to mark it read.
 
 A dated `PageCahierDeTexte` request is answered by the demonstration
 instance with the assignments still to come on its own clock, whichever
@@ -190,11 +201,6 @@ the app bar.
 
 ## Platform and repository follow-up
 
-- `SessionApi::download_attachment` still answers `Unsupported`. Its
-  implementation belongs to the data layer: build the URL with
-  `Session::attachment_url` and fetch it with `Session::download` on the
-  same session and generation. `ATTACHMENT_AVAILABLE` in `app/live/mod.rs`
-  then turns the attachment path on.
 - The report of a refused or blocked send travels in `RapportSaisie`.
   `SessionApi::call_once_at_generation` returns `dataSec.data` alone, and
   `Repository::write` looks for `RapportSaisie` inside that data. A report
@@ -203,8 +209,9 @@ the app bar.
   has to hand it to the repository.
 - The inbox publishes `messagerieDesactivee`. The send right does not follow
   it yet; the instance refuses the send instead.
-- Discussion replies, read acknowledgements and survey votes need their own
-  repository commands.
+- Replies, the read state of a discussion and survey answers have replay
+  tests over built captures only. The demonstration student account has
+  messaging disabled and no news, so no run has sent them to an instance.
 - Keep account PIN continuation and mobile token
   replacement in the account and session layers so startup and background
   sync use the same credentials. The worker also needs the explicit PRONOTE

@@ -45,7 +45,7 @@
 | m12 | Fixed | `3828351` | `calendar_tokens_and_versions_are_encoded_as_query_values`. The returned URL contains a private subscription token. |
 | m13 | Deferred | None | No dependency migration or audit change. The RSA advisory concerns private-key timing and production uses only public-key encryption. The integrator owns coordinated Chrono, scraper and lockfile changes and release-graph auditing. |
 | N1 | Fixed | `78543df` | `base64_rejects_mixed_alphabets_padding_and_nonzero_tail_bits` and `base64_helpers`. |
-| N2 | Partially fixed | `e627143` | `reqwest_transport_builds_and_sends_its_user_agent`. The legacy session user-agent field documents the transport builder as the source. Unused dependency features and dependencies need manifest and lockfile work across the workspace. |
+| N2 | Partially fixed | `e627143` | `reqwest_transport_builds_and_sends_its_user_agent`. The legacy session user-agent field documents the transport builder as the source. Unused dependency features and dependencies need manifest and lockfile work across the workspace. On 2026-12-05 at 20:50 the integrator removed the two dependencies nothing referenced, `log` in `pronote-protocol` and `reqwest` in `pronote-cli` (`d4fc8a8`); unused dependency features remain. |
 
 ## Verification
 

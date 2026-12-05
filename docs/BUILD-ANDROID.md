@@ -254,8 +254,9 @@ let shared: Result<(), String> = services.share_file(&path, "application/pdf");
 An empty `mime_type` makes the system read the type from the file name.
 Both calls fail when the file does not exist or is not under
 `cache/downloads/`. `open_file` also fails when no installed app handles
-the type: its message starts with `no app can open`. On other platforms
-the path is under the temporary directory and both calls fail.
+the type: its message starts with `platform::NO_APP_FOR_FILE`. On other
+platforms the path is under the temporary directory, in a directory only
+the user can read, and both calls fail.
 
 The grant covers that one file and lasts while the receiving activity is
 up. The system may empty the cache for storage space, so a download is
@@ -294,11 +295,14 @@ setting and reports each change through
 Slint thread. The handler is kept for the rest of the process, and a burst
 of changes wakes it once.
 
-`snackbar_timeout_ms()` is how long a snackbar stays. Android 10 and newer
-give the time the user asked for in the accessibility settings (Time to
-take action), for text with a control, through
-`AccessibilityManager.getRecommendedTimeoutMillis`. Without such a
-request, and on older systems, it is the 4 seconds of Material Design.
+`snackbar_timeout_ms()` is the time the system recommends for a snackbar.
+Android 10 and newer give the time the user asked for in the
+accessibility settings (Time to take action), for text with a control,
+through `AccessibilityManager.getRecommendedTimeoutMillis`. Without such
+a request, and on older systems, it is the 4 seconds of Material Design.
+The interface keeps a snackbar up for that time and never under 8
+seconds, because a snackbar carries the confirmation of a write and its
+action to undo or retry it.
 `MainActivity` watches the two settings that hold the request as well, so
 that the handler runs for them too. Their keys are hidden constants of the
 SDK: a system that renames them reports no change of the timeout, and the

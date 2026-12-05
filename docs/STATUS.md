@@ -1,6 +1,6 @@
 # Status
 
-Updated 2026-12-05, 17:10 CET.
+Updated 2026-12-05, 21:30 CET.
 
 ## Done and merged
 
@@ -26,17 +26,22 @@ Updated 2026-12-05, 17:10 CET.
   themes, four catalogues, scoped account and child switching, a provider
   over the data layer, the production start with saved accounts, address
   and QR sign-in over HTTPS. Homework in date order, one page title,
-  special grades named in the language of the interface. 27 tests,
-  including a replay of sign-in, writes, QR enrollment, token restore and
-  routes over the demonstration captures.
+  special grades named in the language of the interface. The interface
+  reads the motion setting of the system and the snackbar timeout it
+  recommends, opens and shares a downloaded attachment or report on
+  Android, marks a discussion read, replies to it and answers a survey
+  of one single-choice question. A comment of a report keeps its title
+  and a repeated comment is shown once. 36 tests, including a replay of
+  sign-in, writes, QR enrollment, token restore and routes over the
+  demonstration captures.
 - Android shell: Gradle project, JNI services (Keystore secrets,
   notifications and channels, links, the look, the safe area), background
   sync with a request budget, files handed to other apps through a
   `FileProvider`, the animator scale and the accessibility timeout read on
   Android. Build scripts, CI workflow.
-- Workspace: strict clippy clean, 239 tests passing, 6 ignored (the live
-  tests against the demonstration instance and the catalogue parity
-  test).
+- Workspace: format check and strict clippy clean, 248 tests passing,
+  6 ignored (the live tests against the demonstration instance and the
+  catalogue parity test).
 
 ## Verified live, 2026-12-05
 
@@ -50,28 +55,38 @@ Against the public demonstration instance (PRONOTE 2026.2.9), read-only:
 - Data layer through the CLI: the selected child's exact reference in the
   signature of every child-scoped request, and `ParametresUtilisateur`
   with neither signature nor data.
+- The report PDF through the CLI (21:13 CET): the instance refused
+  `GenerationPDF` while the request carried empty layout options, and
+  answered a PDF of 50,148 bytes once the repository sent those of the
+  official client.
 - The release APK (arm64-v8a and x86_64, debug key) runs on the Android 16
   emulator with the demonstration account and shows real home, timetable,
   homework, grades and a lesson sheet in French. Cold start 285 to 451 ms
   on the emulator.
-
-## In progress, in worktrees
-
-- Interface wiring of the new platform services: the system motion
-  setting, the snackbar timeout, and opening and sharing a downloaded
-  attachment or report on Android.
+- The platform services on the Android 16 emulator, through the probes of
+  a debug build of `0844c54`: a PDF written through
+  `cache_file_path` opens in the Drive PDF viewer, a text file with no
+  type given opens the system chooser, the share sheet opens for a file,
+  a missing file and a file outside `cache/downloads/` are refused with
+  their reason, and the motion handler registers with animations on and
+  a recommendation of 4000 ms. One real background sync through the
+  hardened stack ended "Done, 1 accounts, 1 students, 0 notifications, 21
+  requests" in 1826 ms.
+- The release APK of `cbceaaf` on the Android 16 emulator (21:25 CET),
+  with the demonstration account. The report page shows each comment
+  once and names who signs the general ones. Download report opens
+  `report.pdf` in the Drive PDF viewer within 3 seconds. After the
+  return to the page, the share action of the app bar opens the system
+  share sheet with the file.
 
 ## Open
 
 - Headless and browser-based ENT sign-in stay out of the app for this
   release ([resolutions](reviews/protocol-security-2026-12-05-resolutions.md)).
-- The interface's live layer sends homework done, news read and new
-  messages. Discussion replies, discussion read state and survey answers
-  exist in the data layer and still need their actions in the live layer.
 - The remaining partially fixed security review items (structured error
   metadata, cookie jar SameSite behaviour, delegated browser callback
-  handoff, durable mobile-token rotation, manifest and lockfile dependency
-  cleanup) are tracked in
+  handoff, durable mobile-token rotation, unused dependency features) are
+  tracked in
   [resolutions](reviews/protocol-security-2026-12-05-resolutions.md).
 - An instance without encryption is refused. The sign-in screen says so.
 
@@ -87,4 +102,9 @@ Against the public demonstration instance (PRONOTE 2026.2.9), read-only:
 - The homework done state on the server: on the demonstration instance
   `SaisieTAFFaitEleve` is acknowledged, and the assignment reads back as
   not done.
-- The file hand-off and the motion setting on a device.
+- The survey form and the reply and read-state actions on a device: the
+  demonstration account has no news and messaging disabled.
+- A lesson attachment opened from its record on a device. Only the
+  report PDF was driven there; the lesson attachment is checked by the
+  tests of the data layer and was read from the instance by the tests
+  of the protocol.
