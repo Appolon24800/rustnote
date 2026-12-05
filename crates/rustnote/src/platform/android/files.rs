@@ -14,6 +14,7 @@ use jni::{jni_sig, jni_str, Env, JValue};
 
 use super::java::{self, call, object, static_call, JavaError, JavaResult};
 use super::GRANT_READ;
+use crate::platform::{download_name, DOWNLOADS_DIR};
 
 /// The provider the manifest declares, a class of AndroidX.
 const FILE_PROVIDER: &str = "androidx.core.content.FileProvider";
@@ -40,11 +41,11 @@ pub(crate) fn cache_file_path(name: &str) -> PathBuf {
             std::env::temp_dir()
         }
     };
-    let dir = root.join(super::DOWNLOADS_DIR);
+    let dir = root.join(DOWNLOADS_DIR);
     if let Err(error) = std::fs::create_dir_all(&dir) {
         log::warn!("download directory {}: {error}", dir.display());
     }
-    dir.join(super::download_name(name))
+    dir.join(download_name(name))
 }
 
 /// [`super::Services::open_file`]: the file opens in the app the system
@@ -104,7 +105,7 @@ pub(crate) fn share(path: &Path, mime_type: &str) -> Result<(), String> {
         // The grant goes with the data the intent carries. The stream
         // becomes that data here, so the app the user picks receives the
         // grant, which this one cannot give it in advance.
-        let label = env.new_string(super::download_name(&path.to_string_lossy()))?;
+        let label = env.new_string(download_name(&path.to_string_lossy()))?;
         let clip = static_call(
             env,
             jni_str!("android/content/ClipData"),
@@ -136,14 +137,14 @@ pub(crate) fn chooser<'e>(
 ) -> JavaResult<JObject<'e>> {
     let title = super::notifications::resource_string(env, context, "share_title")?;
     let title = env.new_string(&title)?;
-    static_call(
+    Ok(static_call(
         env,
         jni_str!("android/content/Intent"),
         jni_str!("createChooser"),
         jni_sig!("(Landroid/content/Intent;Ljava/lang/CharSequence;)Landroid/content/Intent;"),
         &[JValue::Object(send), JValue::Object(&title)],
     )?
-    .l()
+    .l()?)
 }
 
 /// The `content:` link that stands for the file in an intent. Only a file
@@ -192,25 +193,28 @@ fn content_uri<'e>(
         .l()?)
 }
 
-/// The type the receiver is told: `mime_type`, or else what the provider
-/// reads from the file name. `*/*` when the name has no known extension.
-fn file_type(
-    env: &mut Env<'_>,
+/// The type the receiver is told, as a Java string: `mime_type`, or else
+/// what the provider reads from the file name. `*/*` when the name has no
+/// known extension.
+fn file_type<'e>(
+    env: &mut Env<'e>,
     resolver: &JObject<'_>,
     uri: &JObject<'_>,
     mime_type: &str,
-) -> JavaResult<String> {
-    if !mime_type.is_empty() {
-        return Ok(mime_type.to_owned());
-    }
-    let kind = object(
-        env,
-        resolver,
-        jni_str!("getType"),
-        jni_sig!("(Landroid/net/Uri;)Ljava/lang/String;"),
-        &[JValue::Object(uri)],
-    )?;
-    Ok(java::string(env, kind)?.unwrap_or_else(|| "*/*".to_owned()))
+) -> JavaResult<JObject<'e>> {
+    let kind = if mime_type.is_empty() {
+        let kind = object(
+            env,
+            resolver,
+            jni_str!("getType"),
+            jni_sig!("(Landroid/net/Uri;)Ljava/lang/String;"),
+            &[JValue::Object(uri)],
+        )?;
+        java::string(env, kind)?.unwrap_or_else(|| "*/*".to_owned())
+    } else {
+        mime_type.to_owned()
+    };
+    Ok(env.new_string(kind)?.into())
 }
 
 /// Lends the receiver of `intent` the right to read the link it carries,

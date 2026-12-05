@@ -16,7 +16,7 @@ mod notifications;
 mod probe;
 mod secrets;
 
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicI32, AtomicU32, Ordering};
 use std::sync::Arc;
 use std::sync::{LazyLock, Mutex, OnceLock, RwLock};

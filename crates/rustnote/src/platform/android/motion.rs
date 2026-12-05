@@ -5,7 +5,7 @@
 //! timeout the accessibility settings recommend. Kotlin reports each change
 //! of either.
 
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::AtomicBool;
 use std::sync::RwLock;
 
 use jni::sys::jint;
@@ -13,6 +13,7 @@ use jni::{jni_sig, jni_str, Env, JValue};
 
 use super::java::{self, call, object, static_call, JavaError, JavaResult};
 use super::Handler;
+use crate::platform::DEFAULT_SNACKBAR_TIMEOUT_MS;
 
 /// `Build.VERSION_CODES.Q`: the accessibility settings recommend a timeout
 /// from there on.
@@ -55,7 +56,7 @@ pub(crate) fn reduced() -> bool {
 
 /// [`super::Services::snackbar_timeout_ms`].
 pub(crate) fn snackbar_timeout_ms() -> u64 {
-    let default = super::DEFAULT_SNACKBAR_TIMEOUT_MS;
+    let default = DEFAULT_SNACKBAR_TIMEOUT_MS;
     let timeout = super::context_call(|env, context| {
         if super::sdk_int(env)? < ANDROID_10 {
             return Ok(None);
