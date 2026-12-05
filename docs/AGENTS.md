@@ -20,6 +20,15 @@ who is the only one to edit them:
 A needed change outside your paths goes into your final report with the exact
 diff. Do not apply it.
 
+## Worktree hygiene for the integrator
+
+- Remove a worktree only after its agent has reported, and identify it by
+  the exact path that agent named. Never select worktrees by guessing which
+  branch name belongs to which run: on 2026-12-05 that deleted the checkout
+  of two agents that had just started.
+- While any agent is running, do not remove worktrees at all. Reclaim disk
+  between waves, from the list of paths the finished agents gave.
+
 ## Reference material
 
 The official PRONOTE app and the scripts its instances serve are proprietary.
