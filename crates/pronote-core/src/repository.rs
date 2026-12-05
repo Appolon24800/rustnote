@@ -29,9 +29,11 @@ const RETENTION: i64 = 90 * DAY;
 type SharedRead = std::result::Result<Box<dyn Any + Send + Sync>, Arc<RepositoryError>>;
 type RefreshState = Mutex<Option<SharedRead>>;
 type Refresh = Arc<RefreshState>;
-type RefreshKey = (usize, String);
+type RefreshKey = (usize, String, u64, String);
 type RefreshMap = HashMap<RefreshKey, Weak<RefreshState>>;
 static REFRESHES: LazyLock<StdMutex<RefreshMap>> = LazyLock::new(StdMutex::default);
+type SessionIds = Vec<(Weak<dyn PronoteApi>, String)>;
+static SESSION_IDS: LazyLock<StdMutex<SessionIds>> = LazyLock::new(StdMutex::default);
 
 #[derive(Serialize, Deserialize, PartialEq)]
 struct SchoolCalendar {
@@ -469,6 +471,14 @@ impl Repository {
             return Err(RepositoryError::Space);
         }
         let mut repository = Self::cached_only(account, cache);
+        let mut ids = SESSION_IDS.lock().unwrap_or_else(|error| error.into_inner());
+        ids.retain(|(api, _)| api.strong_count() > 0);
+        let source = Arc::downgrade(&api);
+        if let Some((_, id)) = ids.iter().find(|(known, _)| known.ptr_eq(&source)) {
+            repository.session_id.clone_from(id);
+        } else {
+            ids.push((source, repository.session_id.clone()));
+        }
         repository.api = Some(api);
         Ok(repository)
     }
@@ -897,7 +907,7 @@ impl Repository {
             let mut flights = REFRESHES.lock().unwrap_or_else(|error| error.into_inner());
             flights.retain(|_, flight| flight.strong_count() > 0);
             let cache = Arc::as_ptr(&self.cache).cast::<()>() as usize;
-            let entry = flights.entry((cache, key.clone())).or_default();
+            let entry = flights.entry((cache, self.session_id.clone(), self.api()?.generation(), key.clone())).or_default();
             entry.upgrade().unwrap_or_else(|| {
                 let refresh = Arc::new(Mutex::new(None));
                 *entry = Arc::downgrade(&refresh);

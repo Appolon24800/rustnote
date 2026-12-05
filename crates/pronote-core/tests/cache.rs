@@ -115,6 +115,16 @@ async fn cache_only_ignores_network_lock_and_forced_reads_share_one_flight() {
     );
     assert_eq!(api.fixtures.request_count(), 3);
 
+    let other_api = TestApi::new();
+    let other = Repository::new(account.clone(), cache.clone(), other_api.clone()).unwrap();
+    let mut refresh_left = std::pin::pin!(left.refresh_home());
+    assert!(matches!(refresh_left.as_mut().poll(&mut context), Poll::Pending));
+    let mut different_session = std::pin::pin!(other.refresh_home());
+    assert!(matches!(different_session.as_mut().poll(&mut context), Poll::Ready(Ok(_))));
+    assert_eq!(other_api.fixtures.request_count(), 1);
+    api.gate.notify_waiters();
+    refresh_left.await.unwrap();
+
     let key = format!("account/{}/data-v2/2026-08-31/initial/home", account.id);
     let (cached, _) = cache.get(&key).unwrap();
     cache.put(&key, &cached, 1_700_000_000).unwrap();

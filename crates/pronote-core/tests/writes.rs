@@ -319,7 +319,8 @@ async fn writes_use_source_tabs_and_reject_cross_session_actions() {
     let repo = Repository::new(account.clone(), cache.clone(), api.clone()).unwrap();
     let home = repo.refresh_home().await.unwrap().data;
     let task = &home.homework[0];
-    let other = Repository::new(account, cache, api.clone()).unwrap();
+    let (_, _, other_api) = setup(Space::Student).await;
+    let other = Repository::new(account, cache, other_api).unwrap();
     assert!(matches!(
         other.set_homework_done(task, true).await,
         Err(RepositoryError::StaleSelection)
