@@ -342,9 +342,10 @@ async fn oidc_exchange_submits_the_authorization_endpoint_login_form() {
 async fn explicit_issuer_accepts_the_live_service_url_and_legacy_id() {
     let transport = new_transport();
     let start = "https://cas.ent27.fr/login?selection=ATS_parent_eleve&service=https%3A%2F%2Finst.example.fr";
-    transport.push(MockReply::status(302).redirect(302, start));
+    let entry = espace().join("?fd=1").unwrap();
+    route(&transport, Method::Get, entry.as_str(), MockReply::status(302).redirect(302, start));
     cas_password_site(&transport, "cas.ent27.fr", "ATS_parent_eleve");
-    let step = login_delegated_for("ent27", &*transport, &espace(), "user", "password")
+    let step = login_delegated_for("ent27", &*transport, &entry, "user", "password")
         .await
         .unwrap();
     assert!(matches!(step, EntStep::Done));

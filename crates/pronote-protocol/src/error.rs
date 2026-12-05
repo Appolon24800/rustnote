@@ -185,8 +185,15 @@ mod tests {
     fn legacy_error_fields_do_not_print_untrusted_text() {
         let private = "PRIVATE-RESPONSE";
         for error in [
-            Error::Http { status: 500, body: private.into() },
-            Error::Server { code: 99, title: private.into(), message: private.into() },
+            Error::Http {
+                status: 500,
+                body: private.into(),
+            },
+            Error::Server {
+                code: 99,
+                title: private.into(),
+                message: private.into(),
+            },
             Error::from_server_error(25, private, private),
         ] {
             assert!(!format!("{error} {error:?} {error:#?}").contains(private));

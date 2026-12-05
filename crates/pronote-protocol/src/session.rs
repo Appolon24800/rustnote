@@ -2090,7 +2090,7 @@ mod tests {
                     state.dead = false;
                     let _ = request;
                     MockReply::text(format!(
-                        "<body onload=\"try {{ Start ({{h:'{}',a:{}{}}}) }} catch (e) {{}} \">",
+                        "<script>try {{ Start ({{h:'{}',a:{}{}}}) }} catch (e) {{}}</script>",
                         state.session_id, state.espace, state.flags
                     ))
                 },
@@ -2266,7 +2266,7 @@ mod tests {
         let error = Session::open(config(transport.clone(), Space::Student))
             .await
             .unwrap_err();
-        assert!(error.is_session_expired(), "{error}");
+        assert_eq!(error, Error::Desynchronized { code: 12 });
         let body: Value = serde_json::from_slice(&transport.requests()[1].body).unwrap();
         let uuid = base64_decode(body["dataSec"]["data"]["Uuid"].as_str().unwrap()).unwrap();
         assert_eq!(uuid.len(), 128);

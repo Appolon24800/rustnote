@@ -1070,7 +1070,9 @@ mod tests {
         let address = url(&format!("http://{}/", listener.local_addr().unwrap()));
         let server = std::thread::spawn(move || {
             let (mut stream, _) = listener.accept().unwrap();
-            stream.set_read_timeout(Some(Duration::from_secs(2))).unwrap();
+            stream
+                .set_read_timeout(Some(Duration::from_secs(2)))
+                .unwrap();
             let mut reader = BufReader::new(&stream);
             loop {
                 let mut line = Vec::new();
@@ -1081,10 +1083,16 @@ mod tests {
             write!(stream, "HTTP/1.1 200 OK\r\nContent-Encoding: gzip\r\nContent-Length: {}\r\nConnection: close\r\n\r\n", compressed.len()).unwrap();
             stream.write_all(&compressed).unwrap();
         });
-        let transport = ReqwestTransportBuilder::new().timeout(Some(Duration::from_secs(3))).build().unwrap();
+        let transport = ReqwestTransportBuilder::new()
+            .timeout(Some(Duration::from_secs(3)))
+            .build()
+            .unwrap();
         let mut request = Request::get(address).for_instance(true);
         request.response_limit = limit;
-        assert_eq!(transport.request(request).await.unwrap_err(), Error::ResponseTooLarge { limit });
+        assert_eq!(
+            transport.request(request).await.unwrap_err(),
+            Error::ResponseTooLarge { limit }
+        );
         server.join().unwrap();
     }
 
