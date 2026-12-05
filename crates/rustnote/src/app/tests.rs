@@ -527,6 +527,7 @@ fn injected_controller_keeps_school_scopes_and_terminal_outcomes_separate() {
 
     // Reuse Slint's process-wide event proxy for the production controller.
     live::tests::production_boot_replays_scoped_demo_records(&headless);
+    live::tests::production_student_records_writes_and_routes(&headless);
 }
 
 #[test]

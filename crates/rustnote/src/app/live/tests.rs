@@ -1,160 +1,888 @@
-use std::path::Path;
+//! The production controller over the real protocol session, a mock transport
+//! that answers with the captured demonstration pages, the repository and the
+//! live provider. Nothing here opens a network connection.
+
+use std::{
+    collections::HashMap,
+    future::Future,
+    path::Path,
+    sync::{
+        atomic::{AtomicBool, AtomicUsize, Ordering},
+        Arc, Mutex,
+    },
+};
 
 use pronote_protocol::{
-    auth::password_challenge_key,
+    auth::{password_challenge_key, QrCode},
     crypto::{aes_decrypt, aes_encrypt, base64_decode, from_hex, hex_lower, hex_upper, md5},
-    transport::{MockReply, MockTransport, Request as HttpRequest},
+    transport::{Method, MockReply, MockTransport, Request as HttpRequest},
 };
 use serde_json::{json, Value};
 use slint::{ComponentHandle, Model};
 
 use super::*;
 use crate::{
+    platform::{Notification, ServiceResult, Services},
     preview::Headless,
-    ui::{Backend, HomeData, Session as UiSession},
+    ui::{App, Backend, DetailKind, Entry, HomeData, PageData, Session as UiSession, WeekData},
 };
 
 const PASSWORD: &str = "replay-only";
+const PIN: &str = "1234";
 const CHALLENGE: &str = "fixture challenge";
 const NONCE: &str = "fixture nonce";
-const SESSION: i64 = 471;
+const ADDRESS: &str = "https://fixture.invalid/pronote/";
+const QR_LOGIN: &str = "fixture-qr-login";
+const QR_JETON: &str = "fixture-qr-jeton";
+const TEACHER: &str = "Mme DUPAS M.";
+const OTHER_TEACHER: &str = "M. PROFESSEUR M.";
+const STAFF: &str = "HURAULT S.";
 const REQUESTS: &str = include_str!("../../../../../fixtures/requests.jsonl");
 
-fn capture(name: &str) -> Value {
-    let path = Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("../../fixtures/demo")
-        .join(format!("{name}.json"));
-    serde_json::from_slice(&std::fs::read(path).unwrap()).unwrap()
+/// How a session authenticates.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Login {
+    Password,
+    Qr,
+    Token,
 }
 
-struct Replay {
+/// Request numbers and keys of one open session.
+struct Wire {
+    space: Space,
     key: [u8; 16],
     iv: [u8; 16],
     order: i32,
-    users: Value,
-    children: [String; 2],
+    login: Option<(Login, [u8; 16])>,
 }
 
-impl Replay {
+#[derive(Default)]
+struct Lines {
+    wires: HashMap<i64, Wire>,
+    next: i64,
+}
+
+/// One write as the instance received it.
+#[derive(Clone, Debug)]
+struct Write {
+    function: String,
+    tab: u64,
+    data: Value,
+}
+
+/// Platform services of the scenario. They record what the provider asks for.
+#[derive(Default)]
+struct RecordingServices {
+    scheduled: Mutex<Vec<Duration>>,
+}
+
+impl Services for RecordingServices {
+    fn secret_store(&self) -> Arc<dyn SecretStore> {
+        Arc::new(MemorySecretStore::default())
+    }
+
+    fn cache(&self) -> Result<Arc<dyn Cache>, pronote_store::StoreError> {
+        Ok(Arc::new(SqliteCache::in_memory().map_err(|error| {
+            pronote_store::StoreError::Unavailable(error.to_string())
+        })?))
+    }
+
+    fn notify(&self, _notification: Notification) -> ServiceResult {
+        Ok(())
+    }
+
+    fn open_url(&self, _url: &str) -> ServiceResult {
+        Ok(())
+    }
+
+    fn share_text(&self, _text: &str) -> ServiceResult {
+        Ok(())
+    }
+
+    fn set_badge(&self, _count: u32) -> ServiceResult {
+        Ok(())
+    }
+
+    fn accent_color_argb(&self) -> Option<u32> {
+        None
+    }
+
+    fn is_dark_mode(&self) -> bool {
+        false
+    }
+
+    fn system_locale(&self) -> String {
+        "fr".into()
+    }
+
+    fn app_version(&self) -> String {
+        "replay".into()
+    }
+
+    fn schedule_background_sync(&self, interval: Duration) -> ServiceResult {
+        self.scheduled.lock().unwrap().push(interval);
+        Ok(())
+    }
+}
+
+/// The challenge as a client seals it with `key`.
+fn solved(key: &[u8; 16], iv: &[u8; 16]) -> String {
+    hex_upper(&aes_encrypt(key, iv, CHALLENGE.as_bytes()))
+}
+
+/// The replayed instance: every session it opened, the pages it serves and
+/// what was written to it.
+struct Instance {
+    catalog: Vec<Value>,
+    lines: Mutex<Lines>,
+    /// The `Identification` data of every sign-in, with whether it used a
+    /// QR code or a token.
+    identifications: Mutex<Vec<(bool, Value)>>,
+    writes: Mutex<Vec<Write>>,
+    /// Done state by assignment reference, as the writes left it.
+    done: Mutex<HashMap<String, bool>>,
+    /// Read state by news reference.
+    read: Mutex<HashMap<String, bool>>,
+    /// Answer the next homework or news write with a refusal report.
+    refuse: AtomicBool,
+    /// Answer a sent message with a list of disabled recipients.
+    block: AtomicBool,
+    /// Serve an assignment the student can mark done inside the homework window.
+    window_work: AtomicBool,
+    qr_logins: AtomicUsize,
+}
+
+impl Instance {
     fn new() -> Self {
-        let mut users = capture("ParametresUtilisateur_parent");
-        let roster = users["ressource"]["listeRessources"]
-            .as_array_mut()
-            .unwrap();
-        // Both children have the same redacted label and school. Give the
-        // second a distinct label so core can validate both identities.
-        roster[1]["L"] = "Second student".into();
-        let children = std::array::from_fn(|i| roster[i]["N"].as_str().unwrap().to_owned());
+        let catalog = REQUESTS
+            .lines()
+            .map(|line| serde_json::from_str(line).expect("request catalogue"))
+            .collect();
         Self {
-            key: md5(b""),
-            iv: [0; 16],
-            order: 1,
-            users,
-            children,
+            catalog,
+            lines: Mutex::new(Lines::default()),
+            identifications: Mutex::new(Vec::new()),
+            writes: Mutex::new(Vec::new()),
+            done: Mutex::new(HashMap::new()),
+            read: Mutex::new(HashMap::new()),
+            refuse: AtomicBool::new(false),
+            block: AtomicBool::new(false),
+            window_work: AtomicBool::new(false),
+            qr_logins: AtomicUsize::new(0),
         }
     }
 
-    fn reply(&mut self, request: &HttpRequest) -> MockReply {
-        let frame: Value = serde_json::from_slice(&request.body).unwrap();
-        let name = frame["id"].as_str().unwrap();
-        let sent = from_hex(frame["no"].as_str().unwrap()).unwrap();
-        assert_eq!(frame["session"], SESSION);
-        assert_eq!(
-            aes_decrypt(&self.key, &self.iv, &sent).unwrap(),
-            self.order.to_string().as_bytes()
+    /// A transport over which every session, page and write reaches this instance.
+    fn transport(self: &Arc<Self>) -> Arc<MockTransport> {
+        let transport = Arc::new(MockTransport::new());
+        transport.route(
+            |request| request.url.path().ends_with("InfoMobileApp.json"),
+            |_| {
+                MockReply::json(&json!({
+                    "version": [2026, 2, 9],
+                    "espaces": [
+                        {"nom": "Espace Élèves", "URL": "mobile.eleve.html", "genreEspace": 6},
+                        {"nom": "Espace Parents", "URL": "mobile.parent.html", "genreEspace": 7}
+                    ]
+                }))
+            },
         );
-        let data = &frame["dataSec"]["data"];
-        let mut next_key = self.key;
-        let payload = match name {
-            "FonctionParametres" => {
-                self.iv = md5(&base64_decode(data["Uuid"].as_str().unwrap()).unwrap());
-                json!({
-                    "General": {
-                        "PremierLundi": {"_T": 7, "V": "31/08/2026"},
-                        "DerniereDate": {"_T": 7, "V": "29/08/2027"},
-                        "versionPN": "2026.2.9"
-                    },
-                    "DateDemo": {"_T": 7, "V": "21/09/2026 10:00:00"}
-                })
-            }
-            "Identification" => json!({"challenge": CHALLENGE, "alea": NONCE}),
-            "Authentification" => {
-                let challenge_key = password_challenge_key("demo", PASSWORD, NONCE, false, false);
-                let solved =
-                    hex_upper(&aes_encrypt(&challenge_key, &self.iv, CHALLENGE.as_bytes()));
-                assert_eq!(data["challenge"], solved);
-                next_key = md5(&[1, 2, 3]);
-                let cle = hex_upper(&aes_encrypt(&challenge_key, &self.iv, b"1,2,3"));
-                json!({"libelleUtil": self.users["ressource"]["L"], "cle": cle})
-            }
-            "ParametresUtilisateur" => self.users.clone(),
-            "PageAccueil" => {
-                let signature = &frame["dataSec"]["Signature"];
-                let member = signature["membre"]["N"].as_str().unwrap();
-                assert_eq!(signature["membre"]["G"], 4);
-                assert!(self.children.iter().any(|id| id == member));
-                let entry = REQUESTS
-                    .lines()
-                    .map(|line| serde_json::from_str::<Value>(line).unwrap())
-                    .find(|row| row["function"] == name && row["member"] == member)
-                    .expect("captured home request");
-                assert_eq!(signature["onglet"], entry["onglet"]);
-                assert_eq!(data, &entry["data"]);
-                capture(entry["fixture"].as_str().unwrap())
-            }
-            other => panic!("unexpected replay function {other}"),
-        };
+        transport.route(|request| request.method == Method::Get, {
+            let instance = self.clone();
+            move |request| instance.document(request)
+        });
+        transport.route(|request| request.url.path().contains("/appelfonction/"), {
+            let instance = self.clone();
+            move |request| instance.call(request)
+        });
+        transport
+    }
+
+    /// Every `GET` but the information file: an espace page, which opens a
+    /// session, or a file the instance generated.
+    fn document(&self, request: &HttpRequest) -> MockReply {
+        let path = request.url.path();
+        if path.contains("UrlUnique/") {
+            return MockReply::status(200).with_body(b"%PDF-1.7 fixture report".to_vec());
+        }
+        let space = [Space::Student, Space::Parent]
+            .into_iter()
+            .find(|space| path.ends_with(space.page(true)))
+            .unwrap_or_else(|| panic!("no page for {path}"));
+        let mut lines = self.lines.lock().unwrap();
+        let id = lines.next + 1;
+        lines.next = id;
+        lines.wires.insert(
+            id,
+            Wire {
+                space,
+                key: md5(b""),
+                iv: [0; 16],
+                order: 1,
+                login: None,
+            },
+        );
+        MockReply::text(format!(
+            "<body onload=\"Start({{h:{id},a:{}}})\">",
+            space.mobile_genre()
+        ))
+    }
+
+    fn call(&self, request: &HttpRequest) -> MockReply {
+        let frame: Value = serde_json::from_slice(&request.body).expect("a plain JSON frame");
+        let name = frame["id"].as_str().expect("function name");
+        let id = frame["session"].as_i64().expect("session number");
+        let mut lines = self.lines.lock().unwrap();
+        let wire = lines
+            .wires
+            .get_mut(&id)
+            .unwrap_or_else(|| panic!("{name} on unknown session {id}"));
+        let sent = from_hex(frame["no"].as_str().unwrap()).unwrap();
+        assert_eq!(
+            aes_decrypt(&wire.key, &wire.iv, &sent).unwrap(),
+            wire.order.to_string().as_bytes(),
+            "{name}: the request number"
+        );
+        let signature = frame["dataSec"]["Signature"].clone();
+        let data = frame["dataSec"]["data"].clone();
+        // `RUSTNOTE_REPLAY_TRACE=1` lists every call the instance answers.
+        if std::env::var_os("RUSTNOTE_REPLAY_TRACE").is_some() {
+            eprintln!("replay {id} {name} order {} data {data}", wire.order);
+        }
+        let (payload, next_key, report) = self.answer(wire, name, &data, &signature);
+        // The number of the answer proves the key of the stage that is ending.
         let no = hex_lower(&aes_encrypt(
-            &self.key,
-            &self.iv,
-            (self.order + 1).to_string().as_bytes(),
+            &wire.key,
+            &wire.iv,
+            (wire.order + 1).to_string().as_bytes(),
         ));
-        self.order += 2;
-        self.key = next_key;
-        MockReply::json(
-            &json!({"id": name, "session": SESSION, "no": no, "dataSec": {"data": payload}}),
-        )
+        wire.order += 2;
+        wire.key = next_key;
+        let mut reply = json!({"id": name, "session": id, "no": no, "dataSec": {"data": payload}});
+        if let Some(report) = report {
+            reply["RapportSaisie"] = report;
+        }
+        MockReply::json(&reply)
+    }
+
+    /// The data of the answer, the key of the next stage and an optional
+    /// refusal report at the top level of the answer.
+    fn answer(
+        &self,
+        wire: &mut Wire,
+        name: &str,
+        data: &Value,
+        signature: &Value,
+    ) -> (Value, [u8; 16], Option<Value>) {
+        match name {
+            "FonctionParametres" => {
+                // The answer already travels under the new IV.
+                wire.iv = md5(&base64_decode(data["Uuid"].as_str().unwrap()).unwrap());
+                (
+                    json!({
+                        "General": {
+                            "PremierLundi": {"_T": 7, "V": "31/08/2026"},
+                            "DerniereDate": {"_T": 7, "V": "29/08/2027"},
+                            "versionPN": "2026.2.9"
+                        },
+                        "DateDemo": {"_T": 7, "V": "21/09/2026 10:00:00"}
+                    }),
+                    wire.key,
+                    None,
+                )
+            }
+            "Identification" => {
+                let login = match (
+                    data["demandeConnexionAppliMobile"].as_bool() == Some(true),
+                    data["enConnexionAppliMobile"].as_bool() == Some(true),
+                ) {
+                    (true, false) => Login::Qr,
+                    (false, true) => Login::Token,
+                    (false, false) => Login::Password,
+                    _ => panic!("a login is a QR-code one or a token one"),
+                };
+                // The token of a saved account travels inside the solved
+                // challenge only, so the answer checks every token it issued.
+                let secret = match login {
+                    Login::Password => {
+                        assert_eq!(data["identifiant"], "demo");
+                        PASSWORD.to_owned()
+                    }
+                    Login::Qr => {
+                        self.qr_logins.fetch_add(1, Ordering::SeqCst);
+                        QR_JETON.to_owned()
+                    }
+                    Login::Token => String::new(),
+                };
+                if login != Login::Password {
+                    assert_eq!(data["identifiant"], QR_LOGIN);
+                    assert!(!data["uuidAppliMobile"].as_str().unwrap().is_empty());
+                }
+                assert_eq!(data["pourENT"], false);
+                wire.login = Some((
+                    login,
+                    password_challenge_key(
+                        data["identifiant"].as_str().unwrap(),
+                        &secret,
+                        NONCE,
+                        false,
+                        false,
+                    ),
+                ));
+                self.identifications
+                    .lock()
+                    .unwrap()
+                    .push((login != Login::Password, data.clone()));
+                let mut identification = json!({"challenge": CHALLENGE, "alea": NONCE});
+                if login == Login::Qr {
+                    // The instance names the login of a QR code again.
+                    identification["login"] = json!(QR_LOGIN);
+                }
+                (identification, wire.key, None)
+            }
+            "Authentification" => {
+                let (login, mut challenge) = wire.login.take().expect("an identification first");
+                if login == Login::Token {
+                    // Find the saved token that solved the challenge.
+                    challenge = (1..=self.qr_logins.load(Ordering::SeqCst))
+                        .filter_map(|index| {
+                            let key = password_challenge_key(
+                                QR_LOGIN,
+                                &format!("fixture-token-{index}"),
+                                NONCE,
+                                false,
+                                false,
+                            );
+                            (solved(&key, &wire.iv) == data["challenge"]).then_some(key)
+                        })
+                        .next()
+                        .expect("a token the instance issued solves the challenge");
+                } else {
+                    assert_eq!(data["challenge"], solved(&challenge, &wire.iv));
+                }
+                let mut authentication = json!({
+                    "libelleUtil": "Fixture text",
+                    "cle": hex_upper(&aes_encrypt(&challenge, &wire.iv, b"1,2,3"))
+                });
+                if login == Login::Qr {
+                    // The QR secret expires; the token replaces it.
+                    authentication["jetonConnexionAppliMobile"] = json!(self.latest_token());
+                }
+                (authentication, md5(&[1, 2, 3]), None)
+            }
+            "ParametresUtilisateur" => (self.user(wire.space), wire.key, None),
+            "ListeRessourcesPourCommunication" => {
+                let kind = data["onglet"]["G"].as_i64();
+                let rows: Vec<Value> = match kind {
+                    Some(3) => vec![
+                        json!({"N": "3#dupas", "G": 3, "L": TEACHER, "avecDiscussion": true}),
+                        json!({"N": "3#professeur", "G": 3, "L": OTHER_TEACHER, "avecDiscussion": true}),
+                        // Without the flag, the account may not write to this teacher.
+                        json!({"N": "3#brown", "G": 3, "L": "Mme BROWN J."}),
+                    ],
+                    Some(34) => vec![
+                        json!({"N": "34#hurault", "G": 34, "L": STAFF, "avecDiscussion": true}),
+                        json!({"N": "34#olivera", "G": 34, "L": "OLIVERA G.", "avecDiscussion": true}),
+                    ],
+                    other => panic!("unexpected recipient kind {other:?}"),
+                };
+                (
+                    json!({"listeRessourcesPourCommunication": rows}),
+                    wire.key,
+                    None,
+                )
+            }
+            "GenerationPDF" => (
+                json!({"url": {"_T": 23, "V": "UrlUnique/fixture.pdf?S=0&ID=fixture-redacted"}}),
+                wire.key,
+                None,
+            ),
+            "SaisieTAFFaitEleve" | "SaisieActualites" => {
+                let refused = self.refuse.load(Ordering::SeqCst);
+                if !refused {
+                    self.remember(name, data);
+                }
+                self.write(name, signature, data, refused)
+            }
+            "SaisieMessage" => {
+                self.writes.lock().unwrap().push(Write {
+                    function: "SaisieMessage".into(),
+                    tab: signature["onglet"].as_u64().unwrap(),
+                    data: data.clone(),
+                });
+                // The instance reports disabled recipients inside the data.
+                let payload = if self.block.load(Ordering::SeqCst) {
+                    json!({"RapportSaisie": {"listeMessagesDesactivation": [
+                        {"titre": "Messagerie", "message": "La messagerie est fermée."}
+                    ]}})
+                } else {
+                    json!({})
+                };
+                (payload, wire.key, None)
+            }
+            other => {
+                let member = signature["membre"]["N"].as_str();
+                assert!(
+                    member.is_none() || wire.space == Space::Parent,
+                    "{other}: the student space signs without a member"
+                );
+                if let Some(member) = member {
+                    assert_eq!(signature["membre"]["G"], 4);
+                    assert!(
+                        self.children(wire.space)
+                            .iter()
+                            .any(|child| child == member),
+                        "{other}: the member is a child of the current roster"
+                    );
+                }
+                let tab = signature["onglet"].as_u64();
+                let page = self.page(wire.space, other, tab, data, member);
+                (page, wire.key, None)
+            }
+        }
+    }
+
+    /// Keeps the state an acknowledged write gave its records.
+    fn remember(&self, name: &str, data: &Value) {
+        if name == "SaisieTAFFaitEleve" {
+            let mut done = self.done.lock().unwrap();
+            for row in data["listeTAF"].as_array().unwrap() {
+                done.insert(
+                    row["N"].as_str().unwrap().to_owned(),
+                    row["TAFFait"].as_bool().unwrap(),
+                );
+            }
+        } else {
+            let mut read = self.read.lock().unwrap();
+            for row in data["listeActualites"].as_array().unwrap() {
+                read.insert(
+                    row["N"].as_str().unwrap().to_owned(),
+                    row["lue"].as_bool().unwrap(),
+                );
+            }
+        }
+    }
+
+    /// Records a write and answers it, with a refusal report when asked.
+    fn write(
+        &self,
+        name: &str,
+        signature: &Value,
+        data: &Value,
+        refused: bool,
+    ) -> (Value, [u8; 16], Option<Value>) {
+        self.writes.lock().unwrap().push(Write {
+            function: name.to_owned(),
+            tab: signature["onglet"].as_u64().unwrap(),
+            data: data.clone(),
+        });
+        let report = refused.then(|| {
+            json!({"_erreurSaisie_": true, "_messagesErreur_": ["Le serveur a refusé la saisie."]})
+        });
+        (json!({}), md5(&[1, 2, 3]), report)
+    }
+
+    fn latest_token(&self) -> String {
+        format!("fixture-token-{}", self.qr_logins.load(Ordering::SeqCst))
+    }
+
+    /// The `N` of every child of the parent space.
+    fn children(&self, space: Space) -> Vec<String> {
+        if space != Space::Parent {
+            return Vec::new();
+        }
+        self.user(space)["ressource"]["listeRessources"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter_map(|child| child["N"].as_str().map(str::to_owned))
+            .collect()
+    }
+
+    /// The user parameters of a space, with the names the capture redacted.
+    fn user(&self, space: Space) -> Value {
+        let name = match space {
+            Space::Parent => "ParametresUtilisateur_parent",
+            _ => "ParametresUtilisateur_student",
+        };
+        let mut user = captured(name);
+        for child in list_mut(&mut user["ressource"]["listeRessources"])
+            .into_iter()
+            .flatten()
+        {
+            distinct_periods(child);
+        }
+        distinct_periods(&mut user["ressource"]);
+        if space == Space::Parent {
+            // Both children have the same redacted label and school. Give the
+            // second a distinct label so core can validate both identities.
+            user["ressource"]["listeRessources"][1]["L"] = json!("Second student");
+        }
+        user
+    }
+
+    /// The captured answer closest to a request of the same function and tab.
+    fn page(
+        &self,
+        space: Space,
+        function: &str,
+        tab: Option<u64>,
+        data: &Value,
+        member: Option<&str>,
+    ) -> Value {
+        let parent = space == Space::Parent;
+        let mut best: Option<(Vec<i64>, &Value)> = None;
+        for row in &self.catalog {
+            let fixture = row["fixture"].as_str().unwrap();
+            let recorded_parent = fixture.ends_with("_parent") || fixture.contains("_parent_");
+            if recorded_parent != parent
+                || row["function"] != function
+                || row["onglet"].as_u64() != tab
+            {
+                continue;
+            }
+            let recorded = &row["data"];
+            let shape = ["NumeroSemaine", "DateDebut", "periode"]
+                .iter()
+                .filter(|key| recorded.get(*key).is_some() == data.get(*key).is_some())
+                .count();
+            let keys = recorded
+                .as_object()
+                .map(|object| {
+                    object
+                        .iter()
+                        .filter(|(key, value)| data.get(*key) == Some(*value))
+                        .count()
+                })
+                .unwrap_or(0);
+            let score = vec![
+                i64::from(row["member"].as_str() == member),
+                i64::from(recorded == data),
+                shape as i64,
+                keys as i64,
+                i64::from(!fixture.contains("_child2")),
+            ];
+            if best.as_ref().is_none_or(|(best, _)| score > *best) {
+                best = Some((score, row));
+            }
+        }
+        let row = best
+            .unwrap_or_else(|| {
+                panic!("no capture for {function} on tab {tab:?} in the {space} space")
+            })
+            .1;
+        if function == "PageAccueil" {
+            assert_eq!(
+                row["data"], *data,
+                "the home request keeps the captured shape"
+            );
+        }
+        self.serve(row["fixture"].as_str().unwrap())
+    }
+
+    /// A captured page, with the names, the rows and the state the scenario
+    /// needs.
+    fn serve(&self, name: &str) -> Value {
+        let mut value = captured(name);
+        let assignments = match name {
+            "PageEquipePedagogique_student" => {
+                for (index, row) in value["liste"]["V"]
+                    .as_array_mut()
+                    .unwrap()
+                    .iter_mut()
+                    .enumerate()
+                {
+                    row["L"] = json!(match index {
+                        0 => TEACHER.to_owned(),
+                        1 => OTHER_TEACHER.to_owned(),
+                        other => format!("Mme TEACHER {other}"),
+                    });
+                }
+                None
+            }
+            "PageCahierDeTexte_homework_student" => {
+                if self.window_work.load(Ordering::SeqCst) {
+                    let row = &mut value["ListeTravauxAFaire"]["V"][0];
+                    row["PourLe"] = json!({"_T": 7, "V": "23/09/2026"});
+                    hand_toggleable(row);
+                }
+                Some(&mut value["ListeTravauxAFaire"]["V"])
+            }
+            "PageAccueil_student" => {
+                // Distinct subjects tell the assignments of the home page apart.
+                for (index, row) in value["travailAFaire"]["listeTAF"]["V"]
+                    .as_array_mut()
+                    .unwrap()
+                    .iter_mut()
+                    .enumerate()
+                {
+                    row["matiere"]["V"]["L"] = json!(format!("Subject {index}"));
+                }
+                hand_toggleable(&mut value["travailAFaire"]["listeTAF"]["V"][0]);
+                Some(&mut value["travailAFaire"]["listeTAF"]["V"])
+            }
+            "PageActualites_student" => {
+                value["listeModesAff"][0]["listeActualites"] = json!({"_T": 24, "V": [news_row()]});
+                Some(&mut value["listeModesAff"][0]["listeActualites"]["V"])
+            }
+            _ => None,
+        };
+        if let Some(rows) = assignments {
+            let done = self.done.lock().unwrap();
+            let read = self.read.lock().unwrap();
+            for row in rows.as_array_mut().unwrap() {
+                let id = row["N"].as_str().unwrap().to_owned();
+                if let Some(done) = done.get(&id) {
+                    row["TAFFait"] = json!(done);
+                }
+                if let Some(read) = read.get(&id) {
+                    row["lue"] = json!(read);
+                }
+            }
+        }
+        value
+    }
+
+    fn writes(&self, function: &str) -> Vec<Write> {
+        self.writes
+            .lock()
+            .unwrap()
+            .iter()
+            .filter(|write| write.function == function)
+            .cloned()
+            .collect()
+    }
+
+    /// The espace pages requested, and whether each asked for a direct sign-in.
+    fn direct_sign_in_pages(transport: &MockTransport) -> Vec<bool> {
+        transport
+            .requests()
+            .iter()
+            .filter(|request| request.url.path().ends_with(".html"))
+            .map(|request| {
+                request
+                    .url
+                    .query()
+                    .is_some_and(|query| query.contains("login=true"))
+            })
+            .collect()
+    }
+
+    fn requests(transport: &MockTransport, function: &str) -> usize {
+        transport
+            .requests()
+            .iter()
+            .filter(|request| {
+                serde_json::from_slice::<Value>(&request.body)
+                    .is_ok_and(|frame| frame["id"] == function)
+            })
+            .count()
     }
 }
 
-pub(in crate::app) fn production_boot_replays_scoped_demo_records(headless: &Headless) {
-    // The setup and boot use an isolated account index. The test only sends
-    // mock HTTP requests, including the protocol handshake and authentication.
-    let replay = Arc::new(Mutex::new(Replay::new()));
-    let transport = Arc::new(MockTransport::new());
-    transport.route_url(
-        "mobile.parent.html",
-        MockReply::text(format!("<body onload=\"Start({{h:{SESSION},a:7}})\">")),
-    );
-    transport.route(|request| request.url.path().contains("/appelfonction/"), {
-        let replay = replay.clone();
-        move |request| replay.lock().unwrap().reply(request)
-    });
-    let provider = LiveProvider::new(crate::platform::services(), false, {
-        let transport = transport.clone();
-        move || Ok(transport.clone())
-    });
+/// A captured page of the demonstration instance.
+fn captured(name: &str) -> Value {
+    let path = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../fixtures/demo")
+        .join(format!("{name}.json"));
+    serde_json::from_slice(&std::fs::read(path).unwrap()).expect("a captured page")
+}
+
+/// The items of a list, typed or plain, to change them.
+fn list_mut(value: &mut Value) -> Option<&mut Vec<Value>> {
+    if value.get("_T").is_some() {
+        value["V"].as_array_mut()
+    } else {
+        value.as_array_mut()
+    }
+}
+
+/// Gives the periods of one resource distinct labels. The redactor gives every
+/// period the same label and no dates, which would merge their identities.
+fn distinct_periods(resource: &mut Value) {
+    for map in list_mut(&mut resource["listeOngletsPourPeriodes"])
+        .into_iter()
+        .flatten()
+    {
+        for (index, period) in list_mut(&mut map["listePeriodes"])
+            .into_iter()
+            .flatten()
+            .enumerate()
+        {
+            if period["L"] == "Fixture text" {
+                period["L"] = json!(format!("Fixture period {}", index + 1));
+            }
+        }
+    }
+}
+
+/// Removes the submission a captured assignment asks for, so the student may
+/// mark it done by hand.
+fn hand_toggleable(row: &mut Value) {
+    for key in ["avecRendu", "peuRendre", "genreRendu"] {
+        row.as_object_mut().unwrap().remove(key);
+    }
+}
+
+/// A received news item without a survey.
+fn news_row() -> Value {
+    json!({
+        "N": "70#fixture-news", "G": 0, "L": "Photo de classe", "estInformation": true,
+        "dateDebut": {"_T": 7, "V": "18/09/2026 08:00:00"},
+        "informationListeContenu": {"_T": 21, "V": "<p>Rendez-vous à 8 h au CDI.</p>"},
+        "elmauteur": "M. PROFESSEUR M.",
+        "genrePublic": 0,
+        "public": {"_T": 24, "V": {"N": "audience"}},
+        "listeQuestions": {"_T": 24, "V": [{"N": "question", "genreReponse": 0}]}
+    })
+}
+
+/// A QR code as PRONOTE prints it: both fields sealed with the four-digit code.
+fn qr_code(with_login_page: bool) -> String {
+    let seal = |text: &str| {
+        hex_upper(&aes_encrypt(
+            &md5(PIN.as_bytes()),
+            &[0; 16],
+            text.as_bytes(),
+        ))
+    };
+    serde_json::to_string(&QrCode {
+        login: seal(QR_LOGIN),
+        jeton: seal(QR_JETON),
+        url: format!("{ADDRESS}{}", Space::Student.page(true)),
+        with_login_page,
+    })
+    .unwrap()
+}
+
+/// The text of a message in the active catalogue.
+fn text(key: &str) -> String {
+    pronote_i18n::tr(key)
+}
+
+/// Runs a provider call with a deadline: a call that waits for the test thread
+/// fails instead of hanging the process.
+fn call<T>(runtime: &tokio::runtime::Runtime, work: impl Future<Output = T>) -> T {
+    runtime.block_on(async {
+        tokio::time::timeout(Duration::from_secs(30), work)
+            .await
+            .expect("the provider call ends")
+    })
+}
+
+fn isolated_stores() -> Arc<Stores> {
     let cache: Arc<dyn Cache> = Arc::new(SqliteCache::in_memory().unwrap());
     let secrets: Arc<dyn SecretStore> = Arc::new(MemorySecretStore::default());
-    let stores = Arc::new(Stores {
+    Arc::new(Stores {
         accounts: AccountManager::new(cache.clone(), secrets.clone()),
         cache,
         secrets,
-    });
-    assert!(provider.0.stores.set(Ok(stores.clone())).is_ok());
+    })
+}
+
+/// A provider over the replayed instance, with the given stores.
+fn provider(
+    transport: Arc<MockTransport>,
+    services: &Arc<RecordingServices>,
+    stores: Arc<Stores>,
+) -> Arc<LiveProvider> {
+    let provider = LiveProvider::new(services.clone(), false, move || Ok(transport.clone()));
+    assert!(provider.0.stores.set(Ok(stores)).is_ok());
+    Arc::new(provider)
+}
+
+/// A controller booted with a provider.
+struct Screen {
+    ui: App,
+}
+
+impl Screen {
+    fn boot(provider: Arc<LiveProvider>, target: Option<NotificationTarget>) -> Self {
+        let ui = App::new().unwrap();
+        crate::app::boot_with_target(&ui, provider, target).unwrap();
+        Self { ui }
+    }
+
+    /// Pumps until no request is pending and `ready` holds, with no error shown.
+    fn settle(&self, headless: &Headless, ready: impl Fn(&Self) -> bool) {
+        let settled = headless.wait_until(Instant::now() + Duration::from_secs(15), || {
+            let session = self.ui.global::<UiSession>();
+            anyhow::ensure!(
+                session.get_setup_error().is_empty() && session.get_error().is_empty(),
+                "{} / {}",
+                session.get_setup_error(),
+                session.get_error()
+            );
+            Ok(!self.busy() && ready(self))
+        });
+        if let Err(error) = settled {
+            let session = self.ui.global::<UiSession>();
+            panic!(
+                "{error:#}: destination {} issue {:?} detail {:?} sheet open {} kind {:?} rows {:?} records {:?}",
+                self.destination(),
+                session.get_resource_issue(),
+                session.get_detail_page(),
+                session.get_sheet_open(),
+                session.get_sheet().kind,
+                session.get_sheet().rows.iter().map(|row| row.title.to_string()).collect::<Vec<_>>(),
+                self.records().iter().map(|row| row.title.to_string()).collect::<Vec<_>>(),
+            );
+        }
+    }
+
+    /// A read or a write is in flight.
+    fn busy(&self) -> bool {
+        let session = self.ui.global::<UiSession>();
+        session.get_loading() || session.get_refreshing() || session.get_sending()
+    }
+
+    fn setup(&self) -> String {
+        self.ui.global::<UiSession>().get_setup().to_string()
+    }
+
+    fn destination(&self) -> String {
+        self.ui.global::<UiSession>().get_destination().to_string()
+    }
+
+    fn open(&self, headless: &Headless, page: &str) {
+        self.ui
+            .global::<Backend>()
+            .invoke_finish_navigation(page.into());
+        self.settle(headless, |view| view.destination() == page);
+    }
+
+    /// Rows of the records page that name a record.
+    fn records(&self) -> Vec<Entry> {
+        self.ui
+            .global::<PageData>()
+            .get_rows()
+            .iter()
+            .filter(|row| !row.id.is_empty())
+            .collect()
+    }
+
+    fn snackbar(&self) -> String {
+        self.ui.global::<UiSession>().get_snackbar().to_string()
+    }
+}
+
+/// Replays a parent account with two children through the production start,
+/// switches child and restores the selection with the network down.
+pub(in crate::app) fn production_boot_replays_scoped_demo_records(headless: &Headless) {
+    // The setup and boot use an isolated account index. The scenario only
+    // sends mock HTTP requests, including the handshake and the authentication.
+    let instance = Arc::new(Instance::new());
+    let transport = instance.transport();
+    let services = Arc::new(RecordingServices::default());
+    let stores = isolated_stores();
+    let online = provider(transport.clone(), &services, stores.clone());
     let runtime = tokio::runtime::Builder::new_current_thread()
         .enable_all()
         .build()
         .unwrap();
-    let (parent, first, second) = runtime.block_on(async {
-        let stores = provider.stores().await.unwrap();
-        let user = parse::user(&replay.lock().unwrap().users);
-        let mut account = Account::new(
-            "Fixture text",
-            Space::Parent,
-            "https://fixture.invalid/pronote/",
-            "demo",
-        );
+    let (parent, first, second) = call(&runtime, async {
+        let user = parse::user(&instance.user(Space::Parent));
+        let mut account = Account::new("Fixture text", Space::Parent, ADDRESS, "demo");
         account.choose_child(&user, 0).unwrap();
         let first = child_id(&account);
         let account = stores
@@ -169,87 +897,521 @@ pub(in crate::app) fn production_boot_replays_scoped_demo_records(headless: &Hea
         );
         (account.id, first, second)
     });
-    let ui = crate::ui::App::new().unwrap();
-    crate::app::boot_live(&ui, provider.clone()).unwrap();
-    let session = ui.global::<UiSession>();
-    let home = ui.global::<HomeData>();
-    let deadline = Instant::now() + Duration::from_secs(8);
-    headless
-        .wait_until(deadline, || {
-            Ok(session.get_name() == "Fixture text" && home.get_lessons().row_count() == 6)
-        })
-        .unwrap();
-    assert!(home.get_greeting().contains("Fixture"));
-    let first_rows: Vec<_> = home
-        .get_lessons()
-        .iter()
-        .map(|row| (row.title, row.value))
-        .collect();
-    assert!(first_rows
-        .iter()
-        .all(|(subject, _)| subject == "Fixture text"));
-    assert!(first_rows.iter().any(|(_, time)| time.contains("11:00")));
-    let backend = ui.global::<Backend>();
-    backend.invoke_action("account".into(), "".into());
-    backend.invoke_action("detail-row".into(), format!("child/{second}").into());
-    headless
-        .wait_until(deadline, || {
-            Ok(session.get_name() == "Second student" && home.get_lessons().row_count() == 4)
-        })
-        .unwrap();
-    let second_rows: Vec<_> = home
-        .get_lessons()
-        .iter()
-        .map(|row| (row.title, row.value))
-        .collect();
+    let (first_rows, second_rows) = {
+        let screen = Screen::boot(online.clone(), None);
+        let ui = &screen.ui;
+        let session = ui.global::<UiSession>();
+        screen.settle(headless, |view| {
+            let home = view.ui.global::<HomeData>();
+            session.get_name() == "Fixture text" && home.get_lessons().row_count() == 6
+        });
+        let home = ui.global::<HomeData>();
+        assert!(home.get_greeting().contains("Fixture"));
+        let first_rows: Vec<_> = home
+            .get_lessons()
+            .iter()
+            .map(|row| (row.title, row.value))
+            .collect();
+        assert!(first_rows
+            .iter()
+            .all(|(subject, _)| subject == "Fixture text"));
+        assert!(first_rows.iter().any(|(_, time)| time.contains("11:00")));
+        let backend = ui.global::<Backend>();
+        backend.invoke_action("account".into(), "".into());
+        backend.invoke_action("detail-row".into(), format!("child/{second}").into());
+        screen.settle(headless, |view| {
+            let home = view.ui.global::<HomeData>();
+            session.get_name() == "Second student" && home.get_lessons().row_count() == 4
+        });
+        let second_rows: Vec<_> = home
+            .get_lessons()
+            .iter()
+            .map(|row| (row.title, row.value))
+            .collect();
+        // The chosen child is what the next start restores.
+        screen.settle(headless, |view| {
+            call(&runtime, online.startup()).unwrap().child.as_deref() == Some(second.as_str())
+                && !view.busy()
+        });
+        (first_rows, second_rows)
+    };
     assert_ne!(first_rows, second_rows);
     assert_ne!(first, second);
-    headless
-        .wait_until(deadline, || {
-            Ok(runtime
-                .block_on(provider.startup())
-                .unwrap()
-                .child
-                .as_deref()
-                == Some(second.as_str()))
-        })
-        .unwrap();
-    let restored = LiveProvider::new(crate::platform::services(), false, || {
-        Err(Error::Transport("fixture offline".into()))
-    });
-    assert!(restored.0.stores.set(Ok(stores)).is_ok());
-    runtime
-        .block_on(provider.save_startup(Startup {
+    call(
+        &runtime,
+        online.save_startup(Startup {
             account: Some(parent.clone()),
-            child: Some(first),
+            child: Some(first.clone()),
             route: Some(SchoolRoute::Home),
             language: Some("fr".into()),
             sync_minutes: Some(30),
             ..Startup::default()
-        }))
-        .unwrap();
-    let ui = crate::ui::App::new().unwrap();
-    crate::app::boot_live(&ui, restored.clone()).unwrap();
+        }),
+    )
+    .unwrap();
+    // A later process finds the network down.
+    let offline = Arc::new(LiveProvider::new(services.clone(), false, || {
+        Err(Error::Transport("fixture offline".into()))
+    }));
+    assert!(offline.0.stores.set(Ok(stores)).is_ok());
+    let screen = Screen::boot(offline.clone(), None);
+    let session = screen.ui.global::<UiSession>();
     // Cached data is projected before the first event-loop pump.
-    assert_eq!(ui.global::<UiSession>().get_name(), "Fixture text");
-    assert_eq!(ui.global::<HomeData>().get_lessons().row_count(), 6);
+    assert_eq!(session.get_name(), "Fixture text");
+    assert_eq!(screen.ui.global::<HomeData>().get_lessons().row_count(), 6);
     assert_eq!(
-        runtime.block_on(restored.startup()).unwrap().sync_minutes,
+        call(&runtime, offline.startup()).unwrap().sync_minutes,
         Some(30)
     );
-    headless
-        .wait_until(deadline, || {
-            let session = ui.global::<UiSession>();
-            Ok(!session.get_offline().is_empty() && !session.get_cache_age().is_empty())
-        })
-        .unwrap();
-    let read = transport
-        .requests()
-        .into_iter()
-        .filter(|request| {
-            serde_json::from_slice::<Value>(&request.body)
-                .is_ok_and(|value| value["id"] == "PageAccueil")
-        })
-        .count();
+    screen.settle(headless, |view| {
+        let session = view.ui.global::<UiSession>();
+        !session.get_offline().is_empty() && !session.get_cache_age().is_empty()
+    });
+    let read = Instance::requests(&transport, "PageAccueil");
     assert_eq!(read, 2, "one home request for each member of {parent}");
+}
+
+/// Signs a student in by address through the welcome screen, reads every page
+/// from the captures, writes through the repository, follows notification
+/// routes, enrolls by QR code and restores by token.
+pub(in crate::app) fn production_student_records_writes_and_routes(headless: &Headless) {
+    let instance = Arc::new(Instance::new());
+    let transport = instance.transport();
+    let services = Arc::new(RecordingServices::default());
+    let stores = isolated_stores();
+    let online = provider(transport.clone(), &services, stores.clone());
+    let runtime = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .unwrap();
+    let home_assignment =
+        captured("PageAccueil_student")["travailAFaire"]["listeTAF"]["V"][0]["N"].clone();
+    let window_assignment =
+        captured("PageCahierDeTexte_homework_student")["ListeTravauxAFaire"]["V"][0]["N"].clone();
+
+    let account = {
+        let screen = Screen::boot(online.clone(), None);
+        let ui = &screen.ui;
+        let backend = ui.global::<Backend>();
+        let session = ui.global::<UiSession>();
+        let record = |title: &str| {
+            screen
+                .records()
+                .into_iter()
+                .find(|row| row.title == title)
+                .unwrap_or_else(|| panic!("a row named {title}"))
+        };
+        // Whether the open sheet offers a person to write to.
+        let offers = |view: &Screen, name: &str| {
+            view.ui
+                .global::<UiSession>()
+                .get_sheet()
+                .rows
+                .iter()
+                .any(|row| row.title == name)
+        };
+
+        // The address typed by the user names the spaces; the credentials follow.
+        screen.settle(headless, |view| view.setup() == "welcome");
+        assert!(session.get_can_connect());
+        assert!(!session.get_can_scan() && !session.get_can_discover());
+        backend.invoke_action("setup".into(), "address".into());
+        backend.invoke_edit("address".into(), ADDRESS.into());
+        backend.invoke_action("submit-address".into(), "".into());
+        screen.settle(headless, |view| view.setup() == "space");
+        assert!(session.get_student_space() && session.get_parent_space());
+        backend.invoke_action("space".into(), "student".into());
+        screen.settle(headless, |view| view.setup() == "credentials");
+        backend.invoke_edit("username".into(), "demo".into());
+        backend.invoke_edit("password".into(), PASSWORD.into());
+        backend.invoke_edit("remember".into(), "yes".into());
+        backend.invoke_action("connect".into(), "".into());
+        screen.settle(headless, |view| view.setup() == "success");
+        let account = stores.accounts.selected().unwrap().unwrap().id;
+        assert_eq!(session.get_name(), "Fixture text");
+        assert!(session.get_can_send() && session.get_can_mark_homework());
+        assert!(!online.can_reply(), "the repository has no reply command");
+        // A remembered account schedules the background sync.
+        assert_eq!(
+            *services.scheduled.lock().unwrap(),
+            vec![Duration::from_secs(60 * 60)]
+        );
+        assert_eq!(
+            stores.accounts.credential(&account).unwrap(),
+            Credential::Password(PASSWORD.into())
+        );
+        let identifications = instance.identifications.lock().unwrap();
+        assert_eq!(identifications.len(), 1);
+        assert!(!identifications[0].0);
+        drop(identifications);
+
+        backend.invoke_action("setup".into(), "finish".into());
+        screen.settle(headless, |view| {
+            view.ui.global::<HomeData>().get_lessons().row_count() == 6
+        });
+        let home = ui.global::<HomeData>();
+        assert!(home.get_greeting().contains("Fixture"));
+        // An assignment without a theme shows its subject as the title.
+        let coming = home.get_homework();
+        assert_eq!(coming.row_count(), 3);
+        assert_eq!(coming.row_data(0).unwrap().title, "Subject 0");
+        assert!(coming.row_data(0).unwrap().subtitle.is_empty());
+
+        // Every page the interface opens reads its capture.
+        for (page, rows) in [
+            ("homework", 5),
+            ("grades", 1),
+            ("skills", 1),
+            ("reports", 1),
+            ("attendance", 1),
+            ("messages", 0),
+            ("news", 1),
+            ("teachers", 1),
+            ("identity", 0),
+        ] {
+            screen.open(headless, page);
+            assert!(screen.records().len() >= rows, "{page} keeps its records");
+        }
+        screen.open(headless, "timetable");
+        assert!(screen.ui.global::<WeekData>().get_lessons().row_count() > 0);
+        screen.open(headless, "menus");
+        assert!(screen.ui.global::<PageData>().get_days().row_count() >= 1);
+
+        // Homework: the dated window brought nothing on this clock, so the
+        // assignments of the home page stand in, bound to the home tab.
+        screen.open(headless, "homework");
+        let rows = screen.records();
+        assert_eq!(rows.len(), 5);
+        assert!(rows.iter().all(|row| !row.title.trim().is_empty()));
+        let assignment = record("Subject 0").id;
+        backend.invoke_action("toggle-homework".into(), assignment.clone());
+        screen.settle(headless, |view| view.snackbar() == text("homework-done"));
+        assert!(record("Subject 0").checked);
+        let writes = instance.writes("SaisieTAFFaitEleve");
+        assert_eq!(writes.len(), 1);
+        assert_eq!(writes[0].tab, 7);
+        assert_eq!(
+            writes[0].data,
+            json!({"listeTAF": [{"N": home_assignment, "G": 0, "E": 2, "TAFFait": true}]})
+        );
+        backend.invoke_action("toggle-homework".into(), assignment.clone());
+        screen.settle(headless, |view| view.snackbar() == text("homework-undone"));
+        assert!(!record("Subject 0").checked);
+        assert_eq!(
+            instance.writes("SaisieTAFFaitEleve")[1].data["listeTAF"][0]["TAFFait"],
+            false
+        );
+        // A refusal leaves the assignment as it was.
+        instance.refuse.store(true, Ordering::SeqCst);
+        backend.invoke_action("toggle-homework".into(), assignment);
+        screen.settle(headless, |view| view.snackbar() == text("access-denied"));
+        assert!(!record("Subject 0").checked);
+        assert_eq!(instance.writes("SaisieTAFFaitEleve").len(), 3);
+        instance.refuse.store(false, Ordering::SeqCst);
+        // With an assignment inside the window, the window itself is shown.
+        instance.window_work.store(true, Ordering::SeqCst);
+        backend.invoke_refresh();
+        screen.settle(headless, |view| view.records().len() == 1);
+        let in_window = screen.records()[0].id.clone();
+        backend.invoke_action("toggle-homework".into(), in_window);
+        screen.settle(headless, |view| view.snackbar() == text("homework-done"));
+        assert!(screen.records()[0].checked);
+        let writes = instance.writes("SaisieTAFFaitEleve");
+        assert_eq!(writes.last().unwrap().tab, 88);
+        assert_eq!(
+            writes.last().unwrap().data["listeTAF"][0]["N"],
+            window_assignment
+        );
+
+        // News: opening an unread item marks it read.
+        screen.open(headless, "news");
+        assert!(screen.records()[0].highlighted);
+        backend.invoke_action("row".into(), screen.records()[0].id.clone());
+        screen.settle(headless, |view| view.snackbar() == text("marked-read"));
+        assert_eq!(session.get_detail_page(), DetailKind::Article);
+        let writes = instance.writes("SaisieActualites");
+        assert_eq!(writes.len(), 1);
+        assert_eq!(writes[0].tab, 8);
+        assert_eq!(writes[0].data["genreSaisie"], 0);
+        assert_eq!(writes[0].data["listeActualites"][0]["lue"], true);
+        assert_eq!(
+            writes[0].data["listeActualites"][0]["marqueLueSeulement"],
+            true
+        );
+        assert!(backend.invoke_back());
+        screen.settle(headless, |view| {
+            view.ui.global::<UiSession>().get_detail_page() == DetailKind::None
+        });
+        assert!(!screen.records()[0].highlighted);
+
+        // Messages: only the recipients of the session get the write action.
+        screen.open(headless, "teachers");
+        let writable = screen.records();
+        assert!(writable
+            .iter()
+            .all(|row| [TEACHER, OTHER_TEACHER].contains(&row.title.as_str())));
+        let teacher = writable
+            .iter()
+            .find(|row| row.title == TEACHER)
+            .unwrap()
+            .id
+            .clone();
+        backend.invoke_action("row".into(), teacher);
+        assert_eq!(session.get_detail_page(), DetailKind::Compose);
+        assert_eq!(session.get_recipient(), TEACHER);
+        backend.invoke_edit("subject".into(), "Carnet de liaison".into());
+        backend.invoke_edit("message".into(), "Bonjour, voici la question.".into());
+        backend.invoke_action("send".into(), "".into());
+        screen.settle(headless, |view| {
+            view.destination() == "messages" && view.snackbar() == text("message-sent")
+        });
+        let sent = instance.writes("SaisieMessage");
+        assert_eq!(sent.len(), 1);
+        assert_eq!(sent[0].tab, 131);
+        assert_eq!(
+            sent[0].data,
+            json!({
+                "objet": "Carnet de liaison",
+                "contenu": "Bonjour, voici la question.",
+                "listeDestinataires": [{"N": "3#dupas", "G": 3, "L": TEACHER}]
+            })
+        );
+        // The other staff of the school is offered in the recipient picker.
+        backend.invoke_action("compose".into(), "".into());
+        backend.invoke_action("pick-recipient".into(), "".into());
+        // The list was left with the teachers page; the live read lists recipients again.
+        screen.settle(headless, |view| offers(view, STAFF));
+        // The row names the recipient by its durable ID.
+        let staff = session
+            .get_sheet()
+            .rows
+            .iter()
+            .find(|row| row.title == STAFF)
+            .expect("a staff recipient")
+            .id
+            .clone();
+        assert_eq!(
+            staff,
+            format!("recipient/{}", super::mapping::record_id(STAFF))
+        );
+        backend.invoke_action("detail-row".into(), staff);
+        assert_eq!(session.get_recipient(), STAFF);
+        backend.invoke_edit("subject".into(), "Absence".into());
+        backend.invoke_edit(
+            "message".into(),
+            "Bonjour, je préviens de l'absence.".into(),
+        );
+        backend.invoke_action("send".into(), "".into());
+        screen.settle(headless, |view| view.snackbar() == text("message-sent"));
+        let sent = instance.writes("SaisieMessage");
+        assert_eq!(sent.len(), 2);
+        assert_eq!(
+            sent[1].data["listeDestinataires"],
+            json!([{"N": "34#hurault", "G": 34, "L": STAFF}])
+        );
+        // A refusal keeps the draft and names the refusal.
+        instance.block.store(true, Ordering::SeqCst);
+        backend.invoke_action("compose".into(), "".into());
+        backend.invoke_action("pick-recipient".into(), "".into());
+        screen.settle(headless, |view| offers(view, OTHER_TEACHER));
+        let other = session
+            .get_sheet()
+            .rows
+            .iter()
+            .find(|row| row.title == OTHER_TEACHER)
+            .unwrap()
+            .id
+            .clone();
+        backend.invoke_action("detail-row".into(), other);
+        backend.invoke_edit("subject".into(), "Refus".into());
+        backend.invoke_edit("message".into(), "Ce message ne part pas.".into());
+        backend.invoke_action("send".into(), "".into());
+        screen.settle(headless, |view| {
+            view.ui.global::<UiSession>().get_compose_error() == text("access-denied")
+        });
+        assert_eq!(session.get_detail_page(), DetailKind::Compose);
+        assert_eq!(session.get_message(), "Ce message ne part pas.");
+        assert!(backend.invoke_back());
+        instance.block.store(false, Ordering::SeqCst);
+        account
+    };
+
+    let scope = Scope {
+        account: account.clone(),
+        child: "student".into(),
+    };
+    {
+        // A cold notification target opens its destination before any input.
+        let screen = Screen::boot(
+            online.clone(),
+            Some(NotificationTarget {
+                scope: scope.clone(),
+                route: SchoolRoute::Grades(None),
+            }),
+        );
+        screen.settle(headless, |view| {
+            view.destination() == "grades" && view.records().len() >= 5
+        });
+        // A warm one opens a record of the same scope.
+        screen.open(headless, "homework");
+        let assignment = screen.records()[0].id.clone();
+        crate::app::deliver_notification(
+            &screen.ui,
+            &NotificationTarget {
+                scope: scope.clone(),
+                route: SchoolRoute::Homework(Some(assignment.to_string())),
+            },
+        )
+        .unwrap();
+        let session = screen.ui.global::<UiSession>();
+        screen.settle(headless, |view| {
+            let session = view.ui.global::<UiSession>();
+            session.get_sheet_open() && session.get_sheet().kind == DetailKind::Homework
+        });
+        assert!(!session.get_sheet().body.is_empty());
+        // Settings persist for the next start and reach the background sync.
+        screen.open(headless, "settings");
+        let backend = screen.ui.global::<Backend>();
+        backend.invoke_action("row".into(), "notification-categories".into());
+        backend.invoke_action("detail-row".into(), "notification/grades".into());
+        assert!(backend.invoke_back());
+        backend.invoke_action("row".into(), "sync-interval".into());
+        backend.invoke_action("detail-row".into(), "sync-interval/30".into());
+        screen.settle(headless, |view| {
+            let startup = call(&runtime, online.startup()).unwrap();
+            startup.sync_minutes == Some(30) && !view.busy()
+        });
+        let startup = call(&runtime, online.startup()).unwrap();
+        let categories = startup.notification_categories.unwrap();
+        assert!(!categories.contains("grades") && categories.contains("homework"));
+        assert_eq!(
+            services.scheduled.lock().unwrap().last(),
+            Some(&Duration::from_secs(30 * 60))
+        );
+    }
+
+    // A payload that is not a QR code, or a code that is not four digits, is
+    // refused before any request.
+    let logins = instance.identifications.lock().unwrap().len();
+    for (payload, pin) in [("{}{}", PIN), (qr_code(false).as_str(), "12a4")] {
+        assert!(matches!(
+            call(
+                &runtime,
+                online.connect_qr(payload.into(), pin.into(), true)
+            ),
+            Err(ProviderError::InvalidCode)
+        ));
+    }
+    assert_eq!(instance.identifications.lock().unwrap().len(), logins);
+    // Two enrollments keep one application UUID and store the latest token.
+    let first = call(
+        &runtime,
+        online.connect_qr(qr_code(false), PIN.into(), true),
+    )
+    .unwrap()
+    .data;
+    let uuid = stores.secrets.try_get(UUID_KEY).unwrap().unwrap();
+    assert_eq!(uuid.len(), 36);
+    assert_eq!(
+        stores.accounts.credential(&first.id).unwrap(),
+        Credential::MobileToken {
+            token: "fixture-token-1".into(),
+            application_uuid: uuid.clone(),
+        }
+    );
+    let second = call(&runtime, online.connect_qr(qr_code(true), PIN.into(), true))
+        .unwrap()
+        .data;
+    assert_eq!(stores.secrets.try_get(UUID_KEY).unwrap().unwrap(), uuid);
+    assert_eq!(
+        stores.accounts.credential(&second.id).unwrap(),
+        Credential::MobileToken {
+            token: "fixture-token-2".into(),
+            application_uuid: uuid.clone(),
+        }
+    );
+    // The sign-in, the interval change and the two enrollments asked for a
+    // background sync, each with the interval saved at that time.
+    assert_eq!(
+        *services.scheduled.lock().unwrap(),
+        [3600, 1800, 1800, 1800].map(Duration::from_secs).to_vec()
+    );
+    // The QR code asked for the espace page with its own option; the token
+    // of a later start always asks for a direct sign-in.
+    let enrolled: Vec<Value> = instance
+        .identifications
+        .lock()
+        .unwrap()
+        .iter()
+        .filter(|(enrolled, _)| *enrolled)
+        .map(|(_, data)| data.clone())
+        .collect();
+    assert_eq!(enrolled[0]["demandeConnexionAppliMobile"], true);
+    assert_eq!(enrolled[0]["uuidAppliMobile"], uuid);
+    let pages = Instance::direct_sign_in_pages(&transport);
+    assert_eq!(pages, [false, false, true], "the espace pages so far");
+    let fresh = provider(transport.clone(), &services, stores.clone());
+    let client = call(&runtime, fresh.refresh_account(first.id.clone()))
+        .unwrap()
+        .expect("the token signs the saved account in again");
+    assert_eq!(client.name, "Fixture text");
+    let token = instance
+        .identifications
+        .lock()
+        .unwrap()
+        .last()
+        .unwrap()
+        .1
+        .clone();
+    assert_eq!(token["enConnexionAppliMobile"], true);
+    assert_eq!(token["uuidAppliMobile"], uuid);
+    let pages = Instance::direct_sign_in_pages(&transport);
+    assert_eq!(
+        pages,
+        [false, false, true, true],
+        "the token signs in directly"
+    );
+
+    // A published report downloads through the authenticated session.
+    let periods = call(
+        &runtime,
+        online.read(
+            scope.clone(),
+            ReadKey::Periods(PeriodTab::Reports),
+            ReadMode::Force,
+        ),
+    )
+    .unwrap();
+    let SchoolResource::Periods(periods) = periods.data else {
+        panic!("the period read lists periods")
+    };
+    let reference = periods[0].id.clone();
+    let reports = call(
+        &runtime,
+        online.read(
+            scope.clone(),
+            ReadKey::Reports(Some(reference)),
+            ReadMode::Force,
+        ),
+    )
+    .unwrap();
+    let SchoolResource::Reports(reports) = reports.data else {
+        panic!("the report read lists reports")
+    };
+    let reference = reports[0]
+        .document
+        .as_ref()
+        .expect("the captured report is published")
+        .reference
+        .clone()
+        .expect("a report has a durable reference");
+    let OpenFile::PrivatePath(path) = call(
+        &runtime,
+        online.file(scope.clone(), FileRequest::Report(reference)),
+    )
+    .unwrap() else {
+        panic!("the desktop provider opens a private file")
+    };
+    assert!(std::fs::read(&path).unwrap().starts_with(b"%PDF-"));
+    assert_eq!(Instance::requests(&transport, "GenerationPDF"), 1);
 }
