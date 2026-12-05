@@ -21,9 +21,11 @@ in progress and what is untested.
 | `crates/pronote-store` | Persistence traits: secret store and cache |
 | `crates/pronote-i18n` | Fluent catalogues for the UI languages |
 | `crates/rustnote` | The app: Slint glue, platform services, headless preview |
+| `crates/pronote-cli` | Command-line client: live verification of the data layer, offline replay of fixtures |
 | `ui/` | Slint UI: `m3/` design tokens and components, `screens/` pages |
 | `android/` | Gradle project that packages the Rust library into an APK |
-| `docs/` | Architecture, the PRONOTE API notes, research notes |
+| `fixtures/` | Sanitised captures from the public demonstration instance, with the requests that produced them |
+| `docs/` | Architecture, the PRONOTE API notes, the ENT catalogue, reviews, research notes |
 | `scripts/` | Build and development scripts |
 
 Read [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) before changing code and
@@ -41,6 +43,19 @@ cargo run -p rustnote -- --screenshot captures # headless PNG pages
 ```
 
 Android: see [docs/BUILD-ANDROID.md](docs/BUILD-ANDROID.md).
+
+The command-line client drives the same data layer and works against a real
+instance or offline:
+
+```sh
+cargo run -p pronote-cli -- --offline fixtures grades --period 0
+cargo run -p pronote-cli -- login https://example.fr/pronote/mobile.eleve.html IDENTIFIANT
+```
+
+## Participate
+
+[Contributing](docs/CONTRIBUTING.md), [security](SECURITY.md),
+[third-party components](THIRD-PARTY.md).
 
 ## Licence
 
