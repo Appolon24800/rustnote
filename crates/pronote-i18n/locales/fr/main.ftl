@@ -24,13 +24,13 @@ today-lessons = Cours du jour
 next-homework = À faire bientôt
 latest-grades = Dernières notes
 school-updates = Vie du lycée
-unread-messages = { $count ->
-    [0] Aucun message non lu
+unread-messages = { $plural ->
+    [zero] Aucun message non lu
     [one] { $count } message non lu
    *[other] { $count } messages non lus
     }
-unread-news = { $count ->
-    [0] Aucune information non lue
+unread-news = { $plural ->
+    [zero] Aucune information non lue
     [one] { $count } information non lue
    *[other] { $count } informations non lues
     }
@@ -82,13 +82,13 @@ all = Tout
 to-do = À faire
 done = Fait
 overdue = En retard
-homework-count = { $count ->
-    [0] Aucun devoir à faire
+homework-count = { $plural ->
+    [zero] Aucun devoir à faire
     [one] { $count } devoir à faire
    *[other] { $count } devoirs à faire
     }
-completed-count = { $count ->
-    [0] Aucun devoir terminé
+completed-count = { $plural ->
+    [zero] Aucun devoir terminé
     [one] { $count } devoir terminé
    *[other] { $count } devoirs terminés
     }
@@ -121,15 +121,18 @@ download-report = Télécharger le bulletin
 absent-hours = { $count } h d'absence
 attendance-summary = Bilan de présence
 attendance-count = { $absences } · { $delays } · { $punishments }
-absence-count = { $count ->
+absence-count = { $plural ->
+    [zero] { $count } absence
     [one] { $count } absence
    *[other] { $count } absences
     }
-delay-count = { $count ->
+delay-count = { $plural ->
+    [zero] { $count } retard
     [one] { $count } retard
    *[other] { $count } retards
     }
-punishment-count = { $count ->
+punishment-count = { $plural ->
+    [zero] { $count } punition
     [one] { $count } punition
    *[other] { $count } punitions
     }

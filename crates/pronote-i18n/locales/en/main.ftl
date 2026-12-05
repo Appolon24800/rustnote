@@ -24,13 +24,13 @@ today-lessons = Today's lessons
 next-homework = Coming up
 latest-grades = Recent grades
 school-updates = School updates
-unread-messages = { $count ->
-    [0] No unread messages
+unread-messages = { $plural ->
+    [zero] No unread messages
     [one] { $count } unread message
    *[other] { $count } unread messages
     }
-unread-news = { $count ->
-    [0] No unread announcements
+unread-news = { $plural ->
+    [zero] No unread announcements
     [one] { $count } unread announcement
    *[other] { $count } unread announcements
     }
@@ -82,13 +82,13 @@ all = All
 to-do = To do
 done = Done
 overdue = Overdue
-homework-count = { $count ->
-    [0] No assignments to do
+homework-count = { $plural ->
+    [zero] No assignments to do
     [one] { $count } assignment to do
    *[other] { $count } assignments to do
     }
-completed-count = { $count ->
-    [0] No assignments completed
+completed-count = { $plural ->
+    [zero] No assignments completed
     [one] { $count } assignment completed
    *[other] { $count } assignments completed
     }
@@ -121,15 +121,15 @@ download-report = Download report
 absent-hours = { $count } h absent
 attendance-summary = Attendance summary
 attendance-count = { $absences } · { $delays } · { $punishments }
-absence-count = { $count ->
+absence-count = { $plural ->
     [one] { $count } absence
    *[other] { $count } absences
     }
-delay-count = { $count ->
+delay-count = { $plural ->
     [one] { $count } late arrival
    *[other] { $count } late arrivals
     }
-punishment-count = { $count ->
+punishment-count = { $plural ->
     [one] { $count } sanction
    *[other] { $count } sanctions
     }

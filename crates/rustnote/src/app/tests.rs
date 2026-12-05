@@ -1,7 +1,7 @@
 use std::{
     io::{Read, Write},
     net::TcpListener,
-    sync::atomic::{AtomicBool, AtomicUsize, Ordering},
+    sync::{atomic::{AtomicBool, AtomicUsize, Ordering}, Mutex},
     time::Instant,
 };
 
@@ -14,6 +14,8 @@ use tokio::sync::Notify;
 use crate::preview::Headless;
 
 use super::*;
+
+static LOCALE: Mutex<()> = Mutex::new(());
 
 struct TestProvider {
     mock: MockProvider,
@@ -126,6 +128,7 @@ fn loopback() -> (String, std::thread::JoinHandle<()>) {
 
 #[test]
 fn injected_controller_keeps_school_scopes_and_terminal_outcomes_separate() {
+    let _locale = LOCALE.lock().unwrap();
     // Slint installs one process-wide event-loop proxy. All window scenarios
     // share this controller; the other tests are independent model checks.
     let (url, server) = loopback();
@@ -308,4 +311,26 @@ fn credentials_do_not_format_secrets() {
     let value = Credentials { password: "my-secret".into(), username: "my-login".into(), ..Credentials::default() };
     let debug = format!("{value:?}");
     assert!(!debug.contains("my-secret") && !debug.contains("my-login"));
+}
+
+#[test]
+fn fluent_counts_at_zero_one_and_two_in_every_locale() {
+    let _locale = LOCALE.lock().unwrap();
+    let cases = [
+        ("fr", ["Aucun message non lu", "1 message non lu", "2 messages non lus"], ["0 absence", "1 absence", "2 absences"]),
+        ("en", ["No unread messages", "1 unread message", "2 unread messages"], ["0 absences", "1 absence", "2 absences"]),
+        ("es", ["Ningún mensaje sin leer", "1 mensaje sin leer", "2 mensajes sin leer"], ["0 ausencias", "1 ausencia", "2 ausencias"]),
+        ("it", ["Nessun messaggio non letto", "1 messaggio non letto", "2 messaggi non letti"], ["0 assenze", "1 assenza", "2 assenze"]),
+    ];
+    let original = pronote_i18n::locale().id;
+    for (language, messages, absences) in cases {
+        assert!(pronote_i18n::set_locale(language));
+        for (i, (message, absence)) in messages.into_iter().zip(absences).enumerate() {
+            assert_eq!(count("unread-messages", i), message);
+            assert_eq!(count("absence-count", i), absence);
+        }
+    }
+    assert_eq!(count("absent-hours", 1), "1 ora di assenza");
+    assert_eq!(count("absent-hours", 2), "2 ore di assenza");
+    assert!(pronote_i18n::set_locale(original));
 }

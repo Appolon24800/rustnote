@@ -740,7 +740,7 @@ fn setup_controller(ui: &App, provider: Arc<dyn DataProvider>, mode: Mode, targe
     let backend = ui.global::<Backend>();
     if backend.get_initialized() { return Ok(()); }
     let state = Rc::new(RefCell::new(State::new(provider, mode)?));
-    ui.global::<Tr>().on_get(|language, key| strings::lookup(&language, &key, &[]));
+    ui.global::<Tr>().on_get(|_language, key| t(&key));
     {
         let mut state = state.borrow_mut();
         let language = state.language.clone();
