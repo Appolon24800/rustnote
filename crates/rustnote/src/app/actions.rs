@@ -1551,8 +1551,10 @@ impl State {
     fn clear_file(&mut self, ui: &App) {
         self.file = None;
         self.file_request = None;
+        self.file_path = None;
         let session = ui.global::<Session>();
         session.set_file_loading(false);
+        session.set_file_shareable(false);
         session.set_snackbar_retry(false);
     }
 
@@ -1584,8 +1586,16 @@ impl State {
                 // The download is on disk. When the platform cannot open it,
                 // the screen offers to open it again, not the message.
                 self.file_request = None;
-                if let Err(failure) = open_resolved(self.services.as_ref(), &file, FILE_HAND_OFF) {
-                    self.snack(ui, failure.key());
+                match open_resolved(self.services.as_ref(), &file, FILE_HAND_OFF) {
+                    Err(failure) => self.snack(ui, failure.key()),
+                    // Where the platform lends the download it shares it too.
+                    Ok(()) if FILE_HAND_OFF => {
+                        if let OpenFile::PrivatePath(path) = file {
+                            self.file_path = Some(path);
+                            ui.global::<Session>().set_file_shareable(true);
+                        }
+                    }
+                    Ok(()) => {}
                 }
             }
             Err(error) => {
@@ -1620,6 +1630,20 @@ impl State {
                 if let Some(file) = self.file_request.take() {
                     self.action(ui, "dismiss", "");
                     self.open_file(ui, file);
+                }
+                return;
+            }
+            "share-file" => {
+                if let Some(path) = self.file_path.clone() {
+                    match share_resolved(self.services.as_ref(), &path) {
+                        Err(failure @ ShareFailure::Gone) => {
+                            // Nothing is left to share: the file is asked for again from the screen.
+                            self.clear_file(ui);
+                            self.snack(ui, failure.key());
+                        }
+                        Err(failure) => self.snack(ui, failure.key()),
+                        Ok(()) => {}
+                    }
                 }
                 return;
             }
@@ -1915,6 +1939,38 @@ pub(super) fn open_resolved(
 /// Whether an address is a link of the platform to a file it lends.
 fn content_link(address: &str) -> bool {
     Url::parse(address).is_ok_and(|url| url.scheme() == "content" && url.has_host())
+}
+
+/// Why a download could not be shared.
+#[derive(Debug, PartialEq, Eq)]
+pub(super) enum ShareFailure {
+    /// The system emptied the cache: the download is no longer on disk.
+    Gone,
+    /// The platform could not share the file.
+    Refused,
+}
+
+impl ShareFailure {
+    /// The message that says what went wrong.
+    pub(super) fn key(self) -> &'static str {
+        match self {
+            Self::Gone => "file-gone",
+            Self::Refused => "share-failed",
+        }
+    }
+}
+
+/// Shares a download the user opened through the platform, typed by its
+/// name. The platform serves it from the cache, which the system may empty
+/// meanwhile, so the file is looked for first: its absence has its own
+/// message, where the platform would only refuse.
+pub(super) fn share_resolved(services: &dyn Services, path: &Path) -> Result<(), ShareFailure> {
+    if !path.is_file() {
+        return Err(ShareFailure::Gone);
+    }
+    services
+        .share_file(path, mime_type(path))
+        .map_err(|_| ShareFailure::Refused)
 }
 
 /// The MIME type of a download, read from the extension of its name whatever

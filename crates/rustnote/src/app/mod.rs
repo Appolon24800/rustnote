@@ -16,6 +16,7 @@ use std::cell::Cell;
 use std::{
     cell::RefCell,
     collections::{HashMap, HashSet},
+    path::PathBuf,
     rc::Rc,
     sync::Arc,
     time::Duration,
@@ -112,6 +113,9 @@ struct State {
     uncertain_sends: HashSet<Scope>,
     file: Option<Ticket>,
     file_request: Option<FileRequest>,
+    /// The download the user opened from the open record, which the platform
+    /// can share until the record closes.
+    file_path: Option<PathBuf>,
     destination: String,
     history: Vec<String>,
     periods: HashMap<PeriodTab, String>,
@@ -193,6 +197,7 @@ impl State {
             uncertain_sends: HashSet::new(),
             file: None,
             file_request: None,
+            file_path: None,
             destination: "home".into(),
             history: Vec::new(),
             periods: HashMap::new(),

@@ -252,6 +252,11 @@ pub(in crate::app) struct PlatformServices {
     /// Whether no installed application opens a file the platform is asked
     /// to open.
     no_app: AtomicBool,
+    /// The downloads the controller asked the platform to share, each with
+    /// the type it gave.
+    shared_files: Mutex<Vec<(PathBuf, String)>>,
+    /// Whether the platform refuses to share a file.
+    share_refused: AtomicBool,
     /// What the system answers about motion: whether it removes its
     /// animations and how long a snackbar stays.
     reduced_motion: AtomicBool,
@@ -267,6 +272,8 @@ impl Default for PlatformServices {
             url_refused: AtomicBool::new(false),
             opened_files: Mutex::new(Vec::new()),
             no_app: AtomicBool::new(false),
+            shared_files: Mutex::new(Vec::new()),
+            share_refused: AtomicBool::new(false),
             reduced_motion: AtomicBool::new(false),
             snackbar_timeout_ms: AtomicU64::new(4_000),
             motion_handler: Mutex::new(None),
@@ -304,6 +311,10 @@ impl PlatformServices {
     fn opened_files(&self) -> Vec<(PathBuf, String)> {
         self.opened_files.lock().unwrap().clone()
     }
+
+    fn shared_files(&self) -> Vec<(PathBuf, String)> {
+        self.shared_files.lock().unwrap().clone()
+    }
 }
 
 impl Services for PlatformServices {
@@ -338,6 +349,18 @@ impl Services for PlatformServices {
         if self.no_app.load(Ordering::SeqCst) {
             // How the Android platform words it.
             Err(format!("no app can open a {mime_type} file"))
+        } else {
+            Ok(())
+        }
+    }
+
+    fn share_file(&self, path: &Path, mime_type: &str) -> platform::ServiceResult {
+        self.shared_files
+            .lock()
+            .unwrap()
+            .push((path.to_owned(), mime_type.to_owned()));
+        if self.share_refused.load(Ordering::SeqCst) {
+            Err("fixture: the share sheet could not open".to_owned())
         } else {
             Ok(())
         }
@@ -890,6 +913,45 @@ fn a_download_opens_through_the_platform_that_hands_files_over() {
         open_resolved(&platform, &page, true),
         Err(OpenFailure::Refused)
     );
+}
+
+#[test]
+fn an_opened_download_is_shared_from_the_disk_or_reported_gone() {
+    use super::{actions::share_resolved, actions::ShareFailure};
+    let platform = PlatformServices::default();
+    // A download as the provider leaves it.
+    let unique = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap()
+        .as_nanos();
+    let downloads =
+        std::env::temp_dir().join(format!("rustnote-tests-{}-{unique}", std::process::id()));
+    let photo = downloads.join("sortie.JPG");
+    std::fs::create_dir_all(&downloads).unwrap();
+    assert_eq!(
+        share_resolved(&platform, &photo),
+        Err(ShareFailure::Gone),
+        "a download the system removed from the cache"
+    );
+    assert!(
+        platform.shared_files().is_empty(),
+        "nothing reaches the platform"
+    );
+    assert_eq!(ShareFailure::Gone.key(), "file-gone");
+
+    std::fs::write(&photo, b"fixture").unwrap();
+    assert_eq!(share_resolved(&platform, &photo), Ok(()));
+    assert_eq!(
+        platform.shared_files(),
+        [(photo.clone(), "image/jpeg".to_owned())]
+    );
+    platform.share_refused.store(true, Ordering::SeqCst);
+    assert_eq!(
+        share_resolved(&platform, &photo),
+        Err(ShareFailure::Refused)
+    );
+    assert_eq!(ShareFailure::Refused.key(), "share-failed");
+    std::fs::remove_dir_all(&downloads).unwrap();
 }
 
 #[test]
