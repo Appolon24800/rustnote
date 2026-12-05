@@ -167,6 +167,47 @@ pub(crate) fn files_dir(env: &mut Env<'_>) -> JavaResult<String> {
     string(env, path)?.ok_or(JavaError::Unavailable("the files directory"))
 }
 
+/// Absolute path of the app's private cache directory. The system creates
+/// it when it is missing, and may empty it for storage space.
+pub(crate) fn cache_dir(env: &mut Env<'_>) -> JavaResult<String> {
+    let context = CONTEXT
+        .get()
+        .ok_or(JavaError::Unavailable("the application context"))?;
+    let dir = object(
+        env,
+        context,
+        jni_str!("getCacheDir"),
+        jni_sig!("()Ljava/io/File;"),
+        &[],
+    )?;
+    if is_null(&dir) {
+        return Err(JavaError::Unavailable("the cache directory"));
+    }
+    let path = object(
+        env,
+        &dir,
+        jni_str!("getAbsolutePath"),
+        jni_sig!("()Ljava/lang/String;"),
+        &[],
+    )?;
+    string(env, path)?.ok_or(JavaError::Unavailable("the cache directory"))
+}
+
+/// `ContentResolver` of the app, which reads the settings and the type of a
+/// `content:` link.
+pub(crate) fn content_resolver<'e>(env: &mut Env<'e>) -> JavaResult<JObject<'e>> {
+    let context = CONTEXT
+        .get()
+        .ok_or(JavaError::Unavailable("the application context"))?;
+    object(
+        env,
+        context,
+        jni_str!("getContentResolver"),
+        jni_sig!("()Landroid/content/ContentResolver;"),
+        &[],
+    )
+}
+
 /// Records the activity that `android_main` runs for.
 pub(crate) fn set_activity(app: AndroidApp) {
     *ACTIVITY.write().unwrap_or_else(|e| e.into_inner()) = Some(app);

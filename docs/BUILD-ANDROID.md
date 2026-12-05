@@ -73,8 +73,9 @@ keytool -genkeypair -v -keystore rustnote.jks -alias rustnote \
 | `NativeBridge.kt` | The `external` methods of `librustnote.so`. |
 | `src/debug/` | Only in the debug build type. `DebugHost.kt` starts the service probes and pads the window for the safe area check, `NativeDebug.kt` declares their native methods, and `DebugAccountReceiver.kt` saves an account without the interface. |
 | `src/release/DebugHost.kt` | The empty `DebugHost` of the release build. |
+| `src/main/res/xml/file_paths.xml` | The one directory the manifest's `FileProvider` serves: the downloads of the cache. |
 | `crates/rustnote/src/android.rs` | Their Rust side, and `android_main`. |
-| `crates/rustnote/src/platform/android/` | The `Services` implementation over JNI: Keystore secrets, the shared cache, notifications and channels, links, the look, the safe area. |
+| `crates/rustnote/src/platform/android/` | The `Services` implementation over JNI: Keystore secrets, the shared cache, notifications and channels, links, the look, the safe area, files handed to other apps. `files.rs` builds the view and share intents. |
 | `crates/rustnote/src/platform/sync.rs` | The background sync itself: accounts, sessions, budget, change detection and the texts of the notifications. |
 
 The application id is `dev.appolon.rustnote`. The app keeps its data in its
@@ -223,6 +224,43 @@ unknown page is ignored.
 adb shell am start -a android.intent.action.VIEW -d rustnote://grades
 ```
 
+## Files: open and share
+
+Lesson attachments and report PDFs are files of the app's private cache.
+Another app cannot read a path there, and since Android 7 an intent cannot
+carry a `file:` link. The file goes as a `content:` link of the app's
+`FileProvider` (AndroidX), which the manifest declares over one directory,
+named in `res/xml/file_paths.xml`: the downloads of the cache. The intent
+carries a grant to read that link. The other app streams the file through
+the provider and never sees the directory.
+
+The data layer downloads into the path that `Services` names, and the
+interface hands the file over from there:
+
+```rust
+let services = platform::services();
+let path: std::path::PathBuf = services.cache_file_path("bulletin.pdf");
+// The data layer writes the download into `path`.
+let opened: Result<(), String> = services.open_file(&path, "application/pdf");
+let shared: Result<(), String> = services.share_file(&path, "application/pdf");
+```
+
+| Call | What it does |
+| --- | --- |
+| `cache_file_path(name)` | A path under `cache/downloads/` of the app. Only the last component of `name` is kept, so that a file name from outside cannot reach another directory; a name with nothing left gives `download`. The directory is created when it is missing. |
+| `open_file(path, mime_type)` | Starts `ACTION_VIEW` with the type. The system opens the app it picks for that type, or a chooser when several match. |
+| `share_file(path, mime_type)` | Starts the share sheet with `ACTION_SEND`. The app the user picks receives the grant. |
+
+An empty `mime_type` makes the system read the type from the file name.
+Both calls fail when the file does not exist or is not under
+`cache/downloads/`. `open_file` also fails when no installed app handles
+the type: its message starts with `no app can open`. On other platforms
+the path is under the temporary directory and both calls fail.
+
+The grant covers that one file and lasts while the receiving activity is
+up. The system may empty the cache for storage space, so a download is
+made again when the user asks for the file and it is gone.
+
 ## Service probes
 
 A debug build starts a probe of the platform services when its main activity
@@ -249,6 +287,8 @@ adb logcat -s rustnote:R
 | `badge=<count>` | Sends the badge broadcast |
 | `open-url=<url>` | Opens the link in another app |
 | `share=<text>` | Opens the share sheet |
+| `files` | Writes `probe.pdf` and `probe.txt` where the downloads go, through `cache_file_path` |
+| `open-file=<name>\|<mime type>`, `share-file=<name>\|<mime type>` | Opens one of them in another app, or the share sheet with it. An empty type lets the system read it from the file name. The log says why it failed when the file is missing, outside `cache/downloads/`, or of a type that no app opens. |
 | `browser=<url>\|<stop prefix>` | Opens the in-app browser. When it closes, the page and its cookies. |
 | `scan` | Starts the QR scanner. When it closes, the text or why not. |
 | `deep-link` | The link that waits for the interface. The launch intent can carry it: `-d rustnote://grades` |
@@ -272,7 +312,9 @@ Nothing of the platform runs at start besides loading the library, the
 `attach` call that gives Rust the application context, and the listener for
 the window insets. WorkManager opens with the first schedule, the WebView
 provider with the first ENT login, and the notifications with the first
-notification. A release build compiles the probes out and ships no debug
+notification. The file provider is installed at start like every provider
+of the manifest, and reads the directory it serves with the first file
+handed over. A release build compiles the probes out and ships no debug
 class.
 
 ## Continuous integration
