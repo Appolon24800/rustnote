@@ -404,18 +404,18 @@ async fn writes_use_source_tabs_and_reject_cross_session_actions() {
     assert!(work.is_array());
     assert_eq!(work[0]["N"], task.reference.id);
     assert_eq!(work[0]["TAFFait"], true);
-    assert_eq!(find("SaisieAccueil").onglet, Some(7));
-    let home_news = &find("SaisieAccueil").data["listeActualites"][0];
-    assert_eq!(home_news["public"], news_row()["public"]);
-    assert_eq!(
-        home_news["listeQuestions"],
-        json!([{"genreReponse": 0, "reponse": {"avecReponse": false}}])
-    );
-    assert_eq!(find("SaisieActualites").onglet, Some(8));
-    assert_eq!(
-        find("SaisieActualites").data["listeActualites"][0]["public"],
-        news_row()["public"]
-    );
+    let news_writes: Vec<_> = calls
+        .iter()
+        .filter(|call| call.function == "SaisieActualites")
+        .collect();
+    assert_eq!(news_writes.len(), 2);
+    for write in news_writes {
+        assert_eq!(write.onglet, Some(8));
+        let row = &write.data["listeActualites"][0];
+        assert_eq!(row["public"], news_row()["public"]);
+        assert_eq!(row["marqueLueSeulement"], true);
+        assert!(row.get("listeQuestions").is_none());
+    }
     assert!(!calls.iter().any(|call| call.function == "PageMesEnfants"));
 }
 
@@ -475,6 +475,22 @@ async fn message_details_and_send_outcomes_follow_exact_wire_contracts() {
         repo.send_message("Subject", "a & b", &recipients[..1])
             .await,
         Err(RepositoryError::WriteUncertain(_))
+    ));
+    *api.send_reply.lock().unwrap() = Some(Err(Error::WriteOutcomeUnknown {
+        function: "SaisieMessage",
+    }));
+    assert!(matches!(
+        repo.send_message("Subject", "a & b", &recipients[..1])
+            .await,
+        Err(RepositoryError::WriteUncertain(_))
+    ));
+    *api.send_reply.lock().unwrap() = Some(Err(Error::WriteCancelled {
+        function: "SaisieMessage",
+    }));
+    assert!(matches!(
+        repo.send_message("Subject", "a & b", &recipients[..1])
+            .await,
+        Err(RepositoryError::Refused(_))
     ));
     let bytes = repo.report_pdf(PeriodSelection::Index(0)).await.unwrap();
     assert_eq!(bytes, b"%PDF-1.7");

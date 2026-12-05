@@ -1343,7 +1343,10 @@ impl Repository {
         let data = match self.fetch_messages(handle, history, &context).await {
             Err(
                 RepositoryError::StaleSelection
-                | RepositoryError::Protocol(pronote_protocol::Error::Server { code: 22, .. }),
+                | RepositoryError::Protocol(
+                    pronote_protocol::Error::Server { code: 22, .. }
+                    | pronote_protocol::Error::StaleReferenceOnServer { .. },
+                ),
             ) => {
                 let refreshed = self.fetch_discussions(false).await?;
                 let mut matches = refreshed.rows.iter().filter(|row| {
@@ -1493,8 +1496,10 @@ impl Repository {
                 "this action requires an ordinary received news item".into(),
             ));
         }
-        let mut row = reference_identity(raw);
-        if row["N"].is_null() || raw["public"].is_null() || raw["genrePublic"].is_null() {
+        if reference_identity(raw)["N"].is_null()
+            || raw["public"].is_null()
+            || raw["genrePublic"].is_null()
+        {
             return Err(RepositoryError::Missing("news audience or reference"));
         }
         if parse::typed(&raw["listeQuestions"])
@@ -1511,36 +1516,7 @@ impl Repository {
                 "survey answers require a separate action".into(),
             ));
         }
-        if handle.tab == 7 {
-            let mut request = api::mark_news_read(std::slice::from_ref(raw));
-            request.data["listeActualites"][0]["E"] = json!(2);
-            return self.write(request, &context).await;
-        }
-        row["E"] = json!(2);
-        row["lue"] = json!(true);
-        row["genrePublic"] = raw["genrePublic"].clone();
-        row["public"] = raw["public"].clone();
-        row["listeQuestions"] = json!(parse::list(&raw["listeQuestions"])
-            .map(|question| {
-                let question = parse::typed(question);
-                let mut edit = reference_identity(question);
-                for key in ["genreReponse", "reponse"] {
-                    if let Some(value) = question.get(key) {
-                        edit[key] = value.clone();
-                    }
-                }
-                edit
-            })
-            .collect::<Vec<_>>());
-        row["marqueLueSeulement"] = json!(true);
-        for key in ["estPublic", "supprimee", "validationDirecte"] {
-            if let Some(value) = raw.get(key) {
-                row[key] = value.clone();
-            }
-        }
-        row["saisieActualite"] = json!(false);
-        let data = json!({"genreSaisie": 0, "saisieActualite": false, "listeActualites": [row]});
-        self.write(Request::new("SaisieActualites", handle.tab, data), &context)
+        self.write(api::mark_news_read(std::slice::from_ref(raw)), &context)
             .await
     }
 
@@ -1613,6 +1589,10 @@ impl Repository {
         let result = match self.call_once(request, context).await {
             Err(RepositoryError::Protocol(
                 error @ (pronote_protocol::Error::Transport(_)
+                | pronote_protocol::Error::WriteOutcomeUnknown { .. }
+                | pronote_protocol::Error::MalformedReply { .. }
+                | pronote_protocol::Error::Desynchronized { .. }
+                | pronote_protocol::Error::ResponseTooLarge { .. }
                 | pronote_protocol::Error::Crypto(_)
                 | pronote_protocol::Error::Protocol(_)
                 | pronote_protocol::Error::Http {
@@ -1621,6 +1601,11 @@ impl Repository {
             )) => {
                 let _ = self.invalidate();
                 return Err(RepositoryError::WriteUncertain(error));
+            }
+            Err(RepositoryError::Protocol(pronote_protocol::Error::WriteCancelled { .. })) => {
+                return Err(RepositoryError::Refused(
+                    "the server cancelled the write".into(),
+                ));
             }
             other => other?,
         };

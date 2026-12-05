@@ -164,11 +164,24 @@ impl PronoteApi for SessionApi {
         if self.retired.load(Ordering::Acquire) || self.generation() != generation {
             return Err(Error::SessionExpired);
         }
-        let result = session.call_once(with_member(request, member)?).await;
-        if result.as_ref().is_err_and(Error::is_session_lost) {
+        let result = session
+            .call_detailed_once(with_member(request, member)?)
+            .await;
+        if !session.is_logged_in() || result.as_ref().is_err_and(Error::is_session_lost) {
             self.retired.store(true, Ordering::Release);
         }
-        result
+        result.map(|reply| {
+            let Some(report) = reply.rapport_saisie else {
+                return reply.data;
+            };
+            let mut fields = match reply.data {
+                Value::Object(fields) => fields,
+                Value::Null => Default::default(),
+                data => return serde_json::json!({"data": data, "RapportSaisie": report.raw}),
+            };
+            fields.insert("RapportSaisie".into(), report.raw);
+            Value::Object(fields)
+        })
     }
 
     async fn download_attachment(
