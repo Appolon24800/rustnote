@@ -54,6 +54,7 @@ fn lesson(v: &Value) -> Lesson {
         log_categories: refs(&typed(&v["cahierDeTextes"])["originesCategorie"]),
         has_content: flag(&v["AvecCdT"]),
         has_homework: flag(&v["AvecTafPublie"]),
+        detail_key: None,
         action: optional(
             &v["cahierDeTextes"],
             crate::repository::ActionHandle::unbound,

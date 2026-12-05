@@ -340,6 +340,8 @@ pub struct Lesson {
     pub has_content: bool,
     /// Whether the timetable advertises published homework.
     pub has_homework: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub(crate) detail_key: Option<String>,
     /// Live request context; never persisted.
     #[serde(skip)]
     pub(crate) action: Option<crate::repository::ActionHandle>,

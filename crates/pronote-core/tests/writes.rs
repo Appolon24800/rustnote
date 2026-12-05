@@ -328,11 +328,25 @@ async fn dated_home_preserves_the_request_and_uses_its_own_cache_entry() {
     let (account, cache, api) = setup(Space::Student).await;
     let repo = Repository::new(account, cache, api.clone()).unwrap();
     let day = NaiveDate::from_ymd_opt(2026, 9, 21).unwrap();
-    assert_eq!(repo.refresh_home_on(day).await.unwrap().data.requested_date, Some(day));
-    assert_eq!(repo.offline_view().home_on(day).await.unwrap().data.requested_date, Some(day));
+    assert_eq!(
+        repo.refresh_home_on(day).await.unwrap().data.requested_date,
+        Some(day)
+    );
+    assert_eq!(
+        repo.offline_view()
+            .home_on(day)
+            .await
+            .unwrap()
+            .data
+            .requested_date,
+        Some(day)
+    );
     assert!(repo.offline_view().home().await.is_err());
     let calls = api.calls.lock().unwrap();
-    assert_eq!(calls[0].data["dateGrille"], json!({"_T": 7, "V": "21/09/2026"}));
+    assert_eq!(
+        calls[0].data["dateGrille"],
+        json!({"_T": 7, "V": "21/09/2026"})
+    );
     assert_eq!(calls[0].data["incidents"]["numeroSemaine"], 4);
 }
 
@@ -379,7 +393,10 @@ async fn writes_use_source_tabs_and_reject_cross_session_actions() {
     ));
     api.user.lock().unwrap()["autorisations"] = Value::Null;
     api.user.lock().unwrap()["listeOnglets"] = json!([]);
-    assert!(matches!(repo.message_recipients().await, Err(RepositoryError::UnavailableTab(131))));
+    assert!(matches!(
+        repo.message_recipients().await,
+        Err(RepositoryError::UnavailableTab(131))
+    ));
     let calls = api.calls.lock().unwrap();
     let find = |name| calls.iter().find(|call| call.function == name).unwrap();
     assert_eq!(find("SaisieTAFFaitEleve").onglet, Some(7));
@@ -390,7 +407,10 @@ async fn writes_use_source_tabs_and_reject_cross_session_actions() {
     assert_eq!(find("SaisieAccueil").onglet, Some(7));
     let home_news = &find("SaisieAccueil").data["listeActualites"][0];
     assert_eq!(home_news["public"], news_row()["public"]);
-    assert_eq!(home_news["listeQuestions"], json!([{"genreReponse": 0, "reponse": {"avecReponse": false}}]));
+    assert_eq!(
+        home_news["listeQuestions"],
+        json!([{"genreReponse": 0, "reponse": {"avecReponse": false}}])
+    );
     assert_eq!(find("SaisieActualites").onglet, Some(8));
     assert_eq!(
         find("SaisieActualites").data["listeActualites"][0]["public"],
@@ -411,8 +431,12 @@ async fn message_details_and_send_outcomes_follow_exact_wire_contracts() {
     let nested_message = &inbox.data.rows[2];
     assert!(!nested_message.is_discussion);
     assert!(nested_message.depth.is_some_and(|depth| depth > 0));
-    repo.messages_with_history(nested_message, pronote_core::repository::MessageHistory { viewed: 7 })
-        .await.unwrap();
+    repo.messages_with_history(
+        nested_message,
+        pronote_core::repository::MessageHistory { viewed: 7 },
+    )
+    .await
+    .unwrap();
     let recipients = repo.message_recipients().await.unwrap();
     assert!(recipients
         .iter()
@@ -436,11 +460,16 @@ async fn message_details_and_send_outcomes_follow_exact_wire_contracts() {
         WriteOutcome::RecipientRefused(_)
     ));
     *api.send_reply.lock().unwrap() = Some(Ok(json!({"RapportSaisie": {"_erreurSaisie_": 1}})));
-    assert!(matches!(repo.send_message("Subject", "body", &recipients[..1]).await,
-        Err(RepositoryError::Refused(_))));
-    *api.send_reply.lock().unwrap() = Some(Ok(json!({"message": "Sent", "messageToast": "Delivered"})));
-    assert!(matches!(repo.send_message("Subject", "body", &recipients[..1]).await.unwrap(),
-        WriteOutcome::Accepted { notice: Some(notice) } if notice == "Delivered"));
+    assert!(matches!(
+        repo.send_message("Subject", "body", &recipients[..1]).await,
+        Err(RepositoryError::Refused(_))
+    ));
+    *api.send_reply.lock().unwrap() =
+        Some(Ok(json!({"message": "Sent", "messageToast": "Delivered"})));
+    assert!(
+        matches!(repo.send_message("Subject", "body", &recipients[..1]).await.unwrap(),
+        WriteOutcome::Accepted { notice: Some(notice) } if notice == "Delivered")
+    );
     *api.send_reply.lock().unwrap() = Some(Err(Error::Transport("timeout".into())));
     assert!(matches!(
         repo.send_message("Subject", "a & b", &recipients[..1])
@@ -519,6 +548,11 @@ async fn downloads_a_current_lesson_attachment_by_its_reference() {
     let details = repo.lesson_content(lesson).await.unwrap();
     let file = &details.data.entries[0].entries[0].attachments[0];
     assert_eq!(repo.download_attachment(file).await.unwrap(), b"attachment");
+    let offline = repo.offline_view();
+    let cached_timetable = offline.timetable_range(date, date).await.unwrap().data;
+    let cached_lesson = cached_timetable.lessons.iter().find(|row| row.reference.id == lesson.reference.id).unwrap();
+    let cached_log = offline.lesson_content(cached_lesson).await.unwrap().data;
+    assert_eq!(cached_log.entries[0].entries[0].attachments[0].reference, file.reference);
     let cached: Attachment = serde_json::from_value(serde_json::to_value(file).unwrap()).unwrap();
     assert!(matches!(
         repo.download_attachment(&cached).await,

@@ -464,6 +464,20 @@ fn checked_range(from: NaiveDate, to: NaiveDate) -> Result<()> {
     }
 }
 
+fn lesson_detail_key(lesson: &Lesson, tab: u32) -> Option<String> {
+    fn labels<'a>(rows: impl Iterator<Item = &'a Reference>) -> Vec<&'a str> {
+        let mut labels: Vec<_> = rows.map(|row| row.label.trim()).filter(|label| !label.is_empty()).collect();
+        labels.sort_unstable();
+        labels
+    }
+    let subject = labels(lesson.subjects.iter().map(|row| &row.reference));
+    let groups = labels(lesson.groups.iter().map(|row| &row.reference));
+    let teachers = labels(lesson.teachers.iter().map(|row| &row.reference));
+    let identity = json!([lesson.starts_at?, lesson.slot, subject, groups, teachers]);
+    (lesson.log.is_some() && !subject.is_empty() && (!groups.is_empty() || !teachers.is_empty()))
+        .then(|| format!("lesson-detail/{tab}/{identity}"))
+}
+
 impl Repository {
     /// Creates a repository with an authenticated API and a shared cache.
     pub fn new(account: Account, cache: Arc<dyn Cache>, api: Arc<dyn PronoteApi>) -> Result<Self> {
@@ -471,7 +485,9 @@ impl Repository {
             return Err(RepositoryError::Space);
         }
         let mut repository = Self::cached_only(account, cache);
-        let mut ids = SESSION_IDS.lock().unwrap_or_else(|error| error.into_inner());
+        let mut ids = SESSION_IDS
+            .lock()
+            .unwrap_or_else(|error| error.into_inner());
         ids.retain(|(api, _)| api.strong_count() > 0);
         let source = Arc::downgrade(&api);
         if let Some((_, id)) = ids.iter().find(|(known, _)| known.ptr_eq(&source)) {
@@ -684,7 +700,11 @@ impl Repository {
     fn bind_news(&self, item: &mut NewsItem, tab: u32, context: &Context) {
         self.bind(&mut item.action, tab, context);
         if let Some(details) = &mut item.details {
-            for file in details.components.iter_mut().flat_map(|component| &mut component.attachments) {
+            for file in details
+                .components
+                .iter_mut()
+                .flat_map(|component| &mut component.attachments)
+            {
                 self.bind(&mut file.action, tab, context);
             }
         }
@@ -917,7 +937,14 @@ impl Repository {
             let mut flights = REFRESHES.lock().unwrap_or_else(|error| error.into_inner());
             flights.retain(|_, flight| flight.strong_count() > 0);
             let cache = Arc::as_ptr(&self.cache).cast::<()>() as usize;
-            let entry = flights.entry((cache, self.session_id.clone(), self.api()?.generation(), key.clone())).or_default();
+            let entry = flights
+                .entry((
+                    cache,
+                    self.session_id.clone(),
+                    self.api()?.generation(),
+                    key.clone(),
+                ))
+                .or_default();
             entry.upgrade().unwrap_or_else(|| {
                 let refresh = Arc::new(Mutex::new(None));
                 *entry = Arc::downgrade(&refresh);
@@ -1066,7 +1093,13 @@ impl Repository {
         let params = self.instance_params().await?;
         let width = parse::typed(&params.raw["General"]["PlacesParJour"]).as_i64();
         parse::apply_slot_boundaries(timetable, parse::slot_boundaries(&params.raw), width);
-        for lesson in &mut timetable.lessons {
+        let keys: Vec<_> = timetable.lessons.iter().map(|lesson| lesson_detail_key(lesson, tab)).collect();
+        let mut occurrences = HashMap::new();
+        for key in keys.iter().flatten() {
+            *occurrences.entry(key.as_str()).or_insert(0) += 1;
+        }
+        for (lesson, key) in timetable.lessons.iter_mut().zip(&keys) {
+            lesson.detail_key = key.as_ref().filter(|key| occurrences[key.as_str()] == 1).cloned();
             self.bind(&mut lesson.action, tab, context);
         }
         Ok(())
@@ -1228,11 +1261,12 @@ impl Repository {
         let possessions = parse::typed(&row["listePossessionsMessages"])
             .as_array()
             .filter(|items| {
-                !items.is_empty() && items.iter().all(|item| {
-                    let id = &parse::typed(item)["N"];
-                    id.as_i64().is_some_and(|id| id > 0)
-                        || id.as_str().is_some_and(|id| !id.is_empty() && id != "0")
-                })
+                !items.is_empty()
+                    && items.iter().all(|item| {
+                        let id = &parse::typed(item)["N"];
+                        id.as_i64().is_some_and(|id| id > 0)
+                            || id.as_str().is_some_and(|id| !id.is_empty() && id != "0")
+                    })
             })
             .ok_or(RepositoryError::Missing("message possessions"))?;
         let mut message = element(row);
@@ -1718,12 +1752,17 @@ impl Repository {
         Ok(Some(url.to_string()))
     }
 
-    /// Opens a lesson-log link from a freshly loaded timetable or home page.
+    /// Opens a current lesson-log link or reads its saved detail in cache-only mode.
     pub async fn lesson_content(&self, lesson: &Lesson) -> Result<Fetched<LessonLog>> {
-        let context = self.context().await?;
-        let action = self.check_action(lesson.action.as_ref(), &context)?;
-        self.lesson_detail(action, &context, action.raw.clone(), false)
-            .await
+        let fetch = async {
+            let context = self.context().await?;
+            let action = self.check_action(lesson.action.as_ref(), &context)?;
+            self.lesson_detail(action, &context, action.raw.clone(), false).await
+        };
+        match lesson.detail_key.as_ref() {
+            Some(key) => self.load(key, HOUR, self.api.is_some(), fetch).await,
+            None => fetch.await.map(live_result),
+        }
     }
 
     /// Reads the lesson log again from the supplied current lesson.
@@ -1744,8 +1783,7 @@ impl Repository {
         } else {
             parse::typed(&action.raw["cahierDeTextes"]).clone()
         };
-        self.lesson_detail(action, &context, target, for_homework)
-            .await
+        self.lesson_detail(action, &context, target, for_homework).await.map(live_result)
     }
 
     async fn lesson_detail(
@@ -1754,7 +1792,7 @@ impl Repository {
         context: &Context,
         target: Value,
         for_homework: bool,
-    ) -> Result<Fetched<LessonLog>> {
+    ) -> Result<LessonLog> {
         if target["N"].is_null() {
             return Err(RepositoryError::Missing("lesson log reference"));
         }
@@ -1771,7 +1809,7 @@ impl Repository {
         required_rows(&value, "ListeCahierDeTextes")?;
         let mut log = parse::lesson_log(&value);
         self.bind_lesson_log(&mut log, action.tab, context);
-        Ok(live_result(log))
+        Ok(log)
     }
 }
 
@@ -2075,6 +2113,7 @@ fn resource_tab(key: &str) -> Option<u32> {
         "timetable" => Some(16),
         "homework" => Some(88),
         "lesson-log" => Some(89),
+        "lesson-detail" => key.split('/').nth(1)?.parse().ok(),
         "grades" => Some(198),
         "evaluations" => Some(201),
         "report" => Some(13),
