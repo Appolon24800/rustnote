@@ -793,9 +793,8 @@ impl Session {
                 info.mobile_token = Some(token);
             }
         }
-        self.user_params = self
-            .call_raw("ParametresUtilisateur", Some(json!({})))
-            .await?;
+        // The client sends neither a signature nor data with this call.
+        self.user_params = self.call_raw("ParametresUtilisateur", None).await?;
         if self.member.is_none() {
             self.member = self.children().into_iter().next();
         }
@@ -1816,7 +1815,9 @@ mod tests {
         assert_eq!(calls[1].2, Value::Null);
         assert_eq!(calls[2].1["espace"], 6);
         assert_eq!(calls[2].1["connexion"], 0);
-        assert_eq!(calls[3].1, json!({}));
+        // ParametresUtilisateur carries neither a signature nor data.
+        assert_eq!(calls[3].1, Value::Null);
+        assert_eq!(calls[3].2, Value::Null);
         assert!(session.is_logged_in());
         assert_eq!(info.label, "ÉLÈVE Test");
         assert_eq!(info.last_connection.as_deref(), Some("06/07/2023 09:23:59"));
