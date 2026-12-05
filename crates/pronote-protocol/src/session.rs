@@ -2109,6 +2109,7 @@ mod tests {
     #[tokio::test]
     async fn open_with_options_sends_the_client_identifier_and_bypass() {
         let fake = Fake::new("", false, false);
+        fake.edit(|state| state.espace = 7);
         let transport = new_transport();
         fake.install(&transport, "mobile.parent.html");
         let session = Session::open_with(
