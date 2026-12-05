@@ -292,17 +292,21 @@ mod tests {
                 .await
                 .unwrap();
             let api = Arc::new(api);
-            let user = parse::user(&api.user_params().await);
+            let raw_user = api.user_params().await;
+            let user = parse::user(&raw_user);
             let cache = Arc::new(SqliteCache::in_memory().unwrap());
             let mut expected = Vec::new();
             if space == Space::Parent {
-                assert_eq!(user.children.len(), 2);
-                for (index, child) in user.children.iter().enumerate() {
+                let roster = pronote_protocol::api::children(&raw_user);
+                assert_eq!(roster.len(), 2);
+                for (index, child) in roster.iter().enumerate() {
                     account.choose_child(&user, index).unwrap();
                     let repo =
                         Repository::new(account.clone(), cache.clone(), api.clone()).unwrap();
                     repo.refresh_home().await.unwrap();
-                    expected.push(json!({"onglet": 7, "membre": {"N": child.reference.id, "G": child.reference.kind}}));
+                    let child = pronote_protocol::api::typed::untyped(child);
+                    expected
+                        .push(json!({"onglet": 7, "membre": {"N": child["N"], "G": child["G"]}}));
                 }
             } else {
                 Repository::new(account, cache, api)
@@ -327,7 +331,10 @@ mod tests {
                     "{space:?} incorrect home signature"
                 );
             }
-            eprintln!("{space:?}: {} home signatures verified", calls.len() - 1);
+            eprintln!(
+                "{space:?}: {} home signatures verified, ParametresUtilisateur had no signature",
+                calls.len() - 1
+            );
         }
         // The protocol owner is removing the empty data object from this call.
         // Keep the strict assertion opt-in until that change is integrated.
