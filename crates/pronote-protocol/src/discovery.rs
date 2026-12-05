@@ -226,21 +226,29 @@ fn form_encode(text: &str) -> String {
     out
 }
 
-/// Searches the schools around a position through Index Éducation's
-/// geolocation service. The order is the service's; sort by
-/// [`School::distance_m`] for a nearest-first list.
+/// Sends the supplied latitude and longitude to Index Éducation's school
+/// search service at `www.index-education.com`. This request omits account
+/// cookies. Sort by [`School::distance_m`] for a nearest-first list.
 pub async fn search_schools(
     transport: &dyn Transport,
     latitude: f64,
     longitude: f64,
 ) -> Result<Vec<School>> {
+    if !valid_position(latitude, longitude) {
+        return Err(Error::Protocol("invalid school search coordinates".into()));
+    }
     let url = Url::parse(GEOLOC_URL).expect("constant URL is valid");
     // The official app sends this exact document, field names first.
     let query = format!(r#"{{"nomFonction":"geoLoc","lat":{latitude},"long":{longitude}}}"#);
     let body = format!("data={}", form_encode(&query));
-    let request = Request::post(url, body.into_bytes())
-        .with_header("Content-Type", "application/x-www-form-urlencoded");
+    let request = Request::post(url.clone(), body.into_bytes())
+        .with_header("Content-Type", "application/x-www-form-urlencoded")
+        .following_redirects(false)
+        .without_cookies();
     let response = transport.request(request).await?;
+    if response.final_url != url {
+        return Err(Error::UnsafeDestination);
+    }
     if response.status != 200 {
         return Err(Error::Http {
             status: response.status,
@@ -447,6 +455,23 @@ mod tests {
             schools[0].distance_m(schools[0].latitude, schools[0].longitude),
             0.0
         );
+    }
+
+    #[tokio::test]
+    async fn school_search_omits_cookies_and_rejects_redirects_and_invalid_coordinates() {
+        let transport = MockTransport::new();
+        let endpoint = Url::parse(GEOLOC_URL).unwrap();
+        transport.set_cookie(&endpoint, "account", "private");
+        transport.push(MockReply::status(307).redirect(307, "https://other.example/search")
+            .with_header("Set-Cookie", "search=unsolicited; Path=/"));
+        for (lat, lon) in [(f64::NAN, 1.0), (1.0, f64::INFINITY), (-91.0, 1.0)] {
+            assert!(search_schools(&transport, lat, lon).await.is_err());
+        }
+        assert_eq!(transport.request_count(), 0);
+        assert!(matches!(search_schools(&transport, 43.2, 5.3).await, Err(Error::Http { status: 307, .. })));
+        assert_eq!(transport.request_count(), 1);
+        assert!(transport.requests()[0].header("Cookie").is_none());
+        assert_eq!(transport.cookie_header(&endpoint).as_deref(), Some("account=private"));
     }
 
     #[test]

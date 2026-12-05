@@ -11,10 +11,11 @@
 
 use std::collections::VecDeque;
 use std::fmt;
-use std::sync::{Arc, Mutex};
+use std::sync::Mutex;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use async_trait::async_trait;
+use reqwest::cookie::CookieStore;
 use url::Url;
 
 use crate::error::{Error, Result};
@@ -57,6 +58,14 @@ pub struct Request {
     allow_http: bool,
     same_origin_only: bool,
     response_limit: usize,
+    cookies: Cookies,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Cookies {
+    SendAndStore,
+    StoreOnly,
+    Omit,
 }
 
 impl Request {
@@ -70,6 +79,7 @@ impl Request {
             allow_http: false,
             same_origin_only: false,
             response_limit: RESPONSE_LIMIT,
+            cookies: Cookies::SendAndStore,
         }
     }
 
@@ -83,6 +93,7 @@ impl Request {
             allow_http: false,
             same_origin_only: false,
             response_limit: RESPONSE_LIMIT,
+            cookies: Cookies::SendAndStore,
         }
     }
 
@@ -109,6 +120,18 @@ impl Request {
         self
     }
 
+    /// Excludes account cookies and discards any cookies in the response.
+    pub fn without_cookies(mut self) -> Self {
+        self.cookies = Cookies::Omit;
+        self.headers.retain(|(name, _)| !name.eq_ignore_ascii_case("Cookie"));
+        self
+    }
+
+    /// Whether this hop may send cookies from the transport's account jar.
+    pub fn sends_cookies(&self) -> bool {
+        self.cookies == Cookies::SendAndStore
+    }
+
     fn redirect(&mut self, status: u16, location: &str) -> Result<()> {
         let target = self
             .url
@@ -133,6 +156,9 @@ impl Request {
         if !same_origin {
             // Caller-provided headers may carry application credentials.
             self.headers.clear();
+            if self.sends_cookies() {
+                self.cookies = Cookies::StoreOnly;
+            }
         }
         self.url = target;
         Ok(())
@@ -456,7 +482,7 @@ pub struct ReqwestTransport {
     client: reqwest::Client,
     timeout: Duration,
     max_redirects: usize,
-    jar: Arc<CookieJar>,
+    jar: CookieJar,
     user_agent: String,
     accept_language: Option<String>,
 }
@@ -522,9 +548,8 @@ impl ReqwestTransportBuilder {
 
     /// Builds the transport. Fails when the TLS backend cannot start.
     pub fn build(self) -> Result<ReqwestTransport> {
-        let jar = Arc::new(CookieJar::new());
+        let jar = CookieJar::new();
         let client = reqwest::Client::builder()
-            .cookie_provider(jar.clone())
             .redirect(reqwest::redirect::Policy::none())
             .referer(false)
             .retry(reqwest::retry::never())
@@ -591,12 +616,25 @@ impl Transport for ReqwestTransport {
                 builder = builder.header(reqwest::header::ACCEPT_LANGUAGE, language);
             }
             for (name, value) in &request.headers {
-                builder = builder.header(name.as_str(), value.as_str());
+                if request.sends_cookies() || !name.eq_ignore_ascii_case("Cookie") {
+                    builder = builder.header(name.as_str(), value.as_str());
+                }
+            }
+            if request.sends_cookies() && request.header("Cookie").is_none() {
+                if let Some(cookies) = self.jar.cookies(&request.url) {
+                    builder = builder.header(reqwest::header::COOKIE, cookies);
+                }
             }
             if !request.body.is_empty() {
                 builder = builder.body(request.body.clone());
             }
             let response = builder.send().await.map_err(network_error)?;
+            if request.cookies != Cookies::Omit {
+                self.jar.set_cookies(
+                    &mut response.headers().get_all(reqwest::header::SET_COOKIE).iter(),
+                    &request.url,
+                );
+            }
             let status = response.status().as_u16();
             if !request.follow_redirects || !is_redirect(status) {
                 break response;
@@ -926,7 +964,9 @@ impl Transport for MockTransport {
         let mut redirects = 0;
         let reply = loop {
             let mut sent = current.clone();
-            if sent.header("Cookie").is_none() {
+            if !sent.sends_cookies() {
+                sent.headers.retain(|(name, _)| !name.eq_ignore_ascii_case("Cookie"));
+            } else if sent.header("Cookie").is_none() {
                 let state = self.state.lock().unwrap_or_else(|e| e.into_inner());
                 if let Some(cookies) = state.cookies.header_at(&sent.url, now_seconds(), true) {
                     sent.headers.push(("Cookie".to_owned(), cookies));
@@ -934,7 +974,9 @@ impl Transport for MockTransport {
             }
             self.record(sent.clone());
             let reply = self.answer(&sent, redirects == 0);
-            self.store_cookies(&sent.url, &reply);
+            if sent.cookies != Cookies::Omit {
+                self.store_cookies(&sent.url, &reply);
+            }
             if !current.follow_redirects || !is_redirect(reply.status) {
                 break reply;
             }
