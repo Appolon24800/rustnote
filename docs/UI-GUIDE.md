@@ -99,9 +99,12 @@ action to the recipients of the current session only and lists the other
 staff of the school among them. A reply carries the discussion it answers
 and has no repository command: `DataProvider::can_reply` is false for the
 live provider, which leaves the reply action out. Lesson and discussion
-details read through the one-shot adapter. Report PDFs open on desktop.
-Published attachment downloads need `SessionApi::download_attachment`, and
-Android file opening needs a private file provider.
+details read through the one-shot adapter. Report PDFs and lesson
+attachments open on every platform: the download goes where
+`Services::cache_file_path` names, Android hands it to other applications
+with `Services::open_file` and shares it with `Services::share_file`, and a
+desktop opens a link to the file. After a download opened from a record, the
+record offers a share action.
 
 A dated `PageCahierDeTexte` request is answered by the demonstration
 instance with the assignments still to come on its own clock, whichever
@@ -158,7 +161,11 @@ Choose a preset seed in Settings to use that colour instead. Rust assigns the
 active roles to `Palette` and applies the reduced-motion preference to
 `Motion.reduced`. The production provider persists these choices with the
 non-secret startup state. The controller registers the look handler of
-`Services` itself: a look change reapplies the theme and the safe area.
+`Services` itself: a look change reapplies the theme and the safe area. The
+motion setting of the system reduces the motion beside the preference of the
+user, at start and in the handler of
+`Services::on_motion_setting_changed`. A snackbar stays as long as
+`Services::snackbar_timeout_ms` recommends, and never under eight seconds.
 
 Slint bindings call `Tr.text`, which passes the current language to Rust.
 Rust reads the same catalogue for formatted dates and totals and rebuilds
@@ -198,10 +205,7 @@ the app bar.
   it yet; the instance refuses the send instead.
 - Discussion replies, read acknowledgements and survey votes need their own
   repository commands.
-- Android needs a service that writes an authenticated download to the app's
-  private cache and returns a FileProvider URI. Opening or sharing that URI
-  requires a MIME type and a temporary read grant. The controller already
-  accepts a content URI. Keep account PIN continuation and mobile token
+- Keep account PIN continuation and mobile token
   replacement in the account and session layers so startup and background
   sync use the same credentials. The worker also needs the explicit PRONOTE
   sign-in page option when restoring a QR account on a delegated instance.
