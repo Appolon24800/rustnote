@@ -157,6 +157,18 @@ export component App inherits Window {
                             }
                         }
                     }
+                    // The file the user opened from this page: its bar is
+                    // where the page keeps its actions. A message being
+                    // written is not that page.
+                    if Session.file-shareable && Session.detail-page != DetailKind.none && Session.detail-page != DetailKind.compose: VerticalLayout {
+                        width: 48px;
+                        alignment: center;
+                        IconButton {
+                            glyph: @image-url("icons/share.svg");
+                            description: Tr.text("share-file");
+                            activated => { Backend.action("share-file", ""); }
+                        }
+                    }
                 }
             }
             if Session.setup == "" && (Session.offline != "" || Session.resource-issue != "" || Session.cache-age != "" || Session.refreshing || Session.file-loading): Rectangle {
@@ -325,6 +337,14 @@ export component App inherits Window {
                 spacing: 0px;
                 Rectangle {
                     height: 48px;
+                    // The file the user opened from this sheet, when the
+                    // platform can share it, beside the control that closes.
+                    if Session.file-shareable: IconButton {
+                        in-modal: true;
+                        interactive: Session.sheet-open;
+                        x: parent.width - 112px; y: 0px; glyph: @image-url("icons/share.svg");
+                        description: Tr.text("share-file"); activated => { Backend.action("share-file", ""); }
+                    }
                     sheet-close := IconButton {
                         in-modal: true;
                         interactive: Session.sheet-open;

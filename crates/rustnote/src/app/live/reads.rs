@@ -266,7 +266,7 @@ impl LiveProvider {
                         .into_iter()
                         .find(|row| mapping::period_id(row) == id)
                 };
-                let files = live_files.unwrap_or(!cfg!(target_os = "android"));
+                let files = live_files.unwrap_or(true);
                 read!(report_card, refresh_report_card, (selection), |row| {
                     let report = mapping::report(
                         row,
@@ -496,9 +496,6 @@ impl LiveProvider {
         scope: Scope,
         file: FileRequest,
     ) -> Result<OpenFile, ProviderError> {
-        if cfg!(target_os = "android") {
-            return Err(ProviderError::Unsupported);
-        }
         let connection = self.connection(&scope.account);
         let mut connection = connection.lock().await;
         let repo = self
@@ -535,7 +532,10 @@ impl LiveProvider {
             }
             FileRequest::Attachment(_) => return Err(ProviderError::Unsupported),
         };
-        let path = blocking(move || private_file(&name, &bytes)).await?;
+        // The download goes where the platform serves files to other
+        // applications, the one place another one can read them from.
+        let services = self.0.services.clone();
+        let path = blocking(move || save_download(services.as_ref(), &name, &bytes)).await?;
         Ok(OpenFile::PrivatePath(path))
     }
 
@@ -744,29 +744,52 @@ fn unique<T>(items: &[T], predicate: impl Fn(&T) -> bool) -> Result<&T, Provider
         .ok_or(ProviderError::Unavailable)
 }
 
-fn private_file(name: &str, bytes: &[u8]) -> Result<PathBuf, ProviderError> {
-    let path = std::env::temp_dir().join(format!("rustnote-{}", new_uuid()));
-    let mut directory = std::fs::DirBuilder::new();
+/// Longest file name the file systems of the supported platforms accept,
+/// in bytes.
+const MAX_FILE_NAME_BYTES: usize = 255;
+
+/// The name a download goes under: the one the instance gives, cut to what
+/// the file system accepts when it is longer, with its extension kept since
+/// it tells the type of the file.
+pub(super) fn cache_name(name: &str) -> String {
+    if name.len() <= MAX_FILE_NAME_BYTES {
+        return name.to_owned();
+    }
+    let (stem, dot, extension) = match name.rsplit_once('.') {
+        Some((stem, extension)) if !stem.is_empty() => (stem, ".", extension),
+        _ => (name, "", ""),
+    };
+    let mut end = MAX_FILE_NAME_BYTES.saturating_sub(dot.len() + extension.len());
+    while !stem.is_char_boundary(end) {
+        end -= 1;
+    }
+    format!("{}{dot}{extension}", &stem[..end])
+}
+
+/// Writes a download under its own name where the platform hands files to
+/// other applications. Only this application may read it: the name comes
+/// from the instance and, on a desktop, the directory is not private.
+fn save_download(
+    services: &dyn Services,
+    name: &str,
+    bytes: &[u8],
+) -> Result<PathBuf, ProviderError> {
+    let path = services.cache_file_path(&cache_name(name));
+    let mut options = std::fs::OpenOptions::new();
+    options.write(true).create_new(true);
     #[cfg(unix)]
     {
-        use std::os::unix::fs::DirBuilderExt;
-        directory.mode(0o700);
+        use std::os::unix::fs::OpenOptionsExt;
+        options.mode(0o600);
     }
-    directory
-        .create(&path)
-        .map_err(|_| ProviderError::Unavailable)?;
-    let extension = name
-        .rsplit_once('.')
-        .map(|(_, extension)| extension)
-        .filter(|extension| {
-            !extension.is_empty()
-                && extension.len() <= 12
-                && extension.bytes().all(|byte| byte.is_ascii_alphanumeric())
-        });
-    let document = path.join(extension.map_or_else(
-        || "document".into(),
-        |extension| format!("document.{extension}"),
-    ));
-    std::fs::write(&document, bytes).map_err(|_| ProviderError::Unavailable)?;
-    Ok(document)
+    // A copy of an earlier download gives way to the new one.
+    let _ = std::fs::remove_file(&path);
+    let saved = options
+        .open(&path)
+        .and_then(|mut file| std::io::Write::write_all(&mut file, bytes));
+    saved.map_err(|error| {
+        log::warn!("could not save a download: {error}");
+        ProviderError::Unavailable
+    })?;
+    Ok(path)
 }

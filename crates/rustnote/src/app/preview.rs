@@ -82,7 +82,7 @@ impl State {
             }
             "timetable-day" => self.day_list = true,
             "timetable-empty" => self.week = -2,
-            "lesson-sheet" => {
+            "lesson-sheet" | "lesson-share" => {
                 self.open_record(ui, "lesson", "l0-3-1", false);
             }
             "homework-sheet" => {
@@ -94,7 +94,7 @@ impl State {
             "skill-sheet" => {
                 self.open_record(ui, "skills", "p1/s0", false);
             }
-            "report-detail" => {
+            "report-detail" | "report-share" => {
                 self.open_record(ui, "reports", "p0", false);
             }
             "attendance-sheet" => {
@@ -120,6 +120,11 @@ impl State {
             "account-parent" => self.select_scope(ui, "parent".into(), None),
             _ => {}
         };
+        // As the interface stands once the platform opened a file from the
+        // record: the record offers to share it.
+        if matches!(name, "report-share" | "lesson-share") {
+            session.set_file_shareable(true);
+        }
         self.render(ui);
         self.reproject_overlays(ui);
         match name {
@@ -146,6 +151,7 @@ pub fn preview_pages() -> Vec<Shot> {
         "timetable-day",
         "timetable-empty",
         "lesson-sheet",
+        "lesson-share",
         "homework",
         "homework-sheet",
         "grades",
@@ -154,6 +160,7 @@ pub fn preview_pages() -> Vec<Shot> {
         "skill-sheet",
         "reports",
         "report-detail",
+        "report-share",
         "attendance",
         "attendance-sheet",
         "messages",

@@ -106,6 +106,9 @@ export global Session {
     in-out property <bool> sending;
     in-out property <bool> send-uncertain;
     in-out property <bool> file-loading;
+    // The user opened a download from the record on screen, and the platform
+    // can share it.
+    in-out property <bool> file-shareable;
     in-out property <float> scroll-offset;
     in-out property <bool> scrolled;
     in-out property <[Entry]> establishments;

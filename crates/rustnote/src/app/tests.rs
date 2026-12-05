@@ -1,8 +1,9 @@
 use std::{
     io::{Read, Write},
     net::TcpListener,
+    path::{Path, PathBuf},
     sync::{
-        atomic::{AtomicBool, AtomicUsize, Ordering},
+        atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering},
         Mutex,
     },
     time::Instant,
@@ -25,6 +26,8 @@ struct TestProvider {
     mock: MockProvider,
     url: String,
     http_completed: Arc<AtomicBool>,
+    /// The motion preference the saved startup record holds.
+    reduced_motion: bool,
     slow_reads: AtomicUsize,
     ended_reads: AtomicUsize,
     block_reads: Notify,
@@ -46,6 +49,28 @@ impl Drop for EndRead<'_> {
     }
 }
 
+impl TestProvider {
+    fn new(url: String, reduced_motion: bool) -> Self {
+        Self {
+            mock: MockProvider::default(),
+            url,
+            http_completed: Arc::new(AtomicBool::new(false)),
+            reduced_motion,
+            slow_reads: AtomicUsize::new(0),
+            ended_reads: AtomicUsize::new(0),
+            block_reads: Notify::new(),
+            write_mode: AtomicUsize::new(0),
+            writes_started: AtomicUsize::new(0),
+            block_write: Notify::new(),
+            fail_news: AtomicBool::new(false),
+            offline_news: AtomicBool::new(false),
+            detail_mode: AtomicUsize::new(0),
+            details_started: AtomicUsize::new(0),
+            details_ended: AtomicUsize::new(0),
+        }
+    }
+}
+
 impl DataProvider for TestProvider {
     fn accounts(&self) -> Request<'_, Resource<Vec<ClientInfo>>> {
         Box::pin(async {
@@ -61,7 +86,7 @@ impl DataProvider for TestProvider {
                 account: Some("parent".into()),
                 child: Some("lea".into()),
                 language: Some("fr".into()),
-                reduced_motion: true,
+                reduced_motion: self.reduced_motion,
                 ..Startup::default()
             })
         })
@@ -211,28 +236,265 @@ fn loopback() -> (String, std::thread::JoinHandle<()>) {
     (format!("http://{addr}/injected"), server)
 }
 
+/// Platform services of the window scenarios. A controller takes its
+/// services from the process-wide registry, so the window scenario installs
+/// these there before its first controller starts: every controller of the
+/// test binary then runs over them.
+pub(in crate::app) struct PlatformServices {
+    /// Addresses the controller asked another app to open.
+    urls: Mutex<Vec<String>>,
+    /// Whether the platform refuses an address, as a system without an app
+    /// for it does.
+    url_refused: AtomicBool,
+    /// The downloads the controller asked the platform to open, each with
+    /// the type it gave.
+    opened_files: Mutex<Vec<(PathBuf, String)>>,
+    /// Whether no installed application opens a file the platform is asked
+    /// to open.
+    no_app: AtomicBool,
+    /// The downloads the controller asked the platform to share, each with
+    /// the type it gave.
+    shared_files: Mutex<Vec<(PathBuf, String)>>,
+    /// Whether the platform refuses to share a file.
+    share_refused: AtomicBool,
+    /// What the system answers about motion: whether it removes its
+    /// animations and how long a snackbar stays.
+    reduced_motion: AtomicBool,
+    snackbar_timeout_ms: AtomicU64,
+    /// The handler of the controller that started last.
+    motion_handler: Mutex<Option<platform::MotionChangeHandler>>,
+}
+
+impl Default for PlatformServices {
+    fn default() -> Self {
+        Self {
+            urls: Mutex::new(Vec::new()),
+            url_refused: AtomicBool::new(false),
+            opened_files: Mutex::new(Vec::new()),
+            no_app: AtomicBool::new(false),
+            shared_files: Mutex::new(Vec::new()),
+            share_refused: AtomicBool::new(false),
+            reduced_motion: AtomicBool::new(false),
+            snackbar_timeout_ms: AtomicU64::new(4_000),
+            motion_handler: Mutex::new(None),
+        }
+    }
+}
+
+impl PlatformServices {
+    /// Installs the services for the process. Fails when a controller
+    /// started before, over the services of the desktop.
+    fn install(self: Arc<Self>) -> Arc<Self> {
+        let installed: Arc<dyn Services> = self.clone();
+        platform::init(installed.clone());
+        assert!(
+            Arc::ptr_eq(&platform::services(), &installed),
+            "the platform services are installed before the first controller"
+        );
+        self
+    }
+
+    /// The system changed its motion setting or its recommended timeout.
+    fn motion_setting_changed(&self) {
+        self.motion_handler
+            .lock()
+            .unwrap()
+            .as_ref()
+            .expect("the controller watches the motion settings")();
+    }
+
+    /// Addresses the controller asked another app to open.
+    pub(in crate::app) fn urls(&self) -> Vec<String> {
+        self.urls.lock().unwrap().clone()
+    }
+
+    fn opened_files(&self) -> Vec<(PathBuf, String)> {
+        self.opened_files.lock().unwrap().clone()
+    }
+
+    fn shared_files(&self) -> Vec<(PathBuf, String)> {
+        self.shared_files.lock().unwrap().clone()
+    }
+}
+
+impl Services for PlatformServices {
+    fn secret_store(&self) -> Arc<dyn pronote_store::SecretStore> {
+        Arc::new(pronote_store::MemorySecretStore::default())
+    }
+
+    fn cache(&self) -> Result<Arc<dyn pronote_store::Cache>, pronote_store::StoreError> {
+        Ok(Arc::new(pronote_store::SqliteCache::in_memory().map_err(
+            |error| pronote_store::StoreError::Unavailable(error.to_string()),
+        )?))
+    }
+
+    fn notify(&self, _notification: platform::Notification) -> platform::ServiceResult {
+        Ok(())
+    }
+
+    fn open_url(&self, url: &str) -> platform::ServiceResult {
+        self.urls.lock().unwrap().push(url.to_owned());
+        if self.url_refused.load(Ordering::SeqCst) {
+            Err("fixture: no app takes this address".to_owned())
+        } else {
+            Ok(())
+        }
+    }
+
+    fn open_file(&self, path: &Path, mime_type: &str) -> platform::ServiceResult {
+        self.opened_files
+            .lock()
+            .unwrap()
+            .push((path.to_owned(), mime_type.to_owned()));
+        if self.no_app.load(Ordering::SeqCst) {
+            // How the Android platform words it.
+            Err(format!("no app can open a {mime_type} file"))
+        } else {
+            Ok(())
+        }
+    }
+
+    fn share_file(&self, path: &Path, mime_type: &str) -> platform::ServiceResult {
+        self.shared_files
+            .lock()
+            .unwrap()
+            .push((path.to_owned(), mime_type.to_owned()));
+        if self.share_refused.load(Ordering::SeqCst) {
+            Err("fixture: the share sheet could not open".to_owned())
+        } else {
+            Ok(())
+        }
+    }
+
+    fn share_text(&self, _text: &str) -> platform::ServiceResult {
+        Ok(())
+    }
+
+    fn set_badge(&self, _count: u32) -> platform::ServiceResult {
+        Ok(())
+    }
+
+    fn accent_color_argb(&self) -> Option<u32> {
+        None
+    }
+
+    fn is_dark_mode(&self) -> bool {
+        false
+    }
+
+    fn system_locale(&self) -> String {
+        "fr".into()
+    }
+
+    fn app_version(&self) -> String {
+        "fixture".into()
+    }
+
+    fn reduced_motion(&self) -> bool {
+        self.reduced_motion.load(Ordering::SeqCst)
+    }
+
+    fn snackbar_timeout_ms(&self) -> u64 {
+        self.snackbar_timeout_ms.load(Ordering::SeqCst)
+    }
+
+    fn on_motion_setting_changed(&self, handler: platform::MotionChangeHandler) {
+        *self.motion_handler.lock().unwrap() = Some(handler);
+    }
+}
+
+/// The motion setting and the snackbar timeout of the system reach the
+/// interface at its start and at each of their changes, beside the motion
+/// preference the user saved.
+fn system_motion_and_timeout_reach_the_interface(headless: &Headless, platform: &PlatformServices) {
+    let ui = App::new().unwrap();
+    let backend = ui.global::<Backend>();
+    let session = ui.global::<Session>();
+    let motion = || ui.global::<crate::ui::Motion>().get_reduced();
+    let snackbar = || session.get_snackbar();
+    let show_snackbar = || {
+        backend.invoke_action("open-link".into(), "https://example.invalid/a.pdf".into());
+        assert_eq!(snackbar(), t("open-failed"));
+    };
+    platform.reduced_motion.store(true, Ordering::SeqCst);
+    platform.snackbar_timeout_ms.store(4_000, Ordering::SeqCst);
+    platform.url_refused.store(true, Ordering::SeqCst);
+    // The saved preference of the user asks for motion: only the system
+    // setting can reduce it.
+    boot_with_provider(&ui, Arc::new(TestProvider::new(String::new(), false))).unwrap();
+    // The student's home page reads end on their own.
+    deliver_notification(
+        &ui,
+        &NotificationTarget {
+            scope: Scope {
+                account: "student".into(),
+                child: "lea".into(),
+            },
+            route: SchoolRoute::Home,
+        },
+    )
+    .unwrap();
+    let home = ui.global::<HomeData>();
+    until(headless, || {
+        !session.get_loading() && !session.get_refreshing() && home.get_lessons().row_count() == 5
+    });
+    assert!(motion(), "the start reads the motion setting of the system");
+
+    // A snackbar stays as long as the system recommends, not a fixed time.
+    show_snackbar();
+    assert_eq!(
+        platform.urls().last().unwrap(),
+        "https://example.invalid/a.pdf"
+    );
+    headless.advance(3_500);
+    assert_eq!(snackbar(), t("open-failed"));
+    headless.advance(1_000);
+    assert!(snackbar().is_empty());
+
+    // A change of the system settings reaches the interface that runs.
+    platform.reduced_motion.store(false, Ordering::SeqCst);
+    platform.snackbar_timeout_ms.store(5_000, Ordering::SeqCst);
+    platform.motion_setting_changed();
+    assert!(!motion());
+    show_snackbar();
+    // A snackbar that is up when the time changes stays for the new time,
+    // counted from the change.
+    platform.snackbar_timeout_ms.store(6_000, Ordering::SeqCst);
+    platform.motion_setting_changed();
+    headless.advance(5_500);
+    assert_eq!(snackbar(), t("open-failed"));
+    headless.advance(1_000);
+    assert!(snackbar().is_empty());
+
+    // The preference of the user reduces the motion on its own, and the
+    // system setting does not take that choice away.
+    backend.invoke_finish_navigation("settings".into());
+    backend.invoke_action("row".into(), "motion".into());
+    assert!(motion());
+    platform.reduced_motion.store(true, Ordering::SeqCst);
+    platform.motion_setting_changed();
+    assert!(motion());
+    backend.invoke_action("row".into(), "motion".into());
+    assert!(motion(), "the system alone reduces the motion again");
+    // The services are those of the whole process: leave them as they were.
+    platform.reduced_motion.store(false, Ordering::SeqCst);
+    platform.snackbar_timeout_ms.store(4_000, Ordering::SeqCst);
+    platform.url_refused.store(false, Ordering::SeqCst);
+    platform.motion_setting_changed();
+    assert!(!motion());
+}
+
 #[test]
 fn injected_controller_keeps_school_scopes_and_terminal_outcomes_separate() {
     let _locale = LOCALE.lock().unwrap();
     // Slint installs one process-wide event-loop proxy. All window scenarios
     // share this controller; the other tests are independent model checks.
+    // The platform services are process-wide as well: installed here before
+    // the first controller starts, every controller of the test binary runs
+    // over them.
+    let platform = Arc::new(PlatformServices::default()).install();
     let (url, server) = loopback();
-    let provider = Arc::new(TestProvider {
-        mock: MockProvider::default(),
-        url,
-        http_completed: Arc::new(AtomicBool::new(false)),
-        slow_reads: AtomicUsize::new(0),
-        ended_reads: AtomicUsize::new(0),
-        block_reads: Notify::new(),
-        write_mode: AtomicUsize::new(0),
-        writes_started: AtomicUsize::new(0),
-        block_write: Notify::new(),
-        fail_news: AtomicBool::new(false),
-        offline_news: AtomicBool::new(false),
-        detail_mode: AtomicUsize::new(0),
-        details_started: AtomicUsize::new(0),
-        details_ended: AtomicUsize::new(0),
-    });
+    let provider = Arc::new(TestProvider::new(url, true));
     let headless = Headless::new(1.0).unwrap();
     let ui = headless.ui();
     ui.window().set_size(LogicalSize::new(412.0, 915.0));
@@ -527,7 +789,180 @@ fn injected_controller_keeps_school_scopes_and_terminal_outcomes_separate() {
 
     // Reuse Slint's process-wide event proxy for the production controller.
     live::tests::production_boot_replays_scoped_demo_records(&headless);
-    live::tests::production_student_records_writes_and_routes(&headless);
+    live::tests::production_student_records_writes_and_routes(&headless, &platform);
+    system_motion_and_timeout_reach_the_interface(&headless, &platform);
+}
+
+#[test]
+fn downloads_are_typed_by_the_extension_of_their_name() {
+    use super::actions::mime_type;
+    for (name, kind) in [
+        ("bulletin.pdf", "application/pdf"),
+        ("notes.txt", "text/plain"),
+        ("data.csv", "text/csv"),
+        ("page.html", "text/html"),
+        ("page.htm", "text/html"),
+        ("photo.jpg", "image/jpeg"),
+        ("photo.jpeg", "image/jpeg"),
+        ("diagram.png", "image/png"),
+        ("animation.gif", "image/gif"),
+        ("drawing.webp", "image/webp"),
+        ("scan.bmp", "image/bmp"),
+        ("logo.svg", "image/svg+xml"),
+        ("letter.doc", "application/msword"),
+        (
+            "letter.docx",
+            "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+        ),
+        ("table.xls", "application/vnd.ms-excel"),
+        (
+            "table.xlsx",
+            "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+        ),
+        ("slides.ppt", "application/vnd.ms-powerpoint"),
+        (
+            "slides.pptx",
+            "application/vnd.openxmlformats-officedocument.presentationml.presentation",
+        ),
+        ("letter.odt", "application/vnd.oasis.opendocument.text"),
+        (
+            "table.ods",
+            "application/vnd.oasis.opendocument.spreadsheet",
+        ),
+        (
+            "slides.odp",
+            "application/vnd.oasis.opendocument.presentation",
+        ),
+        ("letter.rtf", "application/rtf"),
+        ("archive.zip", "application/zip"),
+        ("lesson.mp3", "audio/mpeg"),
+        ("film.mp4", "video/mp4"),
+        ("song.m4a", "audio/mp4"),
+        ("song.ogg", "audio/ogg"),
+        ("song.wav", "audio/x-wav"),
+        ("data.json", "application/json"),
+        ("data.xml", "application/xml"),
+        // The case of the extension does not matter, and the dot of a
+        // directory is not the one of the extension.
+        ("Bulletin.PDF", "application/pdf"),
+        ("/cache/downloads/Photo.JPG", "image/jpeg"),
+        ("/cache/downloads/PHOTO.HEIC", "image/heic"),
+        // What is not listed lets the system read the type from the name.
+        ("README", ""),
+        ("archive.tar.gz", ""),
+        ("photo.unknown", ""),
+    ] {
+        assert_eq!(mime_type(Path::new(name)), kind, "{name}");
+    }
+}
+
+#[test]
+fn a_download_opens_through_the_platform_that_hands_files_over() {
+    use super::{actions::open_resolved, actions::OpenFailure};
+    let platform = PlatformServices::default();
+    let report = Path::new("/cache/downloads/bulletin.pdf");
+    let download = OpenFile::PrivatePath(report.to_owned());
+
+    // Where the platform hands files to other applications, the download
+    // goes to it, typed by its name.
+    assert_eq!(open_resolved(&platform, &download, true), Ok(()));
+    assert_eq!(
+        platform.opened_files(),
+        [(report.to_owned(), "application/pdf".to_owned())]
+    );
+    assert!(platform.urls().is_empty());
+    // A type the name does not give is left to the system.
+    let notes = OpenFile::PrivatePath(Path::new("/cache/downloads/README").to_owned());
+    assert_eq!(open_resolved(&platform, &notes, true), Ok(()));
+    assert_eq!(platform.opened_files()[1].1, "");
+
+    // No application opens that kind of file: the message says so.
+    platform.no_app.store(true, Ordering::SeqCst);
+    assert_eq!(
+        open_resolved(&platform, &download, true),
+        Err(OpenFailure::NoApplication)
+    );
+    assert_eq!(OpenFailure::NoApplication.key(), "open-no-app");
+    assert_eq!(OpenFailure::Refused.key(), "open-failed");
+
+    // Elsewhere the platform opens a link to the download.
+    assert_eq!(open_resolved(&platform, &download, false), Ok(()));
+    assert_eq!(
+        platform.urls(),
+        [url::Url::from_file_path(report).unwrap().to_string()]
+    );
+    // The link opens without another hand-off: the platform still holds the
+    // two downloads above and the one it refused.
+    assert_eq!(platform.opened_files().len(), 3);
+    // A link that is not a path of this file system is refused.
+    let odd = OpenFile::PrivatePath(Path::new("relative.pdf").to_owned());
+    assert_eq!(
+        open_resolved(&platform, &odd, false),
+        Err(OpenFailure::Refused)
+    );
+
+    // A link of the platform opens as it is; another address does not.
+    let lent = OpenFile::ContentUri("content://dev.appolon.rustnote.files/downloads/b.pdf".into());
+    assert_eq!(open_resolved(&platform, &lent, true), Ok(()));
+    assert_eq!(
+        platform.urls().last().unwrap(),
+        "content://dev.appolon.rustnote.files/downloads/b.pdf"
+    );
+    let page = OpenFile::ContentUri("https://example.invalid/b.pdf".into());
+    assert_eq!(
+        open_resolved(&platform, &page, true),
+        Err(OpenFailure::Refused)
+    );
+}
+
+#[test]
+fn an_opened_download_is_shared_from_the_disk_or_reported_gone() {
+    use super::{actions::share_resolved, actions::ShareFailure};
+    let platform = PlatformServices::default();
+    // A download as the provider leaves it.
+    let unique = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap()
+        .as_nanos();
+    let downloads =
+        std::env::temp_dir().join(format!("rustnote-tests-{}-{unique}", std::process::id()));
+    let photo = downloads.join("sortie.JPG");
+    std::fs::create_dir_all(&downloads).unwrap();
+    assert_eq!(
+        share_resolved(&platform, &photo),
+        Err(ShareFailure::Gone),
+        "a download the system removed from the cache"
+    );
+    assert!(
+        platform.shared_files().is_empty(),
+        "nothing reaches the platform"
+    );
+    assert_eq!(ShareFailure::Gone.key(), "file-gone");
+
+    std::fs::write(&photo, b"fixture").unwrap();
+    assert_eq!(share_resolved(&platform, &photo), Ok(()));
+    assert_eq!(
+        platform.shared_files(),
+        [(photo.clone(), "image/jpeg".to_owned())]
+    );
+    platform.share_refused.store(true, Ordering::SeqCst);
+    assert_eq!(
+        share_resolved(&platform, &photo),
+        Err(ShareFailure::Refused)
+    );
+    assert_eq!(ShareFailure::Refused.key(), "share-failed");
+    std::fs::remove_dir_all(&downloads).unwrap();
+}
+
+#[test]
+fn snackbar_time_is_the_recommendation_of_the_system() {
+    // The time the system asks for is the time the snackbar stays, also
+    // above the former fixed eight seconds.
+    assert_eq!(snackbar_duration(10_000), Duration::from_secs(10));
+    assert_eq!(snackbar_duration(4_000), Duration::from_secs(4));
+    // A recommendation too short to read the message is not followed.
+    assert_eq!(snackbar_duration(0), Duration::from_secs(4));
+    assert_eq!(snackbar_duration(u64::MAX), Duration::from_millis(u64::MAX));
 }
 
 #[test]

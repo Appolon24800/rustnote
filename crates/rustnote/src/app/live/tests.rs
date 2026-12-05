@@ -5,10 +5,10 @@
 use std::{
     collections::HashMap,
     future::Future,
-    path::Path,
+    path::{Path, PathBuf},
     sync::{
         atomic::{AtomicBool, AtomicUsize, Ordering},
-        Arc, Mutex,
+        Arc, Mutex, OnceLock,
     },
 };
 
@@ -25,6 +25,7 @@ use slint::{ComponentHandle, Model};
 
 use super::*;
 use crate::{
+    app::tests::PlatformServices,
     platform::{Notification, ServiceResult, Services},
     preview::Headless,
     ui::{App, Backend, DetailKind, Entry, HomeData, PageData, Session as UiSession, WeekData},
@@ -77,6 +78,30 @@ struct Write {
 #[derive(Default)]
 struct RecordingServices {
     scheduled: Mutex<Vec<Duration>>,
+    /// Where the downloads of this scenario go: a directory of their own, so
+    /// that they meet neither those of another scenario nor those of a
+    /// desktop run.
+    downloads: OnceLock<PathBuf>,
+}
+
+impl RecordingServices {
+    /// The directory the downloads of this scenario go to.
+    fn downloads(&self) -> &Path {
+        self.downloads.get_or_init(|| {
+            let root = std::env::temp_dir().join("rustnote-tests").join(new_uuid());
+            let downloads = root.join("downloads");
+            std::fs::create_dir_all(&downloads).expect("the downloads of the scenario");
+            downloads
+        })
+    }
+}
+
+impl Drop for RecordingServices {
+    fn drop(&mut self) {
+        if let Some(downloads) = self.downloads.get() {
+            let _ = std::fs::remove_dir_all(downloads.parent().unwrap());
+        }
+    }
 }
 
 impl Services for RecordingServices {
@@ -125,6 +150,10 @@ impl Services for RecordingServices {
     fn schedule_background_sync(&self, interval: Duration) -> ServiceResult {
         self.scheduled.lock().unwrap().push(interval);
         Ok(())
+    }
+
+    fn cache_file_path(&self, name: &str) -> PathBuf {
+        self.downloads().join(crate::platform::download_name(name))
     }
 }
 
@@ -261,6 +290,8 @@ impl Instance {
         ));
         wire.order += 2;
         wire.key = next_key;
+        // The report of a write travels in the secured section, beside the
+        // data: the session refuses the write from there.
         let mut reply = json!({"id": name, "session": id, "no": no, "dataSec": {"data": payload}});
         if let Some(report) = report {
             reply["dataSec"]["RapportSaisie"] = report;
@@ -977,7 +1008,10 @@ pub(in crate::app) fn production_boot_replays_scoped_demo_records(headless: &Hea
 /// Signs a student in by address through the welcome screen, reads every page
 /// from the captures, writes through the repository, follows notification
 /// routes, enrolls by QR code and restores by token.
-pub(in crate::app) fn production_student_records_writes_and_routes(headless: &Headless) {
+pub(in crate::app) fn production_student_records_writes_and_routes(
+    headless: &Headless,
+    platform: &PlatformServices,
+) {
     let instance = Arc::new(Instance::new());
     let transport = instance.transport();
     let services = Arc::new(RecordingServices::default());
@@ -1081,6 +1115,31 @@ pub(in crate::app) fn production_student_records_writes_and_routes(headless: &He
         assert!(screen.ui.global::<WeekData>().get_lessons().row_count() > 0);
         screen.open(headless, "menus");
         assert!(screen.ui.global::<PageData>().get_days().row_count() >= 1);
+
+        // A report opens from its page. The interface downloads it under its
+        // name, where the platform serves files, and opens a link to it.
+        screen.open(headless, "reports");
+        let report = screen.records()[0].id.clone();
+        backend.invoke_action("row".into(), report);
+        assert_eq!(session.get_detail_page(), DetailKind::Report);
+        assert!(!session.get_detail().action.is_empty());
+        let opened = platform.urls().len();
+        backend.invoke_action("detail-primary".into(), "".into());
+        assert!(session.get_file_loading());
+        screen.settle(headless, |view| {
+            !view.ui.global::<UiSession>().get_file_loading() && platform.urls().len() == opened + 1
+        });
+        let downloaded = services.downloads().join("report.pdf");
+        assert_eq!(
+            platform.urls().last().unwrap(),
+            url::Url::from_file_path(&downloaded).unwrap().as_str()
+        );
+        assert!(std::fs::read(&downloaded).unwrap().starts_with(b"%PDF-"));
+        assert!(session.get_snackbar().is_empty());
+        assert!(backend.invoke_back());
+        screen.settle(headless, |view| {
+            view.ui.global::<UiSession>().get_detail_page() == DetailKind::None
+        });
 
         // Homework: the dated window brought nothing on this clock, so the
         // assignments of the home page stand in, bound to the home tab.
@@ -1482,10 +1541,33 @@ pub(in crate::app) fn production_student_records_writes_and_routes(headless: &He
         online.file(scope.clone(), FileRequest::Report(reference)),
     )
     .unwrap() else {
-        panic!("the desktop provider opens a private file")
+        panic!("the provider answers with the file it downloaded")
     };
-    assert!(std::fs::read(&path).unwrap().starts_with(b"%PDF-"));
-    assert_eq!(Instance::requests(&transport, "GenerationPDF"), 1);
+    assert_eq!(path, services.downloads().join("report.pdf"));
+    let pdf = std::fs::read(&path).unwrap();
+    assert!(pdf.starts_with(b"%PDF-"));
+    // Only this application reads the download, on a desktop too.
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        assert_eq!(
+            std::fs::metadata(&path).unwrap().permissions().mode() & 0o777,
+            0o600
+        );
+    }
+    // Once from the interface, once from the provider itself.
+    assert_eq!(Instance::requests(&transport, "GenerationPDF"), 2);
+}
+
+#[test]
+fn a_long_download_name_is_cut_and_keeps_its_extension() {
+    use super::reads::cache_name;
+
+    assert_eq!(cache_name("notes.pdf"), "notes.pdf");
+    let accented = format!("{}.pdf", "é".repeat(200));
+    let kept = cache_name(&accented);
+    assert!(kept.len() <= 255 && kept.ends_with(".pdf"), "{kept}");
+    assert_eq!(cache_name(&"x".repeat(300)).len(), 255);
 }
 
 /// The transport of a live run, letting one identification through: a lost

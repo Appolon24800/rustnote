@@ -1,5 +1,7 @@
 //! Route changes, setup forms, and school actions handled on the event thread.
 
+use std::{ffi::OsStr, path::Path};
+
 use super::{worker::WriteReceipt, *};
 use slint::Model;
 use url::Url;
@@ -1004,6 +1006,11 @@ impl State {
         let session = ui.global::<Session>();
         session.set_snackbar(t(key));
         session.set_snackbar_retry(false);
+        self.arm_snackbar(ui);
+    }
+
+    /// Starts the time a visible snackbar stays, counted from now.
+    pub(super) fn arm_snackbar(&mut self, ui: &App) {
         let weak = ui.as_weak();
         self.snackbar
             .start(TimerMode::SingleShot, self.snackbar_timeout, move || {
@@ -1544,8 +1551,10 @@ impl State {
     fn clear_file(&mut self, ui: &App) {
         self.file = None;
         self.file_request = None;
+        self.file_path = None;
         let session = ui.global::<Session>();
         session.set_file_loading(false);
+        session.set_file_shareable(false);
         session.set_snackbar_retry(false);
     }
 
@@ -1565,34 +1574,28 @@ impl State {
         ui.global::<Session>().set_file_loading(true);
         self.file = Some(self.worker.start(
             ui,
-            async move {
-                let uri = match provider.file(scope, file).await? {
-                    OpenFile::ContentUri(uri)
-                        if Url::parse(&uri)
-                            .is_ok_and(|url| url.scheme() == "content" && url.has_host()) =>
-                    {
-                        uri
-                    }
-                    OpenFile::PrivatePath(path) if cfg!(not(target_os = "android")) => {
-                        Url::from_file_path(path)
-                            .map_err(|_| ProviderError::Unavailable)?
-                            .to_string()
-                    }
-                    _ => return Err(ProviderError::Unsupported),
-                };
-                Ok(uri)
-            },
+            async move { provider.file(scope, file).await },
             move |id, result| Response::File(epoch, id, result),
         ));
     }
 
-    pub(super) fn finish_file(&mut self, ui: &App, result: Result<String, ProviderError>) {
+    pub(super) fn finish_file(&mut self, ui: &App, result: Result<OpenFile, ProviderError>) {
         ui.global::<Session>().set_file_loading(false);
         match result {
-            Ok(uri) => {
+            Ok(file) => {
+                // The download is on disk. When the platform cannot open it,
+                // the screen offers to open it again, not the message.
                 self.file_request = None;
-                if self.services.open_url(&uri).is_err() {
-                    self.snack(ui, "open-failed");
+                match open_resolved(self.services.as_ref(), &file, FILE_HAND_OFF) {
+                    Err(failure) => self.snack(ui, failure.key()),
+                    // Where the platform lends the download it shares it too.
+                    Ok(()) if FILE_HAND_OFF => {
+                        if let OpenFile::PrivatePath(path) = file {
+                            self.file_path = Some(path);
+                            ui.global::<Session>().set_file_shareable(true);
+                        }
+                    }
+                    Ok(()) => {}
                 }
             }
             Err(error) => {
@@ -1627,6 +1630,20 @@ impl State {
                 if let Some(file) = self.file_request.take() {
                     self.action(ui, "dismiss", "");
                     self.open_file(ui, file);
+                }
+                return;
+            }
+            "share-file" => {
+                if let Some(path) = self.file_path.clone() {
+                    match share_resolved(self.services.as_ref(), &path) {
+                        Err(failure @ ShareFailure::Gone) => {
+                            // Nothing is left to share: the file is asked for again from the screen.
+                            self.clear_file(ui);
+                            self.snack(ui, failure.key());
+                        }
+                        Err(failure) => self.snack(ui, failure.key()),
+                        Ok(()) => {}
+                    }
                 }
                 return;
             }
@@ -1860,4 +1877,144 @@ fn safe_https(input: &str) -> Option<Url> {
 fn school_address(input: &str) -> Option<String> {
     let url = safe_https(input)?;
     (url.query().is_none() && url.fragment().is_none()).then(|| url.into())
+}
+
+/// Whether the platform hands the downloads of the app to other applications
+/// itself. Android does: another application cannot read a path in the
+/// private cache, so the file goes through the platform, which lends it for
+/// that one opening. Elsewhere a link to the file opens in the application
+/// the system picks.
+const FILE_HAND_OFF: bool = cfg!(target_os = "android");
+
+/// Why the platform did not open a resolved file.
+#[derive(Debug, PartialEq, Eq)]
+pub(super) enum OpenFailure {
+    /// No installed application opens a file of that kind.
+    NoApplication,
+    /// The platform refused the file or the link, or the provider answered
+    /// with an address the platform does not lend.
+    Refused,
+}
+
+impl OpenFailure {
+    /// The message that says what went wrong.
+    pub(super) fn key(self) -> &'static str {
+        match self {
+            Self::NoApplication => "open-no-app",
+            Self::Refused => "open-failed",
+        }
+    }
+}
+
+/// Opens a file the provider resolved for the user, in another application.
+/// A download of the app goes to the platform where it hands files over,
+/// typed by its name, and as a link elsewhere. A link of the platform opens
+/// as it is.
+pub(super) fn open_resolved(
+    services: &dyn Services,
+    file: &OpenFile,
+    hand_off: bool,
+) -> Result<(), OpenFailure> {
+    let open_link = |address: &str| services.open_url(address).map_err(|_| OpenFailure::Refused);
+    match file {
+        // Another scheme would send the user to a page of the network in the
+        // name of a download.
+        OpenFile::ContentUri(address) if content_link(address) => open_link(address),
+        OpenFile::ContentUri(_) => Err(OpenFailure::Refused),
+        OpenFile::PrivatePath(path) if hand_off => {
+            services.open_file(path, mime_type(path)).map_err(|error| {
+                match error.starts_with("no app can open") {
+                    // How the platform says that no application takes the file.
+                    true => OpenFailure::NoApplication,
+                    false => OpenFailure::Refused,
+                }
+            })
+        }
+        OpenFile::PrivatePath(path) => Url::from_file_path(path)
+            .map_err(|_| OpenFailure::Refused)
+            .and_then(|url| open_link(url.as_str())),
+    }
+}
+
+/// Whether an address is a link of the platform to a file it lends.
+fn content_link(address: &str) -> bool {
+    Url::parse(address).is_ok_and(|url| url.scheme() == "content" && url.has_host())
+}
+
+/// Why a download could not be shared.
+#[derive(Debug, PartialEq, Eq)]
+pub(super) enum ShareFailure {
+    /// The system emptied the cache: the download is no longer on disk.
+    Gone,
+    /// The platform could not share the file.
+    Refused,
+}
+
+impl ShareFailure {
+    /// The message that says what went wrong.
+    pub(super) fn key(self) -> &'static str {
+        match self {
+            Self::Gone => "file-gone",
+            Self::Refused => "share-failed",
+        }
+    }
+}
+
+/// Shares a download the user opened through the platform, typed by its
+/// name. The platform serves it from the cache, which the system may empty
+/// meanwhile, so the file is looked for first: its absence has its own
+/// message, where the platform would only refuse.
+pub(super) fn share_resolved(services: &dyn Services, path: &Path) -> Result<(), ShareFailure> {
+    if !path.is_file() {
+        return Err(ShareFailure::Gone);
+    }
+    services
+        .share_file(path, mime_type(path))
+        .map_err(|_| ShareFailure::Refused)
+}
+
+/// The MIME type of a download, read from the extension of its name whatever
+/// its case. Empty for an extension that is not listed: the system then
+/// reads the type from the name itself.
+pub(super) fn mime_type(path: &Path) -> &'static str {
+    let extension = path.extension().and_then(OsStr::to_str).unwrap_or_default();
+    match extension.to_ascii_lowercase().as_str() {
+        "pdf" => "application/pdf",
+        "txt" => "text/plain",
+        "csv" => "text/csv",
+        "html" | "htm" => "text/html",
+        "jpg" | "jpeg" => "image/jpeg",
+        "png" => "image/png",
+        "gif" => "image/gif",
+        "webp" => "image/webp",
+        "bmp" => "image/bmp",
+        "svg" => "image/svg+xml",
+        "heic" => "image/heic",
+        "heif" => "image/heif",
+        "tif" | "tiff" => "image/tiff",
+        "doc" => "application/msword",
+        "docx" => "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+        "xls" => "application/vnd.ms-excel",
+        "xlsx" => "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+        "ppt" => "application/vnd.ms-powerpoint",
+        "pptx" => "application/vnd.openxmlformats-officedocument.presentationml.presentation",
+        "odt" => "application/vnd.oasis.opendocument.text",
+        "ods" => "application/vnd.oasis.opendocument.spreadsheet",
+        "odp" => "application/vnd.oasis.opendocument.presentation",
+        "rtf" => "application/rtf",
+        "zip" => "application/zip",
+        "mp3" => "audio/mpeg",
+        "aac" => "audio/aac",
+        "m4a" => "audio/mp4",
+        "ogg" => "audio/ogg",
+        "opus" => "audio/opus",
+        "wav" => "audio/x-wav",
+        "mp4" => "video/mp4",
+        "mov" => "video/quicktime",
+        "avi" => "video/x-msvideo",
+        "mkv" => "video/x-matroska",
+        "json" => "application/json",
+        "xml" => "application/xml",
+        _ => "",
+    }
 }
