@@ -112,7 +112,8 @@ struct Snapshot {
     seen_attendance: Vec<SchoolEvent>,
     lessons: BTreeMap<i64, Vec<Lesson>>,
     lesson_sessions: BTreeMap<i64, String>,
-    news: Option<Vec<NewsItem>>,
+    #[serde(default)]
+    seen_news: Option<Vec<PeriodRecord<NewsItem>>>,
     discussions: Option<Vec<ThreadObservation>>,
     inbox_session: String,
     reports: BTreeMap<String, bool>,
@@ -158,7 +159,7 @@ impl Snapshot {
             seen_attendance: Vec::new(),
             lessons: BTreeMap::new(),
             lesson_sessions: BTreeMap::new(),
-            news: None,
+            seen_news: None,
             discussions: None,
             inbox_session: String::new(),
             reports: BTreeMap::new(),
@@ -401,12 +402,13 @@ impl Repository {
                     .filter(|mode| mode.kind == Some(0))
                     .flat_map(|mode| mode.items)
                     .collect();
-                if let Some(previous) = &mut snapshot.news {
-                    observe_additions(previous, &items, news_key, |item| {
+                let baseline = snapshot.seen_news.is_some();
+                let seen = snapshot.seen_news.get_or_insert_with(Vec::new);
+                for item in observe_period(seen, items, &session, |item| &item.reference, news_key)
+                {
+                    if baseline && item.published_at.is_some() && valid_reference(&item.reference) {
                         changes.push(Change::NewNews(Box::new(item.clone())));
-                    });
-                } else {
-                    snapshot.news = Some(items);
+                    }
                 }
             }
         }
@@ -767,7 +769,6 @@ fn event_key(event: &SchoolEvent) -> impl Eq {
 fn news_key(item: &NewsItem) -> impl Eq {
     (
         item.published_at,
-        item.reference.label.clone(),
         item.author.as_ref().map(|author| author.label.clone()),
     )
 }
@@ -1055,6 +1056,22 @@ mod tests {
         let mut changes = Vec::new();
         homework_changes(&before, &after, false, &mut changes);
         assert!(changes.is_empty());
+    }
+
+    #[test]
+    fn news_title_edits_are_silent_but_same_key_replacements_can_notify() {
+        let item = |id, title| {
+            parse::news_item(&json!({"N": id, "L": title, "elmauteur": {"L": "School"},
+                "dateDebut": "05/09/2026 10:15:00"}))
+        };
+        let mut seen = Vec::new();
+        let mut poll = |session, item| {
+            observe_period(&mut seen, vec![item], session, |item| &item.reference, news_key)
+                .count()
+        };
+        assert_eq!(poll("first", item("a", "Original title")), 1);
+        assert_eq!(poll("second", item("b", "Edited title")), 0);
+        assert_eq!(poll("second", item("c", "Edited title")), 1);
     }
 
     #[test]
