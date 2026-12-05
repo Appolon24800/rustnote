@@ -1,1407 +1,1083 @@
-//! Navigation, memory-backed settings, and the worker-to-Slint bridge.
+//! School scope, navigation, and the worker-to-Slint bridge.
 
+mod actions;
 mod mock;
 pub mod model;
 mod presentation;
+mod preview;
 pub mod provider;
 mod strings;
 mod theme;
+mod timetable;
+mod worker;
 
 use std::{
     cell::RefCell,
     collections::{HashMap, HashSet},
     rc::Rc,
-    sync::{mpsc, Arc},
+    sync::Arc,
     time::Duration,
 };
 
+use chrono::{Datelike, Days, NaiveDate, NaiveDateTime};
 use slint::{ComponentHandle, SharedString, TimerMode};
 
 use crate::{
     platform::{self, Services},
-    preview::Shot,
-    ui::{App, Backend, Detail, Session, Tr},
+    ui::{App, Backend, Detail, HomeData, PageData, Session, Tr, WeekData},
 };
+
+pub use preview::{prepare_preview, preview_pages};
 
 use self::{
     mock::{MockCondition, MockProvider},
     model::*,
     presentation as view,
-    provider::{DataProvider, Freshness, ProviderError, Resource},
+    provider::*,
     strings::{count, t},
     theme::Appearance,
+    worker::{Response, Ticket, Worker},
 };
 
-struct SentMessage {
-    thread: String,
-    subject: String,
-    recipient: String,
-    message: Message,
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Mode {
+    Production,
+    Demo,
+    Preview,
 }
 
-enum Response {
-    Data(u64, Box<Result<Resource<SchoolData>, ProviderError>>),
-    Establishments(Result<Resource<Vec<Establishment>>, ProviderError>),
-    Connection(u64, Result<Resource<ClientInfo>, ProviderError>),
+#[derive(Default)]
+struct ReadState {
+    ticket: Option<Ticket>,
+    freshness: Option<Freshness>,
+    error: Option<ProviderError>,
+}
+
+#[derive(Clone)]
+enum Sheet {
+    Account,
+    Picker(String),
+    Record(RecordRoute),
+    Document(String),
+    Recipient,
+    Scanner,
+    RemoveAccount,
+}
+
+#[derive(Clone)]
+struct RecordRoute {
+    scope: Scope,
+    kind: &'static str,
+    id: String,
+}
+
+#[derive(Default)]
+struct Draft {
+    target: Option<MessageTarget>,
+    recipient: String,
+    subject: String,
+    body: String,
 }
 
 struct State {
     services: Arc<dyn Services>,
     provider: Arc<dyn DataProvider>,
-    runtime: tokio::runtime::Runtime,
-    send: mpsc::Sender<Response>,
-    receive: mpsc::Receiver<Response>,
-    generation: u64,
-    setup_generation: u64,
-    data: Option<SchoolData>,
-    freshness: Freshness,
-    establishments: Vec<Establishment>,
+    worker: Worker,
+    mode: Mode,
+    demo_condition: MockCondition,
     account: String,
-    default_account: String,
     child: String,
+    default_account: String,
+    roster: Vec<ClientInfo>,
+    temporary_account: Option<String>,
+    remembered_children: HashMap<String, String>,
+    scope: Option<Scope>,
+    scope_epoch: u64,
+    data: Option<SchoolData>,
+    reads: HashMap<ReadKey, ReadState>,
+    writes: HashMap<(Scope, WriteKind, String), u64>,
+    optimistic_homework: HashMap<String, bool>,
+    uncertain_sends: HashSet<Scope>,
+    file: Option<Ticket>,
     destination: String,
-    period: usize,
-    report_period: usize,
-    filter: usize,
+    history: Vec<String>,
+    periods: HashMap<PeriodTab, String>,
     week: i32,
     day: usize,
+    last_school_day: Option<NaiveDate>,
     day_list: bool,
+    filter: usize,
     menu_day: usize,
     appearance: Appearance,
-    notifications: [bool; 5],
-    sync_interval: u32,
-    biometric: bool,
+    language: String,
     query: String,
+    school_query: String,
+    discussion_search: HashMap<String, String>,
     setup: String,
     setup_method: String,
+    setup_error: Option<&'static str>,
+    compose_error: Option<&'static str>,
+    setup_ticket: Option<Ticket>,
+    startup: Option<Ticket>,
+    save_busy: bool,
+    save_again: bool,
+    pending_route: Option<SchoolRoute>,
+    pending_intent: Option<NotificationTarget>,
+    establishments: Vec<(Establishment, String)>,
     account_management: bool,
-    capturing: bool,
-    selection: String,
-    sheets: Vec<Detail>,
-    reply_to: Option<String>,
+    sheets: Vec<Sheet>,
+    detail: Option<RecordRoute>,
+    draft: Option<Draft>,
     credentials: Credentials,
     qr_code: String,
-    edits: HashMap<String, bool>,
-    read_threads: HashSet<String>,
-    read_news: HashSet<String>,
-    votes: HashMap<String, usize>,
-    sent: Vec<SentMessage>,
-    added: Vec<ClientInfo>,
-    temporary_account: Option<ClientInfo>,
-    removed: HashSet<String>,
     snackbar: slint::Timer,
-    navigation: Rc<slint::Timer>,
-    sync_timer: slint::Timer,
+    snackbar_id: Option<&'static str>,
+    detail_exit: slint::Timer,
+    navigation: slint::Timer,
+    clock: slint::Timer,
+    links: slint::Timer,
 }
 
 impl State {
-    fn new(provider: Arc<dyn DataProvider>) -> anyhow::Result<Self> {
-        let (send, receive) = mpsc::channel();
+    fn new(provider: Arc<dyn DataProvider>, mode: Mode) -> anyhow::Result<Self> {
+        let services = platform::services();
+        let language = std::env::var("RUSTNOTE_LANG").unwrap_or_else(|_| services.system_locale());
         Ok(Self {
-            services: platform::services(),
+            services,
             provider,
-            runtime: tokio::runtime::Builder::new_multi_thread()
-                .worker_threads(2)
-                .enable_time()
-                .thread_name("rustnote-data")
-                .build()?,
-            send,
-            receive,
-            generation: 0,
-            setup_generation: 0,
-            data: None,
-            freshness: Freshness::Fresh,
-            establishments: Vec::new(),
-            account: "student".into(),
-            default_account: "student".into(),
-            child: "lea".into(),
-            destination: "home".into(),
-            period: 1,
-            report_period: 0,
-            filter: 0,
-            week: 0,
-            day: 3,
-            day_list: false,
-            menu_day: 3,
-            appearance: Appearance::default(),
-            notifications: [true; 5],
-            sync_interval: 30,
-            biometric: false,
-            query: String::new(),
-            setup: String::new(),
-            setup_method: String::new(),
-            account_management: false,
-            capturing: false,
-            selection: String::new(),
-            sheets: Vec::new(),
-            reply_to: None,
-            credentials: Credentials {
-                address: String::new(),
-                username: String::new(),
-                password: String::new(),
-                parent: false,
-                remember: true,
+            worker: Worker::new()?,
+            mode,
+            demo_condition: match std::env::var("RUSTNOTE_MOCK").as_deref() {
+                Ok("offline") => MockCondition::Stale,
+                Ok("error") => MockCondition::Failed,
+                _ => MockCondition::Connected,
             },
-            qr_code: String::new(),
-            edits: HashMap::new(),
-            read_threads: HashSet::new(),
-            read_news: HashSet::new(),
-            votes: HashMap::new(),
-            sent: Vec::new(),
-            added: Vec::new(),
+            account: String::new(),
+            child: String::new(),
+            default_account: String::new(),
+            roster: Vec::new(),
             temporary_account: None,
-            removed: HashSet::new(),
+            remembered_children: HashMap::new(),
+            scope: None,
+            scope_epoch: 0,
+            data: None,
+            reads: HashMap::new(),
+            writes: HashMap::new(),
+            optimistic_homework: HashMap::new(),
+            uncertain_sends: HashSet::new(),
+            file: None,
+            destination: "home".into(),
+            history: Vec::new(),
+            periods: HashMap::new(),
+            week: 0,
+            day: 0,
+            last_school_day: None,
+            day_list: false,
+            filter: 0,
+            menu_day: 0,
+            appearance: Appearance::default(),
+            language,
+            query: String::new(),
+            school_query: String::new(),
+            discussion_search: HashMap::new(),
+            setup: "welcome".into(),
+            setup_method: String::new(),
+            setup_error: None,
+            compose_error: None,
+            setup_ticket: None,
+            startup: None,
+            save_busy: false,
+            save_again: false,
+            pending_route: None,
+            pending_intent: None,
+            establishments: Vec::new(),
+            account_management: false,
+            sheets: Vec::new(),
+            detail: None,
+            draft: None,
+            credentials: Credentials::default(),
+            qr_code: String::new(),
             snackbar: slint::Timer::default(),
-            navigation: Rc::new(slint::Timer::default()),
-            sync_timer: slint::Timer::default(),
+            snackbar_id: None,
+            detail_exit: slint::Timer::default(),
+            navigation: slint::Timer::default(),
+            clock: slint::Timer::default(),
+            links: slint::Timer::default(),
         })
     }
 
-    fn identity(&self) -> Option<(&ClientInfo, &Student)> {
-        let data = self.data.as_ref()?;
-        let account = data.accounts.iter().find(|item| item.id == self.account)?;
-        let student = account
-            .children
-            .iter()
-            .find(|item| item.id == self.child)
-            .or_else(|| account.children.first())?;
-        Some((account, student))
+    fn apply_locale(&mut self, ui: &App, language: &str) {
+        let locale = pronote_i18n::pick_locale(language);
+        self.language = locale.id.into();
+        pronote_i18n::set_locale(locale.id);
+        ui.global::<Tr>().set_lang(locale.id.into());
     }
 
-    fn selected_period(&self) -> usize {
-        if self.destination == "reports" {
-            self.report_period
-        } else {
-            self.period
+    fn account_info(&self) -> Option<&ClientInfo> {
+        self.account_by_id(&self.account)
+    }
+
+    fn identity(&self) -> Option<(&ClientInfo, &Student)> {
+        self.identity_for(&self.account, &self.child)
+    }
+
+    fn account_by_id(&self, id: &str) -> Option<&ClientInfo> {
+        let mut matches = self
+            .roster
+            .iter()
+            .filter(|item| !id.is_empty() && item.id == id);
+        matches.next().filter(|_| matches.next().is_none())
+    }
+
+    fn identity_for(&self, account: &str, child: &str) -> Option<(&ClientInfo, &Student)> {
+        let account = self.account_by_id(account)?;
+        let mut matches = account
+            .children
+            .iter()
+            .filter(|item| !child.is_empty() && item.id == child);
+        Some((
+            account,
+            matches.next().filter(|_| matches.next().is_none())?,
+        ))
+    }
+
+    fn allowed(&self, destination: &str) -> bool {
+        matches!(destination, "home" | "settings")
+            || self
+                .identity()
+                .is_some_and(|(_, student)| student.access.tabs.contains(destination))
+    }
+
+    fn can_write(&self, kind: WriteKind) -> bool {
+        let destination = match kind {
+            WriteKind::Homework => "homework",
+            WriteKind::ReadThread | WriteKind::Send => "messages",
+            WriteKind::ReadNews | WriteKind::Vote => "news",
+        };
+        self.allowed(destination)
+            && self
+                .identity()
+                .is_some_and(|(_, student)| student.access.writes.contains(&kind))
+    }
+
+    fn files_allowed(&self) -> bool {
+        self.identity()
+            .is_some_and(|(_, student)| student.access.files)
+    }
+
+    fn now(&self) -> NaiveDateTime {
+        self.provider.school_now(self.scope.as_ref())
+    }
+
+    fn today(&self) -> NaiveDate {
+        self.now().date()
+    }
+
+    fn reset_calendar(&mut self) {
+        let today = self.today();
+        let weekday = today.weekday().num_days_from_monday() as usize;
+        self.last_school_day = Some(today);
+        self.week = 0;
+        self.day = weekday;
+        self.menu_day = weekday.min(4);
+    }
+
+    fn clock_tick(&mut self, ui: &App) {
+        if self.scope.is_none() {
+            return;
+        }
+        let today = self.today();
+        let previous = self.last_school_day.replace(today);
+        let day_changed = previous != Some(today);
+        if day_changed {
+            if self.week == 0
+                && previous
+                    .is_some_and(|date| self.day == date.weekday().num_days_from_monday() as usize)
+            {
+                self.day = today.weekday().num_days_from_monday() as usize;
+            }
+            self.activate_reads(ui);
+        }
+        match self.destination.as_str() {
+            "home" => view::home(ui, self, self.data.as_ref().expect("active school data")),
+            "timetable" => view::week(ui, self, self.data.as_ref().expect("active school data")),
+            _ if day_changed => self.render(ui),
+            _ => {}
+        }
+        self.render_status(ui);
+    }
+
+    fn period_tab(&self) -> Option<PeriodTab> {
+        match self.destination.as_str() {
+            "grades" => Some(PeriodTab::Grades),
+            "skills" => Some(PeriodTab::Skills),
+            "reports" => Some(PeriodTab::Reports),
+            _ => None,
         }
     }
 
-    fn cache_size(&self) -> f32 {
-        self.data
-            .as_ref()
-            .and_then(|data| serde_json::to_vec(data).ok())
-            .map_or(0.0, |bytes| bytes.len() as f32 / 1024.0)
+    fn period_options(&self, tab: PeriodTab) -> &[Period] {
+        self.data.as_ref().map_or(&[], |data| match tab {
+            PeriodTab::Grades => &data.grade_periods,
+            PeriodTab::Skills => &data.skill_periods,
+            PeriodTab::Reports => &data.report_periods,
+        })
     }
 
-    fn set_locale(&self, ui: &App, language: &str) {
-        let locale = pronote_i18n::pick_locale(language);
-        pronote_i18n::set_locale(locale.id);
-        ui.global::<Tr>().set_lang(locale.id.into());
+    fn period(&self, tab: PeriodTab) -> Option<&Period> {
+        let periods = self.period_options(tab);
+        if let Some(selected) = self.periods.get(&tab) {
+            if let Some(period) = periods.iter().find(|period| period.id == *selected) {
+                return Some(period);
+            }
+        }
+        periods
+            .iter()
+            .find(|period| period.current)
+            .or_else(|| {
+                let today = self.today();
+                periods.iter().find(|period| {
+                    period
+                        .starts
+                        .zip(period.ends)
+                        .is_some_and(|(start, end)| (start..=end).contains(&today))
+                })
+            })
+            .or_else(|| periods.first())
+    }
+
+    fn week_key(&self, offset: i32) -> ReadKey {
+        let first = timetable::week(self.today(), offset);
+        ReadKey::Timetable {
+            first,
+            last: first + Days::new(6),
+        }
+    }
+
+    fn requested(&self) -> Vec<ReadKey> {
+        if self.scope.is_none() {
+            return Vec::new();
+        }
+        let homework = || ReadKey::Homework {
+            today: self.today(),
+        };
+        let mut keys = match self.destination.as_str() {
+            "home" => [
+                ("timetable", self.week_key(0)),
+                ("homework", homework()),
+                ("grades", ReadKey::Grades(None)),
+                ("messages", ReadKey::Messages),
+                ("news", ReadKey::News),
+                ("attendance", ReadKey::Attendance),
+            ]
+            .into_iter()
+            .filter(|(page, _)| self.allowed(page))
+            .map(|(_, key)| key)
+            .collect(),
+            "timetable" => vec![self.week_key(self.week)],
+            "homework" => vec![homework()],
+            "grades" | "skills" | "reports" => {
+                let tab = self.period_tab().expect("period tab");
+                let mut keys = vec![ReadKey::Periods(tab)];
+                if self
+                    .reads
+                    .get(&keys[0])
+                    .is_some_and(|state| state.freshness.is_some())
+                {
+                    if let Some(period) = self.period(tab) {
+                        keys.push(match tab {
+                            PeriodTab::Grades => ReadKey::Grades(Some(period.id.clone())),
+                            PeriodTab::Skills => ReadKey::Skills(Some(period.id.clone())),
+                            PeriodTab::Reports => ReadKey::Reports(Some(period.id.clone())),
+                        });
+                    }
+                }
+                keys
+            }
+            "attendance" => vec![ReadKey::Attendance],
+            "messages" => vec![ReadKey::Messages],
+            "news" => vec![ReadKey::News],
+            "menus" => vec![ReadKey::Menus(timetable::monday(self.today()))],
+            "teachers" => vec![ReadKey::Teachers],
+            _ => Vec::new(),
+        };
+        if self.draft.is_some() && self.allowed("teachers") && !keys.contains(&ReadKey::Teachers) {
+            keys.push(ReadKey::Teachers);
+        }
+        keys
+    }
+
+    fn start_read(&mut self, ui: &App, key: ReadKey, mode: ReadMode) {
+        let Some(scope) = self.scope.clone() else {
+            return;
+        };
+        let provider = self.provider.clone();
+        let epoch = self.scope_epoch;
+        let read_key = key.clone();
+        let state = self.reads.entry(key.clone()).or_default();
+        if let Some(ticket) = state.ticket.take() {
+            ticket.abort();
+        }
+        state.error = None;
+        state.ticket = Some(self.worker.start(
+            ui,
+            async move { provider.read(scope, read_key, mode).await },
+            move |id, result| Response::Read(epoch, id, key, mode, Box::new(result)),
+        ));
+    }
+
+    fn activate_reads(&mut self, ui: &App) {
+        if self.mode == Mode::Preview {
+            return;
+        }
+        let keys = self.requested();
+        let removed = self
+            .reads
+            .keys()
+            .filter(|key| !keys.contains(key))
+            .cloned()
+            .collect::<Vec<_>>();
+        for key in removed {
+            self.reads.remove(&key);
+            self.clear_resource(&key);
+        }
+        for key in keys {
+            if !self.reads.contains_key(&key) {
+                self.start_read(ui, key, ReadMode::CacheOnly);
+            }
+        }
+    }
+
+    fn clear_resource(&mut self, key: &ReadKey) {
+        let value = match key {
+            ReadKey::Timetable { .. } => SchoolResource::Timetable(Timetable::default()),
+            ReadKey::Homework { .. } => SchoolResource::Homework(Vec::new()),
+            ReadKey::Periods(_) => SchoolResource::Periods(Vec::new()),
+            ReadKey::Grades(_) => SchoolResource::Grades(Vec::new()),
+            ReadKey::Skills(_) => SchoolResource::Skills(Vec::new()),
+            ReadKey::Reports(_) => SchoolResource::Reports(Vec::new()),
+            ReadKey::Attendance => SchoolResource::Attendance(Attendance::default()),
+            ReadKey::Messages => SchoolResource::Messages(Vec::new()),
+            ReadKey::News => SchoolResource::News(Vec::new()),
+            ReadKey::Menus(_) => SchoolResource::Menus(Vec::new()),
+            ReadKey::Teachers => SchoolResource::Teachers(Vec::new()),
+        };
+        self.accept_resource(key, value);
+    }
+
+    fn accept_resource(&mut self, key: &ReadKey, value: SchoolResource) -> bool {
+        let Some(data) = self.data.as_mut() else {
+            return false;
+        };
+        match (key, value) {
+            (ReadKey::Timetable { .. }, SchoolResource::Timetable(value)) => data.timetable = value,
+            (ReadKey::Homework { .. }, SchoolResource::Homework(value)) => data.homework = value,
+            (ReadKey::Periods(tab), SchoolResource::Periods(value)) => match tab {
+                PeriodTab::Grades => data.grade_periods = value,
+                PeriodTab::Skills => data.skill_periods = value,
+                PeriodTab::Reports => data.report_periods = value,
+            },
+            (ReadKey::Grades(_), SchoolResource::Grades(value)) => data.grades = value,
+            (ReadKey::Skills(_), SchoolResource::Skills(value)) => data.evaluations = value,
+            (ReadKey::Reports(_), SchoolResource::Reports(value)) => data.reports = value,
+            (ReadKey::Attendance, SchoolResource::Attendance(value)) => data.attendance = value,
+            (ReadKey::Messages, SchoolResource::Messages(value)) => {
+                self.discussion_search = value
+                    .iter()
+                    .map(|row| {
+                        (
+                            row.id.clone(),
+                            format!("{} {}", row.subject, row.correspondent).to_lowercase(),
+                        )
+                    })
+                    .collect();
+                data.discussions = value;
+            }
+            (ReadKey::News, SchoolResource::News(value)) => data.information = value,
+            (ReadKey::Menus(_), SchoolResource::Menus(value)) => data.menus = value,
+            (ReadKey::Teachers, SchoolResource::Teachers(value)) => data.teachers = value,
+            _ => return false,
+        }
+        true
+    }
+
+    fn refresh(&mut self, ui: &App) {
+        self.refresh_keys(ui, self.requested());
+    }
+
+    fn retry(&mut self, ui: &App) {
+        let keys = self
+            .reads
+            .iter()
+            .filter_map(|(key, state)| {
+                state
+                    .error
+                    .filter(|error| retryable(*error))
+                    .map(|_| key.clone())
+            })
+            .collect();
+        self.refresh_keys(ui, keys);
+    }
+
+    fn refresh_keys(&mut self, ui: &App, keys: Vec<ReadKey>) {
+        for key in keys {
+            if self
+                .reads
+                .get(&key)
+                .is_none_or(|state| state.ticket.is_none())
+            {
+                self.start_read(ui, key, ReadMode::Force);
+            }
+        }
+        self.render_status(ui);
+    }
+
+    fn read_finished(
+        &mut self,
+        ui: &App,
+        epoch: u64,
+        id: u64,
+        key: ReadKey,
+        mode: ReadMode,
+        result: Result<Resource<SchoolResource>, ProviderError>,
+    ) {
+        let Some(state) = self.reads.get_mut(&key) else {
+            return;
+        };
+        if epoch != self.scope_epoch || !worker::matches(&state.ticket, id) {
+            return;
+        }
+        state.ticket = None;
+        let previous = state.freshness;
+        let mut error = None;
+        match result {
+            Ok(resource) => {
+                if let Freshness::Stale { cause, .. } = resource.freshness {
+                    error = cause;
+                }
+                // A replay of stored data must not replace a more recent response.
+                if resource.freshness.supersedes(previous) {
+                    if self.accept_resource(&key, resource.data) {
+                        self.reads.get_mut(&key).expect("active read").freshness =
+                            Some(resource.freshness);
+                    } else {
+                        error = Some(ProviderError::Unavailable);
+                    }
+                }
+            }
+            Err(error_value) => error = Some(error_value),
+        }
+        if mode == ReadMode::CacheOnly {
+            self.start_read(ui, key.clone(), ReadMode::Normal);
+        } else if let Some(error) = error {
+            let state = self.reads.get_mut(&key).expect("active read");
+            state.error = Some(error);
+            if matches!(error, ProviderError::Forbidden | ProviderError::Unsupported) {
+                state.freshness = None;
+                self.clear_resource(&key);
+            }
+        }
+        self.activate_reads(ui);
+        self.try_route(ui);
+        self.render(ui);
+        self.reproject_overlays(ui);
+    }
+
+    fn render_status(&self, ui: &App) {
+        let session = ui.global::<Session>();
+        let pending = self.reads.values().any(|status| status.ticket.is_some());
+        let available = self.reads.values().any(|status| status.freshness.is_some());
+        let errors = || self.reads.values().filter_map(|status| status.error);
+        let error = errors().min_by_key(|error| error_key(*error));
+        let age = self
+            .reads
+            .values()
+            .filter_map(|status| status.freshness?.fetched_at())
+            .min();
+        let home = self.destination == "home";
+        session.set_loading(pending && !available && self.detail.is_none() && self.draft.is_none());
+        session.set_refreshing(pending && available);
+        session.set_error(if !pending && !available {
+            error.map(|error| t(error_key(error))).unwrap_or_default()
+        } else {
+            SharedString::default()
+        });
+        session.set_can_retry(errors().any(retryable));
+        session.set_offline(
+            (available && errors().any(|error| error == ProviderError::Offline))
+                .then(|| t("no-network"))
+                .unwrap_or_default(),
+        );
+        session.set_resource_issue(if available || home && pending {
+            errors()
+                .filter(|error| *error != ProviderError::Offline)
+                .min_by_key(|error| error_key(*error))
+                .map(|error| t(error_key(error)))
+                .unwrap_or_default()
+        } else {
+            SharedString::default()
+        });
+        session.set_cache_age(
+            age.map(|fetched_at| {
+                count(
+                    "cached-age",
+                    (chrono::Utc::now() - fetched_at).num_minutes().max(0),
+                )
+            })
+            .unwrap_or_default(),
+        );
     }
 
     fn render(&self, ui: &App) {
         let session = ui.global::<Session>();
         session.set_setup(self.setup.as_str().into());
-        session.set_offline(match self.freshness {
-            Freshness::Fresh => SharedString::default(),
-            Freshness::Stale { fetched_at } => count(
-                "offline-age",
-                (mock::now() - fetched_at).num_minutes().max(0),
-            ),
-        });
-        view::nav(ui, self);
-        if let Some(data) = &self.data {
-            match self.destination.as_str() {
-                "home" => view::home(ui, self, data),
-                "timetable" => view::week(ui, self, data),
-                _ => view::page(ui, self, data),
-            }
-        }
+        session.set_setup_error(self.setup_error.map(t).unwrap_or_default());
+        session.set_compose_error(self.compose_error.map(t).unwrap_or_default());
         session.set_query(self.query.as_str().into());
+        session.set_school_query(self.school_query.as_str().into());
+        session.set_address(self.credentials.address.as_str().into());
+        session.set_username(self.credentials.username.as_str().into());
+        session.set_remember(self.credentials.remember);
+        session.set_demo(self.mode != Mode::Production);
+        session.set_can_connect(self.provider.can_connect());
+        session.set_can_discover(self.provider.can_discover());
+        session.set_can_send(self.can_write(WriteKind::Send));
+        session.set_can_mark_homework(self.can_write(WriteKind::Homework));
+        session.set_child_required(!self.account.is_empty() && self.scope.is_none());
+        view::nav(ui, self);
+        let empty = SchoolData::default();
+        let data = self.data.as_ref().unwrap_or(&empty);
+        match self.destination.as_str() {
+            "home" => view::home(ui, self, data),
+            "timetable" => view::week(ui, self, data),
+            _ => view::page(ui, self, data),
+        }
+        self.render_status(ui);
     }
 
-    fn accept_data(&mut self, resource: Resource<SchoolData>) {
-        self.freshness = resource.freshness;
-        let mut data = resource.data;
-        data.accounts
-            .retain(|account| !self.removed.contains(&account.id));
-        for account in self.added.iter().chain(self.temporary_account.iter()) {
-            if let Some(existing) = data
-                .accounts
-                .iter_mut()
-                .find(|existing| existing.id == account.id)
-            {
-                *existing = account.clone();
-            } else {
-                data.accounts.push(account.clone());
-            }
-        }
-        for item in &mut data.homework {
-            if let Some(done) = self.edits.get(&item.id) {
-                item.done = *done;
-            }
-        }
-        for item in &mut data.discussions {
-            if self.read_threads.contains(&item.id) {
-                item.unread = 0;
-            }
-        }
-        for item in &mut data.information {
-            if self.read_news.contains(&item.id) {
-                item.read = true;
-            }
-            if let Some(survey) = &mut item.survey {
-                survey.response = self.votes.get(&item.id).copied();
-            }
-        }
-        for sent in &self.sent {
-            if let Some(item) = data
-                .discussions
-                .iter_mut()
-                .find(|item| item.id == sent.thread)
-            {
-                item.messages.push(sent.message.clone());
-            } else {
-                data.discussions.insert(
-                    0,
-                    Discussion {
-                        id: sent.thread.clone(),
-                        subject: sent.subject.clone(),
-                        correspondent: sent.recipient.clone(),
-                        unread: 0,
-                        closed: false,
-                        messages: vec![sent.message.clone()],
-                    },
-                );
-            }
-        }
-        self.data = Some(data);
-    }
-
-    fn request(
-        &self,
-        ui: &App,
-        work: impl std::future::Future<Output = Response> + Send + 'static,
-    ) {
-        let sender = self.send.clone();
-        let weak = ui.as_weak();
-        self.runtime.spawn(async move {
-            if sender.send(work.await).is_ok() {
-                let _ = slint::invoke_from_event_loop(move || {
-                    if let Some(ui) = weak.upgrade() {
-                        ui.global::<Backend>().invoke_received();
-                    }
-                });
-            }
-        });
-    }
-
-    fn schedule_sync(&self, ui: &App) {
-        let weak = ui.as_weak();
-        self.sync_timer.start(
-            TimerMode::Repeated,
-            Duration::from_secs(u64::from(self.sync_interval) * 60),
-            move || {
-                if let Some(ui) = weak.upgrade() {
-                    let session = ui.global::<Session>();
-                    if session.get_setup().is_empty() && !session.get_loading() {
-                        ui.global::<Backend>().invoke_refresh();
-                    }
-                }
-            },
-        );
-    }
-
-    fn refresh(&mut self, ui: &App) {
-        let session = ui.global::<Session>();
-        session.set_error(SharedString::default());
-        session.set_loading(true);
-        self.generation += 1;
-        let generation = self.generation;
-        let provider = self.provider.clone();
-        self.request(ui, async move {
-            Response::Data(
-                generation,
-                Box::new(SchoolData::load(provider.as_ref()).await),
-            )
-        });
-    }
-
-    fn received(&mut self, ui: &App) {
-        let session = ui.global::<Session>();
-        while let Ok(response) = self.receive.try_recv() {
-            match response {
-                Response::Data(id, result) if id == self.generation => {
-                    session.set_loading(false);
-                    match *result {
-                        Ok(data) => self.accept_data(data),
-                        Err(error) if self.data.is_none() => session.set_error(error_text(error)),
-                        Err(error) => self.snack(ui, error_text(error)),
-                    }
-                }
-                Response::Establishments(Ok(result)) => {
-                    session.set_searching(false);
-                    self.establishments = result.data;
-                    self.search_schools(ui);
-                }
-                Response::Establishments(Err(error)) => {
-                    session.set_searching(false);
-                    if self.setup == "search" {
-                        session.set_setup_error(error_text(error));
-                    }
-                }
-                Response::Connection(id, result)
-                    if id == self.setup_generation && self.setup == "connecting" =>
-                {
-                    self.setup = match result {
-                        Ok(result) => {
-                            self.credentials.password.clear();
-                            let account = result.data;
-                            self.account = account.id.clone();
-                            self.removed.remove(&account.id);
-                            self.child.clear();
-                            self.added.retain(|item| item.id != account.id);
-                            self.temporary_account = None;
-                            if self.credentials.remember {
-                                self.added.push(account.clone());
-                            } else {
-                                self.temporary_account = Some(account.clone());
-                            }
-                            if let Some(data) = &mut self.data {
-                                data.accounts.retain(|prior| prior.id != account.id);
-                                data.accounts.push(account);
-                            }
-                            "success".into()
-                        }
-                        Err(error) => {
-                            session.set_setup_error(error_text(error));
-                            "credentials".into()
-                        }
-                    };
-                }
-                _ => {}
-            }
-        }
-        self.render(ui);
-    }
-
-    fn navigate(&mut self, ui: &App, destination: &str) {
-        self.navigation.stop();
-        ui.global::<Session>().set_changing(false);
-        if !view::DESTINATIONS.iter().any(|(id, _)| *id == destination) {
-            return;
-        }
-        let session = ui.global::<Session>();
-        session.set_drawer(false);
-        session.set_detail_page(SharedString::default());
-        session.set_detail(Detail::default());
-        session.set_sheet(Detail::default());
-        self.sheets.clear();
-        self.destination = destination.into();
+    fn clear_scope(&mut self, ui: &App) {
+        self.scope_epoch += 1;
+        self.scope = None;
+        self.data = None;
+        self.reads.clear();
+        self.file = None;
+        self.setup_ticket = None;
+        self.optimistic_homework.clear();
+        self.discussion_search.clear();
+        self.periods.clear();
+        self.history.clear();
+        self.pending_route = None;
+        self.clear_overlays(ui);
+        self.day_list = false;
         self.filter = 0;
         self.query.clear();
-        self.render(ui);
-    }
-
-    fn back(&mut self, ui: &App) {
+        self.credentials.password = String::new();
+        self.school_query.clear();
+        self.snackbar.stop();
+        self.snackbar_id = None;
         let session = ui.global::<Session>();
-        session.set_setup_error(SharedString::default());
-        if !session.get_sheet().kind.is_empty() {
-            session.set_sheet(self.sheets.pop().unwrap_or_default());
-        } else if session.get_drawer() {
-            session.set_drawer(false);
-        } else if !self.setup.is_empty() {
-            self.setup = match self.setup.as_str() {
-                "connecting" => {
-                    self.setup_generation += 1;
-                    "credentials"
-                }
-                "credentials" => {
-                    self.credentials.password.clear();
-                    "space"
-                }
-                "space" if !self.setup_method.is_empty() => self.setup_method.as_str(),
-                "welcome" | "success" => "",
-                _ => "welcome",
-            }
-            .into();
-        } else if !session.get_detail_page().is_empty() {
-            if let Some(thread) = self
-                .reply_to
-                .take()
-                .filter(|_| session.get_detail_page() == "compose")
-            {
-                self.open(ui, "messages", &thread);
-            } else {
-                session.set_detail_page(SharedString::default());
-                session.set_detail(Detail::default());
-            }
-        } else if self.destination != "home" {
-            self.navigate(ui, "home");
+        session.set_snackbar(SharedString::default());
+        session.set_password(SharedString::default());
+        let home = ui.global::<HomeData>();
+        home.set_lessons(Default::default());
+        home.set_homework(Default::default());
+        home.set_grades(Default::default());
+        home.set_updates(Default::default());
+        let week = ui.global::<WeekData>();
+        week.set_slots(Default::default());
+        week.set_days(Default::default());
+        week.set_lessons(Default::default());
+        week.set_hours(Default::default());
+        let page = ui.global::<PageData>();
+        page.set_rows(Default::default());
+        page.set_periods(Default::default());
+        page.set_summary(SharedString::default());
+        page.set_summary_meta(SharedString::default());
+        page.set_summary_tag(SharedString::default());
+        page.set_summary_value(SharedString::default());
+        page.set_days(Default::default());
+    }
+
+    fn select_scope(&mut self, ui: &App, account: String, child: Option<String>) {
+        self.clear_scope(ui);
+        if let Some(temporary) = self.temporary_account.take_if(|id| id != &account) {
+            self.roster.retain(|row| row.id != temporary);
+            self.remembered_children.remove(&temporary);
         }
-        self.render(ui);
-    }
-
-    fn snack(&self, ui: &App, message: SharedString) {
-        ui.global::<Session>().set_snackbar(message);
-        let weak = ui.as_weak();
-        self.snackbar
-            .start(TimerMode::SingleShot, Duration::from_secs(3), move || {
-                if let Some(ui) = weak.upgrade() {
-                    ui.global::<Session>().set_snackbar(SharedString::default());
-                }
+        self.account = account;
+        self.child = child
+            .or_else(|| {
+                self.account_info()
+                    .filter(|account| !account.parent && account.children.len() == 1)
+                    .map(|account| account.children[0].id.clone())
+            })
+            .unwrap_or_default();
+        if self.identity().is_some() {
+            self.scope = Some(Scope {
+                account: self.account.clone(),
+                child: self.child.clone(),
             });
+            self.remembered_children
+                .insert(self.account.clone(), self.child.clone());
+            self.data = Some(SchoolData::default());
+            self.setup.clear();
+        } else if self.account_info().is_some() {
+            self.child.clear();
+            self.remembered_children.remove(&self.account);
+            self.setup.clear();
+            self.sheets.push(Sheet::Account);
+        } else {
+            self.account.clear();
+            self.child.clear();
+            self.setup = "welcome".into();
+        }
+        self.reset_calendar();
+        self.destination = "home".into();
+        self.activate_reads(ui);
+        self.render(ui);
+        self.reproject_overlays(ui);
     }
 
-    fn search_schools(&self, ui: &App) {
-        let query = self.query.to_lowercase();
-        ui.global::<Session>().set_establishments(view::list(
-            self.establishments
-                .iter()
-                .filter(|item| {
-                    format!("{} {}", item.name, item.town)
-                        .to_lowercase()
-                        .contains(&query)
-                })
-                .map(|item| {
-                    view::entry(
-                        &item.url,
-                        "school",
-                        &item.name,
-                        format!(
-                            "{} · {} km",
-                            item.town,
-                            strings::number(item.distance_km, 1)
-                        ),
-                    )
-                }),
+    fn start(&mut self, ui: &App) {
+        let provider = self.provider.clone();
+        self.startup = Some(self.worker.start(
+            ui,
+            async move {
+                let (startup, roster) = tokio::join!(provider.startup(), provider.accounts());
+                Ok((startup.unwrap_or_default(), roster?.data))
+            },
+            Response::Startup,
         ));
     }
 
-    fn setup(&mut self, ui: &App, destination: &str) {
-        let session = ui.global::<Session>();
-        session.set_setup_error(SharedString::default());
-        session.set_sheet(Detail::default());
-        match destination {
-            "qr" => {
-                self.qr_code.clear();
-                session.set_sheet(view::detail("scanner", "qr", t("setup-qr")));
-                return;
-            }
-            "search" => {
-                self.query.clear();
-                session.set_searching(true);
-                self.search_schools(ui);
-                let provider = self.provider.clone();
-                self.request(ui, async move {
-                    Response::Establishments(provider.establishments().await)
-                });
-            }
-            "welcome" => {
-                self.credentials.username.clear();
-                self.credentials.password.clear();
-                self.credentials.remember = true;
-                self.credentials.address.clear();
-                session.set_address(SharedString::default());
-            }
-            "demo" | "finish" => {
-                self.setup.clear();
-                self.navigate(ui, "home");
-                if self.data.is_none() && !session.get_loading() {
-                    self.refresh(ui);
-                }
-                self.schedule_sync(ui);
-                return;
-            }
-            "space" => {
-                self.credentials.username.clear();
-                self.credentials.password.clear();
-            }
-            _ => {}
-        }
-        self.setup = destination.into();
-    }
-
-    fn connect(&mut self, ui: &App) {
-        if self.setup != "credentials" {
+    fn startup_finished(
+        &mut self,
+        ui: &App,
+        id: u64,
+        result: Result<(Startup, Vec<ClientInfo>), ProviderError>,
+    ) {
+        if !worker::matches(&self.startup, id) {
             return;
         }
-        self.setup = "connecting".into();
-        ui.global::<Session>()
-            .set_setup_error(SharedString::default());
-        self.setup_generation += 1;
-        let generation = self.setup_generation;
-        let provider = self.provider.clone();
-        let credentials = self.credentials.clone();
-        self.request(ui, async move {
-            Response::Connection(generation, provider.connect(credentials).await)
-        });
-    }
-
-    fn edit(&mut self, ui: &App, key: &str, value: &str) {
-        let session = ui.global::<Session>();
-        match key {
-            "query" | "school-query" => {
-                self.query = value.into();
-                if key == "query" {
-                    self.render(ui);
-                } else {
-                    self.search_schools(ui);
+        self.startup = None;
+        match result {
+            Ok((startup, roster)) => {
+                self.roster = roster;
+                self.appearance = Appearance {
+                    mode: startup.theme_mode.min(2),
+                    seed: startup.theme_seed.filter(|i| *i < theme::SEEDS.len()),
+                    reduced: startup.reduced_motion,
+                };
+                if let Some(language) = startup.language {
+                    self.apply_locale(ui, &language);
+                }
+                self.apply_appearance(ui);
+                self.default_account = startup.account.clone().unwrap_or_default();
+                if let Some(target) = self
+                    .pending_intent
+                    .take()
+                    .filter(|target| self.can_open_target(target))
+                {
+                    self.receive_intent(ui, target);
+                } else if let Some(account) = startup.account {
+                    self.select_scope(ui, account, startup.child);
+                    if self.scope.is_some() {
+                        self.periods = startup.periods;
+                        if matches!(startup.route, Some(SchoolRoute::Timetable { .. })) {
+                            self.week = startup.week_offset.clamp(-130, 130);
+                            self.day = startup.day.min(6);
+                            self.day_list = startup.day_list;
+                        }
+                        self.pending_route = startup.route;
+                        self.activate_route(ui, startup.filter);
+                    }
+                } else if !self.roster.is_empty() {
+                    self.setup.clear();
+                    self.sheets.push(Sheet::Account);
                 }
             }
-            "username" => self.credentials.username = value.into(),
-            "password" => self.credentials.password = value.into(),
-            "remember" => self.credentials.remember = value == "yes",
-            "address" => self.credentials.address = value.into(),
-            "qr-code" => self.qr_code = value.into(),
-            "subject" => session.set_subject(value.into()),
-            "message" => session.set_message(value.into()),
-            _ => {}
-        }
-    }
-
-    fn select(&mut self, ui: &App, index: usize) {
-        match self.destination.as_str() {
-            "timetable" => self.day = index.min(4),
-            "menus" => self.menu_day = index.min(4),
-            "news" | "attendance" => self.filter = index.min(3),
-            "homework" | "messages" => self.filter = index.min(2),
-            _ => {}
+            Err(error) => self.setup_error = Some(error_key(error)),
         }
         self.render(ui);
+        self.reproject_overlays(ui);
     }
 
-    fn open(&mut self, ui: &App, kind: &str, id: &str) {
-        let session = ui.global::<Session>();
-        let period_index = self.selected_period();
-        let Some(data) = &mut self.data else { return };
-        let period = data.periods.get(period_index).map_or("", |item| &item.id);
-        self.selection = id.into();
-        let info = match kind {
-            "lesson" => data
-                .timetable
-                .iter()
-                .find(|item| item.id == id)
-                .map(view::lesson_detail),
-            "homework" => data
-                .homework
-                .iter()
-                .find(|item| item.id == id)
-                .map(view::homework_detail),
-            "grade" => id.split_once('/').and_then(|(period, subject)| {
-                data.grades
-                    .iter()
-                    .find(|item| item.period_id == period)
-                    .and_then(|item| item.subjects.iter().find(|item| item.subject.id == subject))
-                    .map(view::grade_detail)
-            }),
-            "skills" => view::skill_detail(data, period, id),
-            "reports" => data
-                .reports
-                .iter()
-                .find(|item| item.period_id == period && item.published.is_some())
-                .map(view::report_detail),
-            "attendance" => view::attendance_detail(&data.attendance, id),
-            "messages" => data
-                .discussions
-                .iter_mut()
-                .find(|item| item.id == id)
-                .map(|item| {
-                    if !self.capturing {
-                        item.unread = 0;
-                        self.read_threads.insert(id.into());
-                    }
-                    view::discussion_detail(item)
-                }),
-            "news" => data
-                .information
-                .iter_mut()
-                .find(|item| item.id == id)
-                .map(|item| {
-                    if !self.capturing {
-                        item.read = true;
-                        self.read_news.insert(id.into());
-                    }
-                    view::article(item)
-                }),
-            _ => None,
-        };
-        if let Some(info) = info {
-            if matches!(kind, "reports" | "messages" | "news" | "grade") {
-                session.set_detail_page(info.kind.clone());
-                session.set_detail(info);
+    fn take_platform_link(&self) -> Option<NotificationTarget> {
+        let mut target = None;
+        while let Some(url) = self.services.take_deep_link() {
+            if let Some(link) = NotificationTarget::from_link(&url) {
+                target = Some(link);
+            }
+        }
+        target
+    }
+
+    fn persist(&mut self, ui: &App) {
+        if self.mode != Mode::Production || self.startup.is_some() {
+            return;
+        }
+        if self.save_busy {
+            self.save_again = true;
+            return;
+        }
+        self.save_busy = true;
+        self.save_again = false;
+        let can_restore = self.temporary_account.as_deref() != Some(&self.account);
+        let startup = Startup {
+            account: (can_restore && !self.account.is_empty()).then(|| self.account.clone()),
+            child: if can_restore {
+                self.scope.as_ref().map(|scope| scope.child.clone())
             } else {
-                session.set_sheet(info);
-            }
-        }
-    }
-
-    fn toggle_homework(&mut self, ui: &App, id: &str) {
-        if let Some(item) = self
-            .data
-            .as_mut()
-            .and_then(|data| data.homework.iter_mut().find(|item| item.id == id))
-        {
-            item.done = !item.done;
-            self.edits.insert(id.into(), item.done);
-            if ui.global::<Session>().get_sheet().kind == "homework" {
-                ui.global::<Session>()
-                    .set_sheet(view::homework_detail(item));
-            }
-            let message = t(if item.done {
-                "homework-done"
-            } else {
-                "homework-undone"
-            });
-            self.snack(ui, message);
-        }
-    }
-
-    fn compose(&mut self, ui: &App, recipient: &str, reply: bool) {
-        let (name, subject, reply_id) = if reply {
-            self.data
-                .as_ref()
-                .and_then(|data| {
-                    data.discussions
-                        .iter()
-                        .find(|item| item.id == self.selection)
-                })
-                .map_or_else(
-                    || (String::new(), String::new(), None),
-                    |item| {
-                        (
-                            item.correspondent.clone(),
-                            item.subject.clone(),
-                            Some(item.id.clone()),
-                        )
-                    },
-                )
-        } else {
-            let name = self
-                .data
-                .as_ref()
-                .and_then(|data| data.teachers.iter().find(|item| item.id == recipient))
-                .map_or_else(String::new, |item| item.name.clone());
-            (name, String::new(), None)
-        };
-        self.reply_to = reply_id;
-        let session = ui.global::<Session>();
-        session.set_replying(reply);
-        session.set_recipient(name.into());
-        session.set_subject(subject.into());
-        session.set_message(SharedString::default());
-        session.set_detail_page("compose".into());
-    }
-
-    fn send_message(&mut self, ui: &App) {
-        let session = ui.global::<Session>();
-        let recipient = session.get_recipient();
-        let subject = session.get_subject();
-        let body = session.get_message();
-        if recipient.is_empty() || subject.trim().is_empty() || body.trim().is_empty() {
-            session.set_setup_error(t("compose-required"));
-            return;
-        }
-        let author = self
-            .identity()
-            .map_or_else(String::new, |(_, student)| student.name.clone());
-        let Some(data) = &mut self.data else { return };
-        let id = self
-            .reply_to
-            .clone()
-            .unwrap_or_else(|| format!("sent-{}", self.sent.len()));
-        let message = Message {
-            id: format!("outbox-{}", self.sent.len()),
-            author,
-            sent_at: mock::now(),
-            body: body.to_string(),
-            outgoing: true,
-            attachments: Vec::new(),
-        };
-        if let Some(item) = data.discussions.iter_mut().find(|item| item.id == id) {
-            item.messages.push(message.clone());
-        } else {
-            data.discussions.insert(
-                0,
-                Discussion {
-                    id: id.clone(),
-                    subject: subject.to_string(),
-                    correspondent: recipient.to_string(),
-                    unread: 0,
-                    closed: false,
-                    messages: vec![message.clone()],
-                },
-            );
-        }
-        self.sent.push(SentMessage {
-            thread: id.clone(),
-            subject: subject.to_string(),
-            recipient: recipient.to_string(),
-            message,
-        });
-        session.set_setup_error(SharedString::default());
-        self.navigate(ui, "messages");
-        self.open(ui, "messages", &id);
-        self.snack(ui, t("message-sent"));
-    }
-
-    fn settings(&mut self, ui: &App, id: &str) {
-        let session = ui.global::<Session>();
-        match id {
-            "accounts" => {
-                self.account_management = true;
-                session.set_sheet(view::accounts(self, true));
-            }
-            "motion" => self.appearance.reduced = !self.appearance.reduced,
-            "biometric" => self.biometric = !self.biometric,
-            "cache" => {
-                self.data = None;
-                self.refresh(ui);
-                self.snack(ui, t("cache-cleared"));
-            }
-            _ => {
-                if let Some(detail) = view::settings_detail(self, id) {
-                    session.set_sheet(detail);
-                }
-            }
-        }
-        theme::apply(ui, self.services.as_ref(), &self.appearance);
-    }
-
-    fn detail_row(&mut self, ui: &App, id: &str) {
-        let session = ui.global::<Session>();
-        if id.starts_with("https://") {
-            self.open_link(ui, id);
-            return;
-        }
-        if let Some(option) = id
-            .strip_prefix("vote-")
-            .and_then(|number| number.parse::<usize>().ok())
-        {
-            if let Some(item) = self.data.as_mut().and_then(|data| {
-                data.information
-                    .iter_mut()
-                    .find(|item| item.id == self.selection)
-            }) {
-                if let Some(survey) = &mut item.survey {
-                    if option < survey.options.len() {
-                        survey.response = Some(option);
-                        self.votes.insert(item.id.clone(), option);
-                        session.set_detail(view::article(item));
-                        self.snack(ui, t("vote-saved"));
-                    }
-                }
-            }
-            return;
-        }
-        match id {
-            "default-account" => self.default_account.clone_from(&self.account),
-            "remove-account" => {
-                self.temporary_account
-                    .take_if(|item| item.id == self.account);
-                self.removed.insert(self.account.clone());
-                self.added.retain(|item| item.id != self.account);
-                if let Some(data) = &mut self.data {
-                    data.accounts.retain(|item| item.id != self.account);
-                    self.account = data
-                        .accounts
-                        .first()
-                        .map_or_else(String::new, |item| item.id.clone());
-                    self.child.clear();
-                }
-                if self.account.is_empty() {
-                    self.setup(ui, "welcome");
-                }
-                self.snack(ui, t("account-removed"));
-            }
-            _ => {}
-        }
-        if let Some((kind, value)) = id.split_once('/') {
-            match kind {
-                "account" => {
-                    if self
-                        .temporary_account
-                        .as_ref()
-                        .is_some_and(|item| item.id != value)
-                    {
-                        if let Some(temporary) = self.temporary_account.take() {
-                            if let Some(data) = &mut self.data {
-                                data.accounts.retain(|item| item.id != temporary.id);
-                            }
-                        }
-                    }
-                    self.account = value.into();
-                    self.child.clear();
-                }
-                "child" => self.child = value.into(),
-                "recipient" => {
-                    if let Some(teacher) = self
-                        .data
-                        .as_ref()
-                        .and_then(|data| data.teachers.iter().find(|teacher| teacher.id == value))
-                    {
-                        session.set_recipient(teacher.name.as_str().into());
-                    }
-                    session.set_sheet(Detail::default());
-                    return;
-                }
-                "theme" => {
-                    self.appearance.mode = ["system", "light", "dark"]
-                        .iter()
-                        .position(|key| *key == value)
-                        .unwrap_or_default()
-                }
-                "seed" => {
-                    self.appearance.seed =
-                        ["seed-blue", "seed-green", "seed-purple", "seed-terracotta"]
-                            .iter()
-                            .position(|key| *key == value)
-                }
-                "interval" => {
-                    if let Ok(interval) = value.parse() {
-                        self.sync_interval = interval;
-                        self.schedule_sync(ui);
-                    }
-                }
-                "language" => self.set_locale(ui, value),
-                "notifications" => {
-                    if let Some(index) = [
-                        "tab-homework",
-                        "tab-grades",
-                        "tab-messages",
-                        "tab-news",
-                        "tab-attendance",
-                    ]
-                    .iter()
-                    .position(|key| *key == value)
-                    {
-                        self.notifications[index] = !self.notifications[index];
-                    }
-                }
-                _ => {}
-            }
-            if let Some(detail) = view::settings_detail(self, kind) {
-                session.set_sheet(detail);
-            }
-            theme::apply(ui, self.services.as_ref(), &self.appearance);
-        }
-        if session.get_sheet().kind == "account" {
-            session.set_sheet(view::accounts(self, self.account_management));
-        }
-    }
-
-    fn open_link(&mut self, ui: &App, url: &str) {
-        if let Some(document) = self
-            .data
-            .as_ref()
-            .and_then(|data| view::document(data, url))
-        {
-            let session = ui.global::<Session>();
-            let sheet = session.get_sheet();
-            if !sheet.kind.is_empty() {
-                self.sheets.push(sheet);
-            }
-            session.set_sheet(document);
-        } else if url.contains(".example/") {
-            self.snack(ui, t("mock-document"));
-        } else if !url.starts_with("https://") || self.services.open_url(url).is_err() {
-            self.snack(ui, t("open-failed"));
-        }
-    }
-
-    fn action(&mut self, ui: &App, action: &str, id: &str) {
-        let session = ui.global::<Session>();
-        match action {
-            "drawer" => session.set_drawer(true),
-            "account" => {
-                self.account_management = false;
-                session.set_drawer(false);
-                session.set_sheet(view::accounts(self, false));
-            }
-            "dismiss" => session.set_snackbar(SharedString::default()),
-            "setup" => self.setup(ui, id),
-            "establishment" => {
-                self.credentials.address = id.into();
-                self.setup_method = "search".into();
-                self.setup(ui, "space");
-            }
-            "space" => {
-                self.credentials.parent = id == "parent";
-                self.setup(ui, "credentials");
-            }
-            "submit-address" => {
-                let text = self.credentials.address.trim();
-                let valid = text.split_once("://").is_some_and(|(scheme, rest)| {
-                    matches!(scheme, "http" | "https")
-                        && !rest.chars().any(char::is_whitespace)
-                        && rest.split('/').next().is_some_and(|host| {
-                            host.contains('.') && !host.starts_with('.') && !host.ends_with('.')
-                        })
-                });
-                if valid {
-                    self.setup_method = "address".into();
-                    self.setup(ui, "space");
-                } else {
-                    session.set_setup_error(t("invalid-address"));
-                }
-            }
-            "submit-qr" => {
-                if self.qr_code.len() == 4 && self.qr_code.bytes().all(|byte| byte.is_ascii_digit())
-                {
-                    self.credentials.address = "https://jean-moulin.example/pronote/".into();
-                    self.setup_method = "welcome".into();
-                    self.setup(ui, "space");
-                } else {
-                    session.set_setup_error(t("invalid-code"));
-                }
-            }
-            "connect" => self.connect(ui),
-            "week-mode" => self.day_list = !self.day_list,
-            "week-today" => {
-                self.week = 0;
-                self.day = 3;
-            }
-            "reset-filter" => {
-                self.filter = 0;
-                self.query.clear();
-                self.report_period = 0;
-            }
-            "period" => {
-                if let Some(index) = self
-                    .data
-                    .as_ref()
-                    .and_then(|data| data.periods.iter().position(|period| period.id == id))
-                {
-                    if self.destination == "reports" {
-                        self.report_period = index;
-                    } else {
-                        self.period = index;
-                    }
-                }
-            }
-            "lesson" | "homework" | "grade" => self.open(ui, action, id),
-            "toggle-homework" => self.toggle_homework(ui, id),
-            "row" => {
-                let destination = self.destination.clone();
-                match destination.as_str() {
-                    "grades" => self.open(ui, "grade", id),
-                    "teachers" => self.compose(ui, id, false),
-                    "settings" => self.settings(ui, id),
-                    "identity" if id == "copy" => {
-                        if let Some((_, student)) = self.identity() {
-                            ui.invoke_copy_link(student.ical_url.as_str().into());
-                            self.snack(ui, t("calendar-copied"));
-                        }
-                    }
-                    _ => self.open(ui, &destination, id),
-                }
-            }
-            "compose" => self.compose(ui, "", false),
-            "pick-recipient" => {
-                if let Some(data) = &self.data {
-                    session.set_sheet(Detail {
-                        rows: view::list(
-                            data.teachers
-                                .iter()
-                                .filter(|teacher| teacher.can_message)
-                                .map(|teacher| {
-                                    view::entry(
-                                        &format!("recipient/{}", teacher.id),
-                                        "person",
-                                        &teacher.name,
-                                        teacher
-                                            .subjects
-                                            .first()
-                                            .map_or("", |subject| subject.name.as_str()),
-                                    )
-                                }),
-                        ),
-                        ..view::detail("picker", "people", t("choose-recipient"))
-                    });
-                }
-            }
-            "send" => self.send_message(ui),
-            "open-link" => self.open_link(ui, id),
-            "detail-row" => self.detail_row(ui, id),
-            "detail-primary" => match id {
-                "homework" => self.toggle_homework(ui, &self.selection.clone()),
-                "account" => self.setup(ui, "welcome"),
-                "thread" => self.compose(ui, "", true),
-                "report" => self.download_report(ui),
-                _ => {}
+                None
             },
-            _ => {}
-        }
-        self.render(ui);
-    }
-
-    fn download_report(&self, ui: &App) {
-        let report = self.data.as_ref().and_then(|data| {
-            let period = data.periods.get(self.report_period)?;
-            data.reports
-                .iter()
-                .find(|report| report.period_id == period.id && report.published.is_some())
-        });
-        let Some(report) = report else { return };
-        let mut text = format!("{}\n\n{}\n", t("tab-reports"), report.comment);
-        for subject in &report.subjects {
-            use std::fmt::Write as _;
-            let _ = writeln!(
-                text,
-                "\n{} · {}\n{} / 20 · {}\n{}",
-                subject.subject.name,
-                subject.teacher,
-                strings::number(subject.average.student, 1),
-                count("absent-hours", subject.absent_hours),
-                subject.comment
-            );
-        }
-        let dir = std::env::temp_dir();
-        let path = dir.join(format!("rustnote-bulletin-{}.txt", report.period_id));
-        match std::fs::write(&path, text) {
-            Ok(()) => {
-                let _ = self
-                    .services
-                    .open_url(&format!("file://{}", path.display()));
-                self.snack(ui, t("report-saved"));
-            }
-            Err(_) => self.snack(ui, t("open-failed")),
-        }
-    }
-
-    fn capture(&mut self, ui: &App, name: &str) {
-        self.capturing = true;
-        let provider = MockProvider::default();
-        if self.data.is_none() {
-            if let Ok(data) = self.runtime.block_on(SchoolData::load(&provider)) {
-                self.accept_data(data);
-            }
-        }
-        let session = ui.global::<Session>();
-        self.generation += 1;
-        self.sync_timer.stop();
-        self.setup.clear();
-        self.account = "student".into();
-        self.child = "lea".into();
-        self.week = 0;
-        self.day = 3;
-        self.day_list = false;
-        self.period = 1;
-        self.report_period = 0;
-        self.freshness = Freshness::Fresh;
-        session.set_loading(false);
-        session.set_searching(false);
-        session.set_error(SharedString::default());
-        session.set_setup_error(SharedString::default());
-        session.set_snackbar(SharedString::default());
-        self.appearance.mode = if name == "home-dark" { 2 } else { 0 };
-        let language = std::env::var("RUSTNOTE_LANG").unwrap_or_else(|_| "fr".into());
-        self.set_locale(ui, if name == "home-en" { "en" } else { &language });
-        theme::apply(ui, self.services.as_ref(), &self.appearance);
-        let destination = match name {
-            "timetable-day" | "timetable-empty" | "lesson-sheet" => "timetable",
-            "homework-sheet" => "homework",
-            "grade-detail" => "grades",
-            "skill-sheet" => "skills",
-            "report-detail" => "reports",
-            "attendance-sheet" => "attendance",
-            "thread" | "compose" => "messages",
-            "article" => "news",
-            _ if view::DESTINATIONS.iter().any(|(id, _)| *id == name) => name,
-            _ => "home",
+            route: if can_restore {
+                self.current_route()
+            } else {
+                None
+            },
+            language: Some(self.language.clone()),
+            periods: if can_restore {
+                self.periods.clone()
+            } else {
+                HashMap::new()
+            },
+            week_offset: if can_restore { self.week } else { 0 },
+            day: if can_restore { self.day } else { 0 },
+            day_list: can_restore && self.day_list,
+            filter: if can_restore { self.filter } else { 0 },
+            theme_mode: self.appearance.mode,
+            theme_seed: self.appearance.seed,
+            reduced_motion: self.appearance.reduced,
         };
-        self.navigate(ui, destination);
-        match name {
-            "welcome" | "setup-address" | "setup-space" | "credentials" | "setup-success" => {
-                self.setup(
-                    ui,
-                    match name {
-                        "setup-address" => "address",
-                        "setup-space" => "space",
-                        "setup-success" => "success",
-                        other => other,
-                    },
-                );
-            }
-            "setup-search" => {
-                self.setup = "search".into();
-                self.establishments = self
-                    .runtime
-                    .block_on(provider.establishments())
-                    .map_or_else(|_| Vec::new(), |result| result.data);
-                self.search_schools(ui);
-            }
-            "setup-scan" => {
-                self.setup(ui, "welcome");
-                self.setup(ui, "qr");
-            }
-            "setup-error" => {
-                self.setup(ui, "credentials");
-                session.set_setup_error(t("wrong-credentials"));
-            }
-            "loading" => session.set_loading(true),
-            "error" => session.set_error(t("resource-unavailable")),
-            "offline" => {
-                self.freshness = Freshness::Stale {
-                    fetched_at: mock::now() - chrono::Duration::minutes(42),
+        let provider = self.provider.clone();
+        self.worker.detached(
+            ui,
+            async move { provider.save_startup(startup).await },
+            |_, result| Response::Saved(result),
+        );
+    }
+
+    fn received(&mut self, ui: &App) {
+        while let Some(response) = self.worker.receive() {
+            match response {
+                Response::Startup(id, result) => self.startup_finished(ui, id, result),
+                Response::Saved(result) => {
+                    self.save_busy = false;
+                    if let Err(error) = result {
+                        self.snack(ui, error_key(error));
+                    }
+                    if self.save_again {
+                        self.persist(ui);
+                    }
+                }
+                Response::Read(epoch, id, key, mode, result) => {
+                    self.read_finished(ui, epoch, id, key, mode, *result);
+                }
+                Response::Establishments(id, result) => self.discovery_finished(ui, id, result),
+                Response::Connection(id, result) => self.connection_finished(ui, id, result),
+                Response::Write(epoch, id, scope, mutation, result) => {
+                    self.write_finished(ui, epoch, id, scope, mutation, result);
+                }
+                Response::File(epoch, id, result) => {
+                    if epoch == self.scope_epoch && worker::matches(&self.file, id) {
+                        self.file = None;
+                        self.finish_file(ui, result);
+                    }
                 }
             }
-            "timetable-day" => self.day_list = true,
-            "timetable-empty" => self.week = -2,
-            "lesson-sheet" => self.open(ui, "lesson", "l0-3-1"),
-            "homework-sheet" => self.open(ui, "homework", "h1"),
-            "grade-detail" => self.open(ui, "grade", "p1/s0"),
-            "skill-sheet" => self.open(ui, "skills", "s0"),
-            "report-detail" => self.open(ui, "reports", "report"),
-            "attendance-sheet" => self.open(ui, "attendance", "a1"),
-            "thread" => self.open(ui, "messages", "thread-0"),
-            "compose" => self.compose(ui, "t0", false),
-            "article" => self.open(ui, "news", "news-0"),
-            "drawer" => session.set_drawer(true),
-            "account" => session.set_sheet(view::accounts(self, false)),
-            "account-parent" => {
-                self.account = "parent".into();
-                session.set_sheet(view::accounts(self, false));
-            }
-            _ => {}
         }
-        self.render(ui);
+    }
+
+    fn apply_appearance(&self, ui: &App) {
+        theme::apply(ui, self.services.as_ref(), &self.appearance);
     }
 }
 
-fn error_text(error: ProviderError) -> SharedString {
-    t(match error {
+fn retryable(error: ProviderError) -> bool {
+    !matches!(error, ProviderError::Forbidden | ProviderError::Unsupported)
+}
+
+fn error_key(error: ProviderError) -> &'static str {
+    match error {
         ProviderError::Offline => "no-network",
         ProviderError::WrongCredentials => "wrong-credentials",
         ProviderError::Suspended => "suspended-address",
-        ProviderError::Unavailable => "resource-unavailable",
-    })
+        ProviderError::Forbidden => "access-denied",
+        ProviderError::Unsupported => "feature-unavailable",
+        ProviderError::Timeout => "request-timeout",
+        ProviderError::Unavailable | ProviderError::CacheMiss | ProviderError::TaskFailed => {
+            "resource-unavailable"
+        }
+    }
 }
 
-/// Wires the UI thread, starts the provider, and applies the system preferences.
+/// Starts production by default. `RUSTNOTE_START=demo` selects fictional data.
 pub fn boot(ui: &App) -> anyhow::Result<()> {
-    let condition = match std::env::var("RUSTNOTE_MOCK").as_deref() {
-        Ok("offline") => MockCondition::Stale,
-        Ok("error") => MockCondition::Failed,
-        _ => MockCondition::Connected,
-    };
-    boot_with_provider(ui, Arc::new(MockProvider(condition)))
+    boot_with_provider(ui, Arc::new(UnconfiguredProvider))
 }
 
-/// Starts the app with an injected provider so the UI can use live records.
+/// Starts the production controller with an injected data and storage adapter.
 pub fn boot_with_provider(ui: &App, provider: Arc<dyn DataProvider>) -> anyhow::Result<()> {
+    boot_with_target(ui, provider, None)
+}
+
+/// Starts with an optional cold notification tap, held until account validation.
+pub fn boot_with_target(
+    ui: &App,
+    provider: Arc<dyn DataProvider>,
+    target: Option<NotificationTarget>,
+) -> anyhow::Result<()> {
+    setup_controller(ui, provider, Mode::Production, target)
+}
+
+/// Delivers a notification tap on the Slint event thread after startup.
+pub fn deliver_notification(ui: &App, target: &NotificationTarget) -> anyhow::Result<()> {
+    ui.global::<Backend>()
+        .invoke_notification(serde_json::to_string(target)?.into());
+    Ok(())
+}
+
+/// Reapplies system colour and dark mode after a platform configuration event.
+pub fn appearance_changed(ui: &App) {
+    ui.global::<Backend>().invoke_appearance_changed();
+}
+
+fn setup_controller(
+    ui: &App,
+    provider: Arc<dyn DataProvider>,
+    mode: Mode,
+    target: Option<NotificationTarget>,
+) -> anyhow::Result<()> {
     let backend = ui.global::<Backend>();
     if backend.get_initialized() {
         return Ok(());
     }
-    let state = Rc::new(RefCell::new(State::new(provider)?));
-
-    let language =
-        std::env::var("RUSTNOTE_LANG").unwrap_or_else(|_| state.borrow().services.system_locale());
-    ui.global::<Tr>()
-        .on_get(|language, key| strings::lookup(&language, &key, &[]));
-    state.borrow().set_locale(ui, &language);
+    if cfg!(target_os = "android") && mode != Mode::Preview {
+        ui.set_platform_font_base(14.0);
+    }
+    let state = Rc::new(RefCell::new(State::new(provider, mode)?));
+    ui.global::<Tr>().on_get(|_language, key| t(&key));
     {
-        let state = state.borrow();
-        theme::apply(ui, state.services.as_ref(), &state.appearance);
+        let mut state = state.borrow_mut();
+        let language = state.language.clone();
+        state.apply_locale(ui, &language);
+        state.apply_appearance(ui);
+        state.pending_intent = target.or_else(|| {
+            if mode == Mode::Production {
+                state.take_platform_link()
+            } else {
+                None
+            }
+        });
     }
     macro_rules! callback {
-        ($name:ident, [$($argument:ident),*], $body:expr) => {{
+        ($name:ident, [$($argument:ident),*], $body:expr, $default:expr) => {{
             let weak = ui.as_weak();
             let state = state.clone();
             backend.$name(move |$($argument),*| {
                 if let Some(ui) = weak.upgrade() {
-                    let mut state = state.borrow_mut();
-                    ($body)(&mut state, &ui $(,$argument)*);
+                    ($body)(&mut state.borrow_mut(), &ui $(,$argument)*)
+                } else {
+                    $default
                 }
             });
         }};
+        ($name:ident, [$($argument:ident),*], $body:expr) => {
+            callback!($name, [$($argument),*], $body, ());
+        };
     }
     callback!(on_received, [], State::received);
     callback!(on_refresh, [], State::refresh);
-    callback!(on_back, [], State::back);
-    callback!(on_select, [index], |state: &mut State, ui, index: i32| {
-        state.select(ui, index.max(0) as usize)
-    });
-    callback!(on_step, [offset], |state: &mut State, ui, offset: i32| {
-        state.week = (state.week + offset).clamp(-130, 130);
-        state.render(ui);
-    });
-    {
-        let weak = ui.as_weak();
-        let state = state.clone();
-        let timer = state.borrow().navigation.clone();
-        backend.on_navigate(move |page| {
-            let Some(ui) = weak.upgrade() else { return };
-            let mut active = state.borrow_mut();
-            if active.appearance.reduced || active.destination == page.as_str() {
-                active.navigate(&ui, &page);
-                return;
+    callback!(on_retry, [], State::retry);
+    callback!(on_back, [], State::back, false);
+    callback!(on_select, [index], State::select);
+    callback!(on_step, [offset], State::step);
+    callback!(
+        on_finish_navigation,
+        [page],
+        |state: &mut State, ui, page: SharedString| state.navigate(ui, &page, true)
+    );
+    callback!(
+        on_navigate,
+        [page],
+        |state: &mut State, ui, page: SharedString| state.transition(ui, &page)
+    );
+    callback!(
+        on_action,
+        [action, id],
+        |state: &mut State, ui, action: SharedString, id: SharedString| state
+            .action(ui, &action, &id)
+    );
+    callback!(
+        on_edit,
+        [key, value],
+        |state: &mut State, ui, key: SharedString, value: SharedString| state
+            .edit(ui, &key, &value)
+    );
+    callback!(
+        on_notification,
+        [value],
+        |state: &mut State, ui, value: SharedString| {
+            if let Ok(target) = serde_json::from_str(&value) {
+                state.receive_intent(ui, target);
             }
-            ui.global::<Session>().set_drawer(false);
-            ui.global::<Session>().set_changing(true);
-            let weak = weak.clone();
-            let state = Rc::downgrade(&state);
-            timer.start(
-                TimerMode::SingleShot,
-                Duration::from_millis(100),
-                move || {
-                    if let (Some(ui), Some(state)) = (weak.upgrade(), state.upgrade()) {
-                        state.borrow_mut().navigate(&ui, &page);
-                    }
-                },
-            );
-        });
-    }
-    callback!(on_action, [action, id], {
-        |state: &mut State, ui, action: SharedString, id: SharedString| {
-            state.action(ui, &action, &id)
+        }
+    );
+    callback!(on_appearance_changed, [], |state: &mut State, ui| {
+        state.apply_appearance(ui);
+        if state.destination == "settings" {
+            state.render(ui);
+            state.reproject_overlays(ui);
         }
     });
-    callback!(on_edit, [key, value], {
-        |state: &mut State, ui, key: SharedString, value: SharedString| state.edit(ui, &key, &value)
-    });
-    callback!(on_capture, [page], {
-        |state: &mut State, ui, page: SharedString| state.capture(ui, &page)
-    });
+    if mode == Mode::Preview {
+        callback!(
+            on_capture,
+            [page],
+            |state: &mut State, ui, page: SharedString| state.capture(ui, &page)
+        );
+    }
     backend.set_initialized(true);
-
-    let mut state = state.borrow_mut();
-    let demo = std::env::var("RUSTNOTE_START").is_ok_and(|value| value == "demo");
-    state.setup = if demo { "" } else { "welcome" }.into();
-    state.render(ui);
-    state.refresh(ui);
-    if demo {
-        state.schedule_sync(ui);
+    {
+        let mut state = state.borrow_mut();
+        state.render(ui);
+        if mode == Mode::Production {
+            if std::env::var("RUSTNOTE_START").is_ok_and(|value| value == "demo") {
+                state.enter_demo(ui);
+            } else {
+                state.start(ui);
+            }
+        }
+    }
+    if mode != Mode::Preview {
+        let weak = ui.as_weak();
+        let controller = Rc::downgrade(&state);
+        state
+            .borrow()
+            .clock
+            .start(TimerMode::Repeated, Duration::from_secs(30), move || {
+                if let (Some(ui), Some(state)) = (weak.upgrade(), controller.upgrade()) {
+                    state.borrow_mut().clock_tick(&ui);
+                }
+            });
+    }
+    if state.borrow().mode == Mode::Production {
+        let weak = ui.as_weak();
+        let controller = Rc::downgrade(&state);
+        state
+            .borrow()
+            .links
+            .start(TimerMode::Repeated, Duration::from_millis(500), move || {
+                if let (Some(ui), Some(state)) = (weak.upgrade(), controller.upgrade()) {
+                    let mut state = state.borrow_mut();
+                    if let Some(target) = state.take_platform_link() {
+                        state.receive_intent(&ui, target);
+                    }
+                }
+            });
     }
     Ok(())
 }
 
-/// Lists the destinations and transient states available to the headless renderer.
-pub fn preview_pages() -> Vec<Shot> {
-    [
-        "home",
-        "home-dark",
-        "home-en",
-        "drawer",
-        "timetable",
-        "timetable-day",
-        "timetable-empty",
-        "lesson-sheet",
-        "homework",
-        "homework-sheet",
-        "grades",
-        "grade-detail",
-        "skills",
-        "skill-sheet",
-        "reports",
-        "report-detail",
-        "attendance",
-        "attendance-sheet",
-        "messages",
-        "thread",
-        "compose",
-        "news",
-        "article",
-        "menus",
-        "teachers",
-        "identity",
-        "settings",
-        "account",
-        "account-parent",
-        "welcome",
-        "setup-scan",
-        "setup-search",
-        "setup-address",
-        "setup-space",
-        "credentials",
-        "setup-error",
-        "setup-success",
-        "loading",
-        "offline",
-        "error",
-    ]
-    .into_iter()
-    .map(Shot::new)
-    .collect()
-}
-
-/// Switches the current window to the requested deterministic preview state.
-pub fn prepare_preview(ui: &App, page: &str) {
-    if let Err(error) = boot(ui) {
-        log::error!("preview initialization failed: {error:#}");
-        return;
-    }
-    ui.global::<Backend>().invoke_capture(page.into());
-}
-
 #[cfg(test)]
-mod tests {
-    use slint::Model;
-
-    use super::*;
-    use crate::{
-        preview::Headless,
-        ui::{HomeData, PageData},
-    };
-
-    #[test]
-    fn demo_loads_and_preserves_edits_across_refresh() {
-        let headless = Headless::new(1.0).expect("start the test window");
-        let ui = headless.ui();
-        boot_with_provider(ui, Arc::new(MockProvider::default())).expect("start the mock provider");
-        let backend = ui.global::<Backend>();
-        let session = ui.global::<Session>();
-        let dir = std::env::temp_dir().join(format!("rustnote-test-{}", std::process::id()));
-        std::fs::create_dir_all(&dir).expect("create the test capture directory");
-        let mut frame = Shot::new("frame");
-        frame.settle_ms = 16;
-        headless
-            .capture(&dir, &frame)
-            .expect("size the software window");
-        std::fs::remove_dir_all(&dir).expect("remove the test capture directory");
-
-        backend.invoke_action("setup".into(), "demo".into());
-        assert!(session.get_loading());
-        for _ in 0..240 {
-            headless.advance(16);
-            if !session.get_loading() {
-                break;
-            }
-        }
-        assert!(!session.get_loading());
-        assert!(session.get_error().is_empty());
-        assert_eq!(session.get_name(), "Léa Martin");
-        assert_eq!(ui.global::<HomeData>().get_lessons().row_count(), 5);
-
-        backend.invoke_navigate("homework".into());
-        headless.advance(160);
-        assert_eq!(session.get_destination(), "homework");
-        backend.invoke_action("row".into(), "h1".into());
-        assert_eq!(session.get_sheet().kind, "homework");
-        assert!(!session.get_sheet().checked);
-        backend.invoke_action("detail-primary".into(), "homework".into());
-        assert!(session.get_sheet().checked);
-        backend.invoke_back();
-        assert!(session.get_sheet().kind.is_empty());
-
-        backend.invoke_refresh();
-        assert!(session.get_loading());
-        for _ in 0..240 {
-            headless.advance(16);
-            if !session.get_loading() {
-                break;
-            }
-        }
-        assert!(!session.get_loading());
-        let row = ui
-            .global::<PageData>()
-            .get_rows()
-            .iter()
-            .find(|row| row.id == "h1")
-            .expect("homework row");
-        assert!(row.checked);
-
-        backend.invoke_action("account".into(), "".into());
-        backend.invoke_action("detail-row".into(), "account/parent".into());
-        backend.invoke_action("detail-row".into(), "child/nina".into());
-        assert_eq!(session.get_name(), "Nina Martin");
-        backend.invoke_back();
-        backend.invoke_navigate("settings".into());
-        headless.advance(160);
-        backend.invoke_action("row".into(), "language".into());
-        backend.invoke_action("detail-row".into(), "language/en".into());
-        assert_eq!(session.get_title(), "Settings");
-        assert_eq!(ui.global::<Tr>().get_lang(), "en");
-    }
-}
+mod tests;

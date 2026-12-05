@@ -2,8 +2,13 @@
 
 slint::include_modules!();
 
+thread_local! {
+    static ICONS: std::cell::RefCell<std::collections::HashMap<&'static [u8], slint::Image>> =
+        std::cell::RefCell::default();
+}
+
 pub(crate) fn icon(name: &str) -> slint::Image {
-    let svg: &[u8] = match name {
+    let svg: &'static [u8] = match name {
         "home" => include_bytes!("../../../../ui/icons/home.svg"),
         "calendar" => include_bytes!("../../../../ui/icons/calendar.svg"),
         "checklist" => include_bytes!("../../../../ui/icons/checklist.svg"),
@@ -48,5 +53,11 @@ pub(crate) fn icon(name: &str) -> slint::Image {
         "leaf" => include_bytes!("../../../../ui/icons/leaf.svg"),
         _ => return slint::Image::default(),
     };
-    slint::Image::load_from_svg_data(svg).expect("embedded symbol")
+    ICONS.with(|icons| {
+        icons
+            .borrow_mut()
+            .entry(svg)
+            .or_insert_with(|| slint::Image::load_from_svg_data(svg).expect("embedded symbol"))
+            .clone()
+    })
 }

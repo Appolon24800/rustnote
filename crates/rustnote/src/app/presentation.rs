@@ -1,13 +1,13 @@
 //! Projects provider records into Slint models, keeping formatting in Rust.
 
-use chrono::{Datelike, Days, NaiveDate, Timelike};
-use slint::{Color, ComponentHandle, ModelRc, SharedString, VecModel};
+use chrono::{Datelike, Days, NaiveDate, NaiveDateTime};
+use slint::{Color, ComponentHandle, Model, ModelRc, SharedString, VecModel};
 
 use crate::ui::{
-    icon, App, Choice, Day, Detail, Entry, HomeData, PageData, Point, Session, Slot, WeekData,
+    icon, App, Choice, Day, Detail, Entry, HomeData, PageData, Point, Session, Slot, Tick, WeekData,
 };
 
-use super::{mock, model::*, strings::*, theme, State};
+use super::{model::*, provider::*, strings::*, theme, timetable, Mode, State};
 
 pub const DESTINATIONS: [(&str, &str); 13] = [
     ("home", "home"),
@@ -82,28 +82,35 @@ pub fn nav(ui: &App, state: &State) {
     let selected = state.destination.as_str();
     session.set_destination(selected.into());
     session.set_title(title(selected));
+    let choices = DESTINATIONS
+        .iter()
+        .filter(|(id, _)| state.allowed(id))
+        .map(|(id, glyph)| {
+            let badge = state.data.as_ref().map_or(0, |data| unread(data, id));
+            Choice {
+                key: (*id).into(),
+                label: title(id),
+                icon: icon(glyph),
+                badge: if badge > 0 {
+                    badge.to_string().into()
+                } else {
+                    SharedString::default()
+                },
+            }
+        });
+    let (main, more): (Vec<_>, Vec<_>) = choices.partition(|choice| {
+        matches!(
+            choice.key.as_str(),
+            "home" | "timetable" | "homework" | "grades"
+        )
+    });
     session.set_active_tab(
-        DESTINATIONS
-            .iter()
-            .take(4)
-            .position(|(id, _)| *id == selected)
+        main.iter()
+            .position(|choice| choice.key == selected)
             .map_or(-1, |i| i as i32),
     );
-    let choices = DESTINATIONS.iter().map(|(id, glyph)| {
-        let badge = state.data.as_ref().map_or(0, |data| unread(data, id));
-        Choice {
-            key: (*id).into(),
-            label: title(id),
-            icon: icon(glyph),
-            badge: if badge > 0 {
-                badge.to_string().into()
-            } else {
-                SharedString::default()
-            },
-        }
-    });
-    session.set_tabs(list(choices.clone().take(4)));
-    session.set_destinations(list(choices.skip(4)));
+    session.set_tabs(list(main));
+    session.set_destinations(list(more));
     if let Some((account, student)) = state.identity() {
         session.set_establishment(account.establishment.as_str().into());
         session.set_name(student.name.as_str().into());
@@ -117,6 +124,11 @@ pub fn nav(ui: &App, state: &State) {
                 .collect::<String>()
                 .into(),
         );
+    } else {
+        session.set_establishment(SharedString::default());
+        session.set_name(SharedString::default());
+        session.set_class_name(SharedString::default());
+        session.set_initials(SharedString::default());
     }
 }
 
@@ -127,24 +139,37 @@ pub fn home(ui: &App, state: &State, data: &SchoolData) {
         .and_then(|(_, student)| student.name.split_whitespace().next())
         .unwrap_or_default();
     home.set_greeting(args("greeting", &[("name", name)]));
-    home.set_date(full_date(mock::today()).to_uppercase().into());
+    let now = state.now();
+    let today = now.date();
+    home.set_date(full_date(today).to_uppercase().into());
+    let mut lessons = data
+        .timetable
+        .lessons
+        .iter()
+        .filter(|lesson| lesson.starts.date() == today)
+        .collect::<Vec<_>>();
+    lessons.sort_by_key(|lesson| lesson.starts);
     home.set_lessons(list(
-        data.timetable
-            .iter()
-            .filter(|lesson| lesson.starts.date() == mock::today())
-            .map(|lesson| lesson_row(lesson, true)),
+        lessons
+            .into_iter()
+            .map(|lesson| lesson_row(lesson, &data.timetable, now, true)),
     ));
     home.set_homework(list(
         data.homework
             .iter()
-            .filter(|item| !item.done && item.due >= mock::today())
+            .filter(|item| !item.done && item.due >= today)
             .take(3)
-            .map(homework_row),
+            .map(|item| {
+                homework_row(
+                    item,
+                    today,
+                    state.optimistic_homework.get(&item.id).copied(),
+                )
+            }),
     ));
     let mut latest: Vec<_> = data
         .grades
         .iter()
-        .filter(|grades| grades.period_id == "p1")
         .flat_map(|grades| {
             grades
                 .subjects
@@ -157,11 +182,12 @@ pub fn home(ui: &App, state: &State, data: &SchoolData) {
                 .iter()
                 .map(move |grade| (subject, period, grade))
         })
+        .filter(|(_, _, grade)| grade.date.is_some_and(|date| date <= today))
         .collect();
     latest.sort_by_key(|(_, _, grade)| std::cmp::Reverse(grade.date));
     home.set_grades(list(latest.into_iter().take(3).map(
         |(subject, period, grade)| Entry {
-            value: mark(grade.score, grade.out_of),
+            value: grade_mark(grade),
             ..entry(
                 &format!("{period}/{}", subject.subject.id),
                 "grades",
@@ -170,85 +196,144 @@ pub fn home(ui: &App, state: &State, data: &SchoolData) {
             )
         },
     )));
-    home.set_updates(list([
-        entry(
-            "messages",
-            "message",
-            title("messages"),
-            count("unread-messages", unread(data, "messages")),
-        ),
-        entry(
-            "news",
-            "news",
-            title("news"),
-            count("unread-news", unread(data, "news")),
-        ),
-        entry(
-            "attendance",
-            "attendance",
-            title("attendance"),
-            attendance_summary(&data.attendance),
-        ),
-    ]));
+    let update_summary = |key, available: SharedString| {
+        state
+            .reads
+            .get(&key)
+            .filter(|status| status.freshness.is_none())
+            .map_or(available, |status| {
+                status
+                    .error
+                    .map_or_else(|| t("refreshing"), |error| t(super::error_key(error)))
+            })
+    };
+    home.set_updates(list(
+        [
+            entry(
+                "messages",
+                "message",
+                title("messages"),
+                update_summary(
+                    ReadKey::Messages,
+                    count("unread-messages", unread(data, "messages")),
+                ),
+            ),
+            entry(
+                "news",
+                "news",
+                title("news"),
+                update_summary(ReadKey::News, count("unread-news", unread(data, "news"))),
+            ),
+            entry(
+                "attendance",
+                "attendance",
+                title("attendance"),
+                update_summary(ReadKey::Attendance, attendance_summary(&data.attendance)),
+            ),
+        ]
+        .into_iter()
+        .filter(|row| state.allowed(&row.id)),
+    ));
+    home.set_show_timetable(state.allowed("timetable"));
+    home.set_show_homework(state.allowed("homework"));
+    home.set_show_grades(state.allowed("grades"));
+    let hint = |key, empty| {
+        state.reads.get(&key).map_or_else(
+            || t(empty),
+            |status| {
+                status
+                    .error
+                    .map(|error| t(super::error_key(error)))
+                    .unwrap_or_else(|| {
+                        t(if status.ticket.is_some() && status.freshness.is_none() {
+                            "refreshing"
+                        } else {
+                            empty
+                        })
+                    })
+            },
+        )
+    };
+    home.set_lessons_hint(hint(state.week_key(0), "no-lessons"));
+    home.set_homework_hint(hint(ReadKey::Homework { today }, "empty-homework"));
+    home.set_grades_hint(hint(ReadKey::Grades(None), "empty-grades"));
 }
 
 pub fn week(ui: &App, state: &State, data: &SchoolData) {
     let week = ui.global::<WeekData>();
-    let monday = mock::today() - Days::new(3);
-    let offset = i64::from(state.week) * 7;
-    let first = if offset < 0 {
-        monday - Days::new(offset.unsigned_abs())
-    } else {
-        monday + Days::new(offset.unsigned_abs())
-    };
-    let last = first + Days::new(4);
+    let now = state.now();
+    let first = timetable::week(now.date(), state.week);
+    let weekend = data.timetable.lessons.iter().any(|row| {
+        row.starts.date() >= first + Days::new(5) && row.starts.date() <= first + Days::new(6)
+    }) || state.day > 4;
+    let day_count = if weekend { 7 } else { 5 };
+    let last = first + Days::new(day_count - 1);
     let selected = first + Days::new(state.day as u64);
     week.set_title(args(
         "week-range",
         &[("first", &date(first)), ("last", &date(last))],
     ));
-    week.set_days(list((0..5).map(|i| day(first + Days::new(i)))));
-    week.set_hours(list(
-        ["08:15", "10:15", "11:15", "13:30", "15:30"].map(SharedString::from),
+    week.set_days(list(
+        (0..day_count).map(|i| day(first + Days::new(i), now.date())),
     ));
+    let geometry = timetable::grid(&data.timetable, first, last, now);
+    week.set_grid_available(geometry.is_some());
     week.set_selected_day(state.day as i32);
-    week.set_list_mode(state.day_list);
+    week.set_list_mode(state.day_list || geometry.is_none());
     week.set_selected_date(full_date(selected));
+    let mut rows = data
+        .timetable
+        .lessons
+        .iter()
+        .filter(|item| item.starts.date() == selected)
+        .collect::<Vec<_>>();
+    rows.sort_by_key(|row| row.starts);
     week.set_lessons(list(
-        data.timetable
-            .iter()
-            .filter(|item| item.starts.date() == selected)
-            .map(|item| lesson_row(item, false)),
+        rows.into_iter()
+            .map(|item| lesson_row(item, &data.timetable, now, false)),
     ));
-    week.set_slots(list(
-        data.timetable
-            .iter()
-            .filter(|item| (first..=last).contains(&item.starts.date()))
-            .map(|item| Slot {
-                id: item.id.as_str().into(),
-                title: item.subject.short_name.as_str().into(),
-                room: item.room.as_str().into(),
-                column: item.starts.weekday().num_days_from_monday() as i32,
-                start: match item.starts.hour() {
-                    8 => 0.0,
-                    10 => 1.0,
-                    11 => 2.0,
-                    13 => 3.0,
-                    _ => 4.0,
-                },
-                duration: 0.89,
-                tint: theme::subject_tint(item.subject.color),
-                state: lesson_state(item.status),
-            }),
-    ));
-    week.set_now_at(if state.week == 0 { 1.2 } else { -1.0 });
+    if let Some(grid) = geometry {
+        week.set_hours(list(grid.ticks.into_iter().map(|(at, offset)| Tick {
+            label: time(at),
+            offset,
+        })));
+        week.set_slots(list(grid.lessons.into_iter().map(|position| {
+            Slot {
+                id: position.lesson.id.as_str().into(),
+                title: position.lesson.subject.short_name.as_str().into(),
+                room: position.lesson.room.as_str().into(),
+                label: format!(
+                    "{} · {} · {} · {}",
+                    position.lesson.subject.name,
+                    times(position.lesson, &data.timetable),
+                    position.lesson.room,
+                    t(lesson_key(position.lesson.status))
+                )
+                .into(),
+                column: position.column as i32,
+                start: position.start,
+                duration: position.duration,
+                lane: position.lane as i32,
+                lanes: position.lanes as i32,
+                tint: theme::subject_tint(position.lesson.subject.color),
+                state: lesson_state(position.lesson.status),
+            }
+        })));
+        let (column, offset) = grid.now.unwrap_or((0, -1.0));
+        week.set_now_at(offset);
+        week.set_now_column(column as i32);
+    } else {
+        week.set_hours(ModelRc::default());
+        week.set_slots(ModelRc::default());
+        week.set_now_at(-1.0);
+    }
 }
 
-fn day(date: NaiveDate) -> Day {
+fn day(date: NaiveDate, today: NaiveDate) -> Day {
     Day {
         label: weekday(date, true),
         number: date.day().to_string().into(),
-        today: date == mock::today(),
+        today: date == today,
     }
 }
 
@@ -268,17 +353,22 @@ fn lesson_key(status: LessonStatus) -> &'static str {
     }
 }
 
-fn times(item: &Lesson) -> String {
-    format!(
-        "{} · {}",
-        item.starts.format("%H:%M"),
-        item.ends.format("%H:%M")
+fn times(item: &Lesson, grid: &Timetable) -> SharedString {
+    let start = time(item.starts.time());
+    timetable::lesson_end(item, grid).map_or_else(
+        || start.clone(),
+        |end| {
+            args(
+                "lesson-time-range",
+                &[("start", &start), ("end", &time(end.time()))],
+            )
+        },
     )
 }
 
-fn lesson_row(item: &Lesson, timeline: bool) -> Entry {
-    let current = item.starts <= mock::now()
-        && mock::now() < item.ends
+fn lesson_row(item: &Lesson, grid: &Timetable, now: NaiveDateTime, timeline: bool) -> Entry {
+    let current = item.starts <= now
+        && timetable::lesson_end(item, grid).is_some_and(|end| now < end)
         && item.status != LessonStatus::Cancelled;
     let tag = if current {
         t("in-progress")
@@ -289,7 +379,7 @@ fn lesson_row(item: &Lesson, timeline: bool) -> Entry {
     };
     Entry {
         value: if timeline {
-            item.starts.format("%H:%M").to_string().into()
+            time(item.starts.time())
         } else {
             SharedString::default()
         },
@@ -307,24 +397,30 @@ fn lesson_row(item: &Lesson, timeline: bool) -> Entry {
             if timeline {
                 format!("{} · {}", item.room, item.teacher)
             } else {
-                format!("{} · {} · {}", times(item), item.room, item.teacher)
+                format!("{} · {} · {}", times(item, grid), item.room, item.teacher)
             },
         )
     }
 }
 
 fn files(attachments: &[Attachment]) -> ModelRc<Entry> {
-    list(
-        attachments
-            .iter()
-            .map(|item| entry(&item.url, "file", &item.name, "")),
-    )
+    list(attachments.iter().map(file_row))
 }
 
-pub fn lesson_detail(lesson: &Lesson) -> Detail {
+fn file_row(item: &Attachment) -> Entry {
+    let id = item.reference.as_ref().map(|id| format!("attachment/{id}"));
+    entry(id.as_deref().unwrap_or(&item.url), "file", &item.name, "")
+}
+
+pub fn lesson_detail(lesson: &Lesson, grid: &Timetable) -> Detail {
     Detail {
         subtitle: t(lesson_key(lesson.status)),
-        summary: format!("{} · {}", full_date(lesson.starts.date()), times(lesson)).into(),
+        summary: format!(
+            "{} · {}",
+            full_date(lesson.starts.date()),
+            times(lesson, grid)
+        )
+        .into(),
         body: lesson.content.as_str().into(),
         tint: theme::subject_tint(lesson.subject.color),
         rows: list([
@@ -336,66 +432,142 @@ pub fn lesson_detail(lesson: &Lesson) -> Detail {
     }
 }
 
-fn due(item: &Homework) -> SharedString {
-    if item.due < mock::today() {
+fn due(item: &Homework, today: NaiveDate) -> SharedString {
+    if item.due < today {
         t("overdue")
-    } else if item.due == mock::today() {
+    } else if item.due == today {
         t("today")
-    } else if item.due == mock::today() + Days::new(1) {
+    } else if item.due == today + Days::new(1) {
         t("tomorrow")
     } else {
         full_date(item.due)
     }
 }
 
-fn homework_row(item: &Homework) -> Entry {
+fn homework_row(item: &Homework, today: NaiveDate, pending: Option<bool>) -> Entry {
     Entry {
-        checked: item.done,
-        tag: if item.done {
+        checked: pending.unwrap_or(item.done),
+        pending: pending.is_some(),
+        tag: if pending.is_some() {
+            t("write-pending")
+        } else if item.done {
             t("done")
         } else {
             SharedString::default()
         },
         tint: theme::subject_tint(item.subject.color),
-        state: i32::from(!item.done && item.due < mock::today()) * 2,
+        state: i32::from(!item.done && item.due < today) * 2,
         ..entry(&item.id, "checklist", &item.title, &item.subject.name)
     }
 }
 
-pub fn homework_detail(item: &Homework) -> Detail {
+pub(super) fn update_homework(ui: &App, state: &State, id: &str) {
+    let Some(data) = &state.data else { return };
+    if state.destination != "homework" {
+        return;
+    }
+    let page = ui.global::<PageData>();
+    let rows = page.get_rows();
+    let Some(item) = data.homework.iter().find(|row| row.id == id) else {
+        return;
+    };
+    let Some((index, old)) = rows.iter().enumerate().find(|(_, row)| row.id == id) else {
+        return;
+    };
+    rows.set_row_data(
+        index,
+        Entry {
+            group: old.group,
+            ..homework_row(
+                item,
+                state.today(),
+                state.optimistic_homework.get(id).copied(),
+            )
+        },
+    );
+}
+
+pub fn homework_detail(item: &Homework, pending: Option<bool>, can_write: bool) -> Detail {
     Detail {
         subtitle: item.subject.name.as_str().into(),
         summary: full_date(item.due),
         body: item.description.as_str().into(),
-        checked: item.done,
-        action: t(if item.done {
-            "mark-undone"
+        checked: pending.unwrap_or(item.done),
+        pending: pending.is_some(),
+        action: if !can_write {
+            SharedString::default()
         } else {
-            "mark-done"
-        }),
+            t(if pending.is_some() {
+                "write-pending"
+            } else if item.done {
+                "mark-undone"
+            } else {
+                "mark-done"
+            })
+        },
         tint: theme::subject_tint(item.subject.color),
         attachments: files(&item.attachments),
         ..detail("homework", "checklist", &item.title)
     }
 }
 
-fn mark(score: f32, out_of: f32) -> SharedString {
-    format!("{} / {}", number(score, 1), number(out_of, 0)).into()
+fn mark(score: f32, scale: Option<f32>) -> SharedString {
+    let score = decimal(score);
+    scale
+        .filter(|scale| scale.is_finite() && *scale > 0.0)
+        .map_or_else(
+            || score.clone(),
+            |scale| {
+                args(
+                    "grade-mark",
+                    &[("score", &score), ("scale", &decimal(scale))],
+                )
+            },
+        )
 }
 
-fn class_mark(value: f32) -> SharedString {
-    args("class-average", &[("value", &number(value, 1))])
+fn grade_mark(grade: &Grade) -> SharedString {
+    match grade.mark {
+        GradeMark::Score(score) if score.is_finite() => mark(score, grade.out_of),
+        GradeMark::Missing => t("grade-missing"),
+        GradeMark::Absent => t("grade-absent"),
+        GradeMark::Excused => t("grade-excused"),
+        GradeMark::Ungraded | GradeMark::Score(_) => t("grade-ungraded"),
+    }
 }
 
-fn stats(average: &Average, coefficient: f32) -> SharedString {
-    args(
-        "mark-stats",
-        &[
-            ("min", &number(average.min, 1)),
-            ("max", &number(average.max, 1)),
-            ("coef", &number(coefficient, 0)),
-        ],
-    )
+fn class_mark(value: Option<f32>, scale: Option<f32>) -> SharedString {
+    value
+        .filter(|value| value.is_finite())
+        .map_or_else(SharedString::default, |value| {
+            args("class-average", &[("value", &mark(value, scale))])
+        })
+}
+
+fn joined(parts: impl IntoIterator<Item = SharedString>) -> SharedString {
+    parts
+        .into_iter()
+        .filter(|part| !part.is_empty())
+        .map(|part| part.to_string())
+        .collect::<Vec<_>>()
+        .join(" · ")
+        .into()
+}
+
+fn statistic(key: &str, value: Option<f32>) -> SharedString {
+    value
+        .filter(|value| value.is_finite())
+        .map_or_else(SharedString::default, |value| {
+            args(key, &[("value", &decimal(value))])
+        })
+}
+
+fn stats(average: &Average, coefficient: Option<f32>) -> SharedString {
+    joined([
+        statistic("mark-minimum", average.min),
+        statistic("mark-maximum", average.max),
+        statistic("grade-weight", coefficient),
+    ])
 }
 
 fn delta(value: f32) -> SharedString {
@@ -409,34 +581,56 @@ fn delta(value: f32) -> SharedString {
 }
 
 pub fn grade_detail(item: &SubjectGrades) -> Detail {
-    let count = item.grades.len().max(2) - 1;
-    let points = item
-        .grades
+    let mut grades = item.grades.iter().collect::<Vec<_>>();
+    grades.sort_by_key(|row| std::cmp::Reverse(row.date));
+    let mut chart = grades
         .iter()
-        .rev()
+        .filter(|grade| grade.date.is_some())
+        .filter_map(|grade| match (grade.mark, grade.out_of) {
+            (GradeMark::Score(score), Some(scale))
+                if score.is_finite() && scale.is_finite() && scale > 0.0 =>
+            {
+                Some((score, scale))
+            }
+            _ => None,
+        })
+        .take(12)
+        .collect::<Vec<_>>();
+    chart.reverse();
+    let count = chart.len().max(2) - 1;
+    let points = chart
+        .into_iter()
         .enumerate()
-        .map(|(i, grade)| Point {
+        .map(|(i, (score, scale))| Point {
             x: 8.0 + 84.0 * i as f32 / count as f32,
-            y: 96.0 - 84.0 * (grade.score / grade.out_of).clamp(0.0, 1.0),
-            label: number(grade.score, 1),
+            y: 96.0 - 84.0 * (score / scale).clamp(0.0, 1.0),
+            label: decimal(score),
         });
     Detail {
         subtitle: t("tab-grades"),
-        summary: format!(
-            "{} · {}",
-            mark(item.average.student, 20.0),
-            class_mark(item.average.class)
-        )
-        .into(),
+        summary: joined([
+            item.average
+                .student
+                .map_or_else(SharedString::default, |score| {
+                    mark(score, item.average.scale)
+                }),
+            class_mark(item.average.class, item.average.scale),
+        ]),
         points: list(points),
-        rows: list(item.grades.iter().map(|grade| Entry {
-            meta: grade.comment.as_str().into(),
-            value: mark(grade.score, grade.out_of),
+        rows: list(grades.into_iter().map(|grade| Entry {
+            meta: joined([
+                grade.comment.as_str().into(),
+                statistic("grade-weight", grade.coefficient),
+            ]),
+            value: grade_mark(grade),
             ..entry(
                 "",
                 "grades",
                 &grade.title,
-                format!("{} · {}", date(grade.date), class_mark(grade.class_average)),
+                joined([
+                    grade.date.map_or_else(SharedString::default, date),
+                    class_mark(grade.class_average, grade.out_of),
+                ]),
             )
         })),
         ..detail("grade", "grades", &item.subject.name)
@@ -468,9 +662,12 @@ fn attendance_summary(data: &Attendance) -> SharedString {
     args(
         "attendance-count",
         &[
-            ("absences", &data.absences.len().to_string()),
-            ("delays", &data.delays.len().to_string()),
-            ("punishments", &data.punishments.len().to_string()),
+            ("absences", &count("absence-count", data.absences.len())),
+            ("delays", &count("delay-count", data.delays.len())),
+            (
+                "punishments",
+                &count("punishment-count", data.punishments.len()),
+            ),
         ],
     )
 }
@@ -485,10 +682,12 @@ fn attendance_entries(data: &Attendance, filter: usize) -> Vec<(NaiveDate, Entry
         entries.extend(data.absences.iter().map(|item| {
             let date = item.starts.date();
             let label = t("absence");
-            let hours = format!(
-                "{} · {}",
-                item.starts.format("%H:%M"),
-                item.ends.format("%H:%M")
+            let hours = args(
+                "lesson-time-range",
+                &[
+                    ("start", &time(item.starts.time())),
+                    ("end", &time(item.ends.time())),
+                ],
             );
             (
                 date,
@@ -558,32 +757,34 @@ pub fn attendance_detail(data: &Attendance, id: &str) -> Option<Detail> {
         .map(|(_, _, detail)| detail)
 }
 
-pub fn discussion_detail(item: &Discussion) -> Detail {
+pub fn discussion_detail(item: &Discussion, can_reply: bool, show_files: bool) -> Detail {
     let rows = item.messages.iter().flat_map(|message| {
         let sent = format!(
             "{} · {}",
             date(message.sent_at.date()),
-            message.sent_at.format("%H:%M")
+            time(message.sent_at.time())
         );
         std::iter::once(Entry {
             title: message.author.as_str().into(),
             subtitle: message.body.as_str().into(),
             meta: sent.into(),
-            state: if message.outgoing { 3 } else { 1 },
+            bubble: true,
+            outgoing: message.outgoing,
             ..Default::default()
         })
         .chain(
             message
                 .attachments
                 .iter()
-                .map(|item| entry(&item.url, "file", &item.name, "")),
+                .filter(move |_| show_files)
+                .map(file_row),
         )
     });
     Detail {
         subtitle: t("tab-messages"),
         summary: item.correspondent.as_str().into(),
         rows: list(rows),
-        action: if item.closed {
+        action: if item.closed || !can_reply {
             SharedString::default()
         } else {
             t("reply")
@@ -592,13 +793,19 @@ pub fn discussion_detail(item: &Discussion) -> Detail {
     }
 }
 
-pub fn article(item: &Information) -> Detail {
+pub fn article(item: &Information, can_vote: bool, pending: bool) -> Detail {
     let mut rows = Vec::new();
     if let Some(survey) = &item.survey {
         rows.push(Entry {
             group: t("survey"),
             title: survey.question.as_str().into(),
-            subtitle: t("survey-hint"),
+            subtitle: if pending {
+                t("write-pending")
+            } else if can_vote {
+                t("survey-hint")
+            } else {
+                SharedString::default()
+            },
             ..glyph("poll")
         });
         rows.extend(survey.options.iter().enumerate().map(|(i, option)| Entry {
@@ -607,7 +814,16 @@ pub fn article(item: &Information) -> Detail {
             } else {
                 SharedString::default()
             },
-            ..entry(&format!("vote-{i}"), "poll", option, "")
+            ..entry(
+                &if can_vote && !pending {
+                    format!("vote-{i}")
+                } else {
+                    String::new()
+                },
+                "poll",
+                option,
+                "",
+            )
         }));
     }
     Detail {
@@ -621,44 +837,54 @@ pub fn article(item: &Information) -> Detail {
     }
 }
 
-pub fn report_detail(item: &Report) -> Detail {
+fn period_label(item: &Period) -> SharedString {
+    item.label
+        .as_deref()
+        .map_or_else(|| t(&item.name_key), SharedString::from)
+}
+
+pub fn report_detail(item: &Report, period: Option<&Period>, files_allowed: bool) -> Detail {
     Detail {
         subtitle: t("tab-reports"),
-        summary: item.published.map_or_else(
-            || t("unpublished"),
+        summary: item.published_on.map_or_else(
+            || t("published"),
             |day| args("published-on", &[("date", &date(day))]),
         ),
         body: item.comment.as_str().into(),
-        rows: list(item.subjects.iter().map(|subject| Entry {
-            group: subject.subject.name.as_str().into(),
-            meta: subject.comment.as_str().into(),
-            value: mark(subject.average.student, 20.0),
-            ..entry(
-                "",
-                "report",
-                &subject.teacher,
-                format!(
-                    "{} · {}",
-                    class_mark(subject.average.class),
-                    count("absent-hours", subject.absent_hours)
-                ),
-            )
+        rows: list(item.subjects.iter().map(|subject| {
+            Entry {
+                group: subject.subject.name.as_str().into(),
+                meta: subject.comment.as_str().into(),
+                value: subject
+                    .average
+                    .student
+                    .map_or_else(SharedString::default, |score| {
+                        mark(score, subject.average.scale)
+                    }),
+                ..entry(
+                    "",
+                    "report",
+                    &subject.teacher,
+                    joined([
+                        class_mark(subject.average.class, subject.average.scale),
+                        subject
+                            .absent_hours
+                            .map_or_else(SharedString::default, |hours| {
+                                count("absent-hours", hours)
+                            }),
+                    ]),
+                )
+            }
         })),
-        action: item
-            .document
-            .as_ref()
-            .map_or_else(SharedString::default, |_| t("download-report")),
+        action: if files_allowed && item.document.is_some() {
+            t("download-report")
+        } else {
+            SharedString::default()
+        },
         ..detail(
             "report",
             "report",
-            t(&format!(
-                "term-{}",
-                match item.period_id.as_str() {
-                    "p0" => "one",
-                    "p1" => "two",
-                    _ => "three",
-                }
-            )),
+            period.map_or_else(|| t("tab-reports"), period_label),
         )
     }
 }
@@ -699,7 +925,14 @@ pub fn page(ui: &App, state: &State, data: &SchoolData) {
     );
     scene.set_description(t(&format!("intro-{dest}")));
     scene.set_filter(state.filter as i32);
-    scene.set_period(state.selected_period() as i32);
+    let selected_tab = state.period_tab();
+    let selected_period = selected_tab.and_then(|tab| state.period(tab));
+    let period_options = selected_tab.map_or(&[] as &[Period], |tab| state.period_options(tab));
+    scene.set_period(
+        selected_period
+            .and_then(|p| period_options.iter().position(|row| row.id == p.id))
+            .map_or(-1, |index| index as i32),
+    );
     scene.set_day(state.menu_day as i32);
     scene.set_summary(SharedString::default());
     scene.set_summary_meta(SharedString::default());
@@ -707,18 +940,14 @@ pub fn page(ui: &App, state: &State, data: &SchoolData) {
     scene.set_summary_value(SharedString::default());
     scene.set_days(ModelRc::default());
     scene.set_levels(ModelRc::default());
-    scene.set_periods(if matches!(dest, "grades" | "skills" | "reports") {
-        list(data.periods.iter().map(|period| Choice {
-            key: period.id.as_str().into(),
-            label: t(&period.name_key),
-            ..Default::default()
-        }))
-    } else {
-        ModelRc::default()
-    });
+    scene.set_periods(list(period_options.iter().map(|period| Choice {
+        key: period.id.as_str().into(),
+        label: period_label(period),
+        ..Default::default()
+    })));
     let filters: &[&str] = match dest {
         "homework" => &["all", "to-do", "done"],
-        "attendance" => &["all", "tab-attendance", "delays", "punishments"],
+        "attendance" => &["all", "absences", "delays", "punishments"],
         "messages" => &["all", "unread", "read"],
         "news" => &[
             "all",
@@ -732,10 +961,7 @@ pub fn page(ui: &App, state: &State, data: &SchoolData) {
         label: t(key),
         ..Default::default()
     })));
-    let period = data
-        .periods
-        .get(state.selected_period())
-        .map_or("", |period| &period.id);
+    let period = selected_period.map_or("", |period| &period.id);
     let rows = match dest {
         "homework" => {
             let due_count = data.homework.iter().filter(|item| !item.done).count();
@@ -749,7 +975,17 @@ pub fn page(ui: &App, state: &State, data: &SchoolData) {
                         2 => item.done,
                         _ => true,
                     })
-                    .map(|item| (item.due, due(item), homework_row(item))),
+                    .map(|item| {
+                        (
+                            item.due,
+                            due(item, state.today()),
+                            homework_row(
+                                item,
+                                state.today(),
+                                state.optimistic_homework.get(&item.id).copied(),
+                            ),
+                        )
+                    }),
             )
         }
         "grades" => data
@@ -758,22 +994,40 @@ pub fn page(ui: &App, state: &State, data: &SchoolData) {
             .find(|item| item.period_id == period)
             .map_or_else(Vec::new, |grades| {
                 scene.set_summary(t("overall-average"));
-                scene.set_summary_value(mark(grades.average.student, 20.0));
-                scene.set_summary_meta(class_mark(grades.average.class));
-                scene.set_summary_tag(delta(grades.average.change));
+                scene.set_summary_value(
+                    grades
+                        .average
+                        .student
+                        .map_or_else(SharedString::default, |score| {
+                            mark(score, grades.average.scale)
+                        }),
+                );
+                scene.set_summary_meta(class_mark(grades.average.class, grades.average.scale));
+                scene.set_summary_tag(
+                    grades
+                        .average
+                        .change
+                        .map_or_else(SharedString::default, delta),
+                );
                 grades
                     .subjects
                     .iter()
                     .map(|item| Entry {
-                        value: number(item.average.student, 1),
-                        tag: delta(item.average.change),
+                        value: item
+                            .average
+                            .student
+                            .map_or_else(SharedString::default, decimal),
+                        tag: item
+                            .average
+                            .change
+                            .map_or_else(SharedString::default, delta),
                         meta: stats(&item.average, item.coefficient),
                         tint: theme::subject_tint(item.subject.color),
                         ..entry(
                             &format!("{period}/{}", item.subject.id),
                             "grades",
                             &item.subject.name,
-                            class_mark(item.average.class),
+                            class_mark(item.average.class, item.average.scale),
                         )
                     })
                     .collect()
@@ -781,6 +1035,7 @@ pub fn page(ui: &App, state: &State, data: &SchoolData) {
         "skills" => {
             let mut distribution = [0; 4];
             let mut groups: Vec<(&Subject, [i32; 4])> = Vec::new();
+            let mut indices = std::collections::HashMap::new();
             for evaluation in data
                 .evaluations
                 .iter()
@@ -788,16 +1043,11 @@ pub fn page(ui: &App, state: &State, data: &SchoolData) {
             {
                 let level = evaluation.level.index();
                 distribution[level] += 1;
-                if let Some((_, counts)) = groups
-                    .iter_mut()
-                    .find(|(subject, _)| subject.id == evaluation.subject.id)
-                {
-                    counts[level] += 1;
-                } else {
-                    let mut counts = [0; 4];
-                    counts[level] = 1;
-                    groups.push((&evaluation.subject, counts));
-                }
+                let index = *indices.entry(&evaluation.subject.id).or_insert_with(|| {
+                    groups.push((&evaluation.subject, [0; 4]));
+                    groups.len() - 1
+                });
+                groups[index].1[level] += 1;
             }
             scene.set_summary(t("level-distribution"));
             scene.set_levels(list(distribution));
@@ -824,7 +1074,12 @@ pub fn page(ui: &App, state: &State, data: &SchoolData) {
                         .collect::<Vec<_>>()
                         .join(" · ")
                         .into(),
-                    ..entry(&subject.id, "skills", &subject.name, "")
+                    ..entry(
+                        &format!("{period}/{}", subject.id),
+                        "skills",
+                        &subject.name,
+                        "",
+                    )
                 })
                 .collect()
         }
@@ -833,32 +1088,38 @@ pub fn page(ui: &App, state: &State, data: &SchoolData) {
             .iter()
             .find(|item| item.period_id == period)
             .map_or_else(Vec::new, |item| {
-                scene.set_summary(t(if item.published.is_some() {
+                scene.set_summary(t(if item.published {
                     "published"
                 } else {
                     "unpublished"
                 }));
-                if let Some(day) = item.published {
-                    scene.set_summary_meta(args("published-on", &[("date", &date(day))]));
-                    let mut rows = vec![entry(
-                        "report",
-                        "download",
-                        t("view-report"),
-                        t("download-hint"),
-                    )];
-                    rows.extend(item.subjects.iter().map(|subject| Entry {
-                        value: number(subject.average.student, 1),
-                        meta: subject.comment.as_str().into(),
-                        ..entry(
-                            "report",
-                            "report",
-                            &subject.subject.name,
-                            format!(
-                                "{} · {}",
-                                class_mark(subject.average.class),
-                                count("absent-hours", subject.absent_hours)
-                            ),
-                        )
+                if item.published {
+                    if let Some(day) = item.published_on {
+                        scene.set_summary_meta(args("published-on", &[("date", &date(day))]));
+                    }
+                    let mut rows =
+                        vec![entry(period, "report", t("view-report"), t("tab-reports"))];
+                    rows.extend(item.subjects.iter().map(|subject| {
+                        Entry {
+                            value: subject
+                                .average
+                                .student
+                                .map_or_else(SharedString::default, decimal),
+                            meta: subject.comment.as_str().into(),
+                            ..entry(
+                                period,
+                                "report",
+                                &subject.subject.name,
+                                joined([
+                                    class_mark(subject.average.class, subject.average.scale),
+                                    subject
+                                        .absent_hours
+                                        .map_or_else(SharedString::default, |hours| {
+                                            count("absent-hours", hours)
+                                        }),
+                                ]),
+                            )
+                        }
                     }));
                     rows
                 } else {
@@ -875,43 +1136,47 @@ pub fn page(ui: &App, state: &State, data: &SchoolData) {
                     .map(|(day, item, _)| (day, full_date(day), item)),
             )
         }
-        "messages" => data
-            .discussions
-            .iter()
-            .filter(|thread| {
-                (state.filter == 0 || (thread.unread > 0) == (state.filter == 1))
-                    && format!("{} {}", thread.subject, thread.correspondent)
-                        .to_lowercase()
-                        .contains(&state.query.to_lowercase())
-            })
-            .map(|thread| {
-                let recent = thread.messages.last();
-                Entry {
-                    meta: recent
-                        .map_or_else(SharedString::default, |item| item.body.as_str().into()),
-                    tag: if thread.unread > 0 {
-                        thread.unread.to_string().into()
-                    } else {
-                        SharedString::default()
-                    },
-                    state: if thread.unread > 0 { 3 } else { 0 },
-                    ..entry(
-                        &thread.id,
-                        "message",
-                        &thread.subject,
-                        if let Some(message) = recent {
-                            format!(
-                                "{} · {}",
-                                thread.correspondent,
-                                date(message.sent_at.date())
-                            )
+        "messages" => {
+            let query = state.query.to_lowercase();
+            data.discussions
+                .iter()
+                .filter(|thread| {
+                    (state.filter == 0 || (thread.unread > 0) == (state.filter == 1))
+                        && (query.is_empty()
+                            || state
+                                .discussion_search
+                                .get(&thread.id)
+                                .is_some_and(|text| text.contains(&query)))
+                })
+                .map(|thread| {
+                    let recent = thread.messages.last();
+                    Entry {
+                        meta: recent
+                            .map_or_else(SharedString::default, |item| item.body.as_str().into()),
+                        tag: if thread.unread > 0 {
+                            thread.unread.to_string().into()
                         } else {
-                            thread.correspondent.clone()
+                            SharedString::default()
                         },
-                    )
-                }
-            })
-            .collect(),
+                        state: if thread.unread > 0 { 3 } else { 0 },
+                        ..entry(
+                            &thread.id,
+                            "message",
+                            &thread.subject,
+                            if let Some(message) = recent {
+                                format!(
+                                    "{} · {}",
+                                    thread.correspondent,
+                                    date(message.sent_at.date())
+                                )
+                            } else {
+                                thread.correspondent.clone()
+                            },
+                        )
+                    }
+                })
+                .collect()
+        }
         "news" => data
             .information
             .iter()
@@ -948,7 +1213,9 @@ pub fn page(ui: &App, state: &State, data: &SchoolData) {
             })
             .collect(),
         "menus" => {
-            scene.set_days(list(data.menus.iter().map(|item| day(item.date))));
+            scene.set_days(list(
+                data.menus.iter().map(|item| day(item.date, state.today())),
+            ));
             data.menus
                 .get(state.menu_day)
                 .map_or_else(Vec::new, |item| {
@@ -988,13 +1255,17 @@ pub fn page(ui: &App, state: &State, data: &SchoolData) {
             .flat_map(|teacher| {
                 teacher.subjects.iter().map(|subject| Entry {
                     group: subject.name.as_str().into(),
-                    tag: if teacher.can_message {
+                    tag: if teacher.can_message && state.can_write(WriteKind::Send) {
                         t("write-message")
                     } else {
                         SharedString::default()
                     },
                     ..entry(
-                        &teacher.id,
+                        if teacher.can_message && state.can_write(WriteKind::Send) {
+                            &teacher.id
+                        } else {
+                            ""
+                        },
                         "person",
                         &teacher.name,
                         if teacher.head_teacher {
@@ -1019,7 +1290,7 @@ pub fn page(ui: &App, state: &State, data: &SchoolData) {
                             "",
                             "person",
                             t("birthday"),
-                            format!("{} {}", date(student.birthday), student.birthday.year()),
+                            date_with_year(student.birthday),
                         ),
                         "identity-card",
                     ),
@@ -1042,6 +1313,24 @@ pub fn page(ui: &App, state: &State, data: &SchoolData) {
         "settings" => settings(state),
         _ => vec![],
     };
+    scene.set_empty_description(t(if dest == "reports" {
+        "unpublished-description"
+    } else if state.filter != 0 || !state.query.is_empty() {
+        "empty-description"
+    } else {
+        match dest {
+            "homework" => "empty-homework",
+            "grades" => "empty-grades",
+            "skills" => "empty-skills",
+            "attendance" => "empty-attendance",
+            "messages" => "empty-messages",
+            "news" => "empty-news",
+            "menus" => "empty-menus",
+            "teachers" => "empty-teachers",
+            _ => "empty-records",
+        }
+    }));
+    scene.set_can_reset(state.filter != 0 || !state.query.is_empty());
     scene.set_rows(list(rows));
 }
 
@@ -1065,9 +1354,10 @@ fn settings(state: &State) -> Vec<Entry> {
             "seed",
             "sun",
             t("colour"),
-            t(state.appearance.seed.map_or("wallpaper", |index| {
-                ["seed-blue", "seed-green", "seed-purple", "seed-terracotta"][index]
-            })),
+            t(state.appearance.seed.map_or_else(
+                || wallpaper_label(state),
+                |index| ["seed-blue", "seed-green", "seed-purple", "seed-terracotta"][index],
+            )),
         ),
         Entry {
             toggle: true,
@@ -1088,40 +1378,6 @@ fn settings(state: &State) -> Vec<Entry> {
             ),
             "preferences",
         ),
-        entry(
-            "notifications",
-            "bell",
-            t("notifications"),
-            t("notifications-hint"),
-        ),
-        entry(
-            "interval",
-            "refresh",
-            t("sync-interval"),
-            count("minutes", state.sync_interval),
-        ),
-        group(
-            Entry {
-                toggle: true,
-                checked: state.biometric,
-                ..entry(
-                    "biometric",
-                    "lock",
-                    t("biometric"),
-                    switches(state.biometric),
-                )
-            },
-            "privacy",
-        ),
-        group(
-            entry(
-                "cache",
-                "bin",
-                t("clear-cache"),
-                args("cache-size", &[("value", &number(state.cache_size(), 0))]),
-            ),
-            "data",
-        ),
         group(
             entry(
                 "about",
@@ -1134,39 +1390,45 @@ fn settings(state: &State) -> Vec<Entry> {
     ]
 }
 
+fn wallpaper_label(state: &State) -> &'static str {
+    if state.services.accent_color_argb().is_some() {
+        "wallpaper"
+    } else {
+        "wallpaper-unavailable"
+    }
+}
+
 pub fn accounts(state: &State, manage: bool) -> Detail {
     let mut rows = Vec::new();
-    if let Some(data) = &state.data {
-        rows.extend(data.accounts.iter().map(|account| Entry {
-            tag: if account.id == state.account {
-                t("selected")
-            } else {
-                SharedString::default()
-            },
-            ..entry(
-                &format!("account/{}", account.id),
-                if account.parent { "people" } else { "person" },
-                account.login.as_deref().map_or_else(
-                    || account.name.clone(),
-                    |login| format!("{} · {login}", account.name),
-                ),
-                format!(
-                    "{} · {}",
-                    account.establishment,
-                    t(if account.parent { "parent" } else { "student" })
-                ),
-            )
-        }));
-    }
-    if let Some((account, active_child)) = state.identity() {
-        if account.parent {
+    rows.extend(state.roster.iter().map(|account| Entry {
+        tag: if account.id == state.account {
+            t("selected")
+        } else {
+            SharedString::default()
+        },
+        ..entry(
+            &format!("account/{}", account.id),
+            if account.parent { "people" } else { "person" },
+            account.login.as_deref().map_or_else(
+                || account.name.clone(),
+                |login| format!("{} · {login}", account.name),
+            ),
+            format!(
+                "{} · {}",
+                account.establishment,
+                t(if account.parent { "parent" } else { "student" })
+            ),
+        )
+    }));
+    if let Some(account) = state.account_info() {
+        if account.parent || state.scope.is_none() {
             rows.extend(account.children.iter().enumerate().map(|(i, child)| Entry {
                 group: if i == 0 {
                     t("children")
                 } else {
                     SharedString::default()
                 },
-                tag: if child.id == active_child.id {
+                tag: if child.id == state.child {
                     t("selected")
                 } else {
                     SharedString::default()
@@ -1179,7 +1441,7 @@ pub fn accounts(state: &State, manage: bool) -> Detail {
                 )
             }));
         }
-        if manage {
+        if manage && state.mode != Mode::Production {
             rows.push(group(
                 entry(
                     "default-account",
@@ -1203,7 +1465,16 @@ pub fn accounts(state: &State, manage: bool) -> Detail {
     }
     Detail {
         rows: list(rows),
-        action: t("add-account"),
+        summary: if state.scope.is_none() && state.account_info().is_some() {
+            t("select-child")
+        } else {
+            SharedString::default()
+        },
+        action: if state.provider.can_connect() {
+            t("add-account")
+        } else {
+            SharedString::default()
+        },
         ..detail(
             "account",
             "people",
@@ -1221,14 +1492,6 @@ pub fn settings_detail(state: &State, key: &str) -> Option<Detail> {
             "seed-green",
             "seed-purple",
             "seed-terracotta",
-        ],
-        "interval" => &["15", "30", "60"],
-        "notifications" => &[
-            "tab-homework",
-            "tab-grades",
-            "tab-messages",
-            "tab-news",
-            "tab-attendance",
         ],
         "language" => &["fr", "it", "en", "es"],
         "about" => {
@@ -1256,7 +1519,6 @@ pub fn settings_detail(state: &State, key: &str) -> Option<Detail> {
     };
     let label = match key {
         "seed" => "colour",
-        "interval" => "sync-interval",
         _ => key,
     };
     Some(Detail {
@@ -1264,20 +1526,17 @@ pub fn settings_detail(state: &State, key: &str) -> Option<Detail> {
             let active = match key {
                 "theme" => state.appearance.mode == i,
                 "seed" => state.appearance.seed.map_or(0, |i| i + 1) == i,
-                "interval" => state.sync_interval.to_string() == *option,
-                "notifications" => state.notifications[i],
                 "language" => pronote_i18n::locale().id == *option,
                 _ => false,
             };
             let text = match key {
-                "interval" => count("minutes", option),
                 "language" => pronote_i18n::LOCALES[i].name.into(),
+                "seed" if *option == "wallpaper" => t(wallpaper_label(state)),
                 _ => t(option),
             };
             Entry {
-                toggle: key == "notifications",
                 checked: active,
-                tag: if active && key != "notifications" {
+                tag: if active {
                     t("selected")
                 } else {
                     SharedString::default()
@@ -1290,7 +1549,7 @@ pub fn settings_detail(state: &State, key: &str) -> Option<Detail> {
 }
 
 pub fn document(data: &SchoolData, url: &str) -> Option<Detail> {
-    let course_documents = data.timetable.iter().flat_map(|item| {
+    let course_documents = data.timetable.lessons.iter().flat_map(|item| {
         item.attachments
             .iter()
             .map(move |file| (file, item.content.as_str()))

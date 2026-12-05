@@ -4918,11 +4918,14 @@ dependencies = [
  "pronote-i18n",
  "pronote-protocol",
  "pronote-store",
+ "reqwest",
  "serde",
  "serde_json",
  "slint",
  "slint-build",
+ "thiserror 2.0.21",
  "tokio",
+ "url",
 ]
 
 [[package]]

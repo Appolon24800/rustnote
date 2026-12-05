@@ -8,9 +8,9 @@ tab-grades = Notes
 tab-more = Plus
 tab-skills = Compétences
 tab-reports = Bulletins
-tab-attendance = Absences
-tab-messages = Messagerie
-tab-news = Actualités
+tab-attendance = Vie scolaire
+tab-messages = Discussions
+tab-news = Informations et sondages
 tab-menus = Menus
 tab-teachers = Équipe pédagogique
 tab-identity = Informations personnelles
@@ -23,9 +23,17 @@ view-timetable = Voir l'emploi du temps
 today-lessons = Cours du jour
 next-homework = À faire bientôt
 latest-grades = Dernières notes
-school-updates = Vie du lycée
-unread-messages = { $count } messages non lus
-unread-news = { $count } actualités non lues
+school-updates = Vie de l'établissement
+unread-messages = { $plural ->
+    [zero] Aucun message non lu
+    [one] { $count } message non lu
+   *[other] { $count } messages non lus
+    }
+unread-news = { $plural ->
+    [zero] Aucune information non lue
+    [one] { $count } information non lue
+   *[other] { $count } informations non lues
+    }
 refresh = Actualiser
 retry = Réessayer
 empty-title = Aucun résultat
@@ -44,7 +52,7 @@ next-week = Semaine suivante
 week-grid = Vue semaine
 day-list = Vue jour
 no-lessons = Aucun cours prévu
-no-lessons-description = Le lycée n'a pas publié de cours pour cette période.
+no-lessons-description = Aucun cours n'est prévu aux dates affichées.
 back-today = Revenir à aujourd'hui
 week-range = { $first } · { $last }
 scheduled = Cours prévu
@@ -64,18 +72,26 @@ intro-grades = Moyennes et résultats par matière.
 intro-skills = Évaluations et niveaux de maîtrise par matière.
 intro-reports = Les bulletins du conseil de classe.
 intro-attendance = Le suivi de la vie scolaire.
-intro-messages = Vos échanges avec le lycée.
-intro-news = Les annonces publiées par le lycée.
+intro-messages = Vos échanges avec l'établissement.
+intro-news = Les informations et sondages de l'établissement.
 intro-menus = Les déjeuners de la semaine à la cantine.
 intro-teachers = Les enseignants de la classe.
-intro-identity = Les coordonnées communiquées par le lycée.
+intro-identity = Les coordonnées communiquées par l'établissement.
 intro-settings = Personnalisez Rustnote.
 all = Tout
 to-do = À faire
 done = Fait
 overdue = En retard
-homework-count = { $count } devoirs à faire
-completed-count = { $count } terminés
+homework-count = { $plural ->
+    [zero] Aucun devoir à faire
+    [one] { $count } devoir à faire
+   *[other] { $count } devoirs à faire
+    }
+completed-count = { $plural ->
+    [zero] Aucun devoir terminé
+    [one] { $count } devoir terminé
+   *[other] { $count } devoirs terminés
+    }
 mark-done = Marquer comme fait
 mark-undone = Marquer comme à faire
 homework-done = Devoir marqué comme fait
@@ -84,7 +100,10 @@ term-one = Trimestre 1
 term-two = Trimestre 2
 term-three = Trimestre 3
 overall-average = Moyenne générale
-class-average = Classe { $value } / 20
+class-average = Classe { $value }
+mark-minimum = Min. { $value }
+mark-maximum = Max. { $value }
+grade-weight = Coef. { $value }
 mark-stats = Min. { $min } · Max. { $max } · Coef. { $coef }
 change = { $value } pt
 grade-trend = Évolution des notes
@@ -97,14 +116,29 @@ evaluations = Évaluations
 published = Bulletin publié
 unpublished = Bulletin à venir
 published-on = Publié le { $date }
-unpublished-description = Le bulletin de ce trimestre n'a pas encore été publié.
+unpublished-description = Le bulletin de cette période n'a pas encore été publié.
 published-term = Voir le bulletin publié
 view-report = Ouvrir le bulletin
 download-hint = Appréciations et relevé par matière
 download-report = Télécharger le bulletin
 absent-hours = { $count } h d'absence
 attendance-summary = Bilan de présence
-attendance-count = { $absences } absences · { $delays } retards · { $punishments } punitions
+attendance-count = { $absences } · { $delays } · { $punishments }
+absence-count = { $plural ->
+    [zero] { $count } absence
+    [one] { $count } absence
+   *[other] { $count } absences
+    }
+delay-count = { $plural ->
+    [zero] { $count } retard
+    [one] { $count } retard
+   *[other] { $count } retards
+    }
+punishment-count = { $plural ->
+    [zero] { $count } punition
+    [one] { $count } punition
+   *[other] { $count } punitions
+    }
 absence = Absence
 delay = Retard
 punishment = Punition
@@ -113,6 +147,39 @@ punishments = Punitions
 justified = Justifié
 unjustified = Non justifié
 minutes = { $count } min
+cached-age = Données enregistrées il y a { $count } min
+access-denied = Ce compte n'a pas accès à ces données.
+feature-unavailable = Cette fonctionnalité n'est pas disponible pour ce compte.
+request-timeout = Le délai de réponse est dépassé.
+select-child = Sélectionnez un enfant pour afficher ses données.
+write-pending = Enregistrement en cours…
+write-cache-failed = Modification confirmée. Impossible d'actualiser la copie locale.
+write-uncertain = Impossible de vérifier si la modification a été enregistrée.
+send-uncertain = Envoi non confirmé. Vérifiez la discussion avant tout nouvel envoi.
+marked-read = Marqué comme lu
+confirm-remove-account = Retirer ce compte de la démo ?
+school-distance = { $town } · { $distance } km
+lesson-time-range = { $start } – { $end }
+time-format = { $clock }
+grade-mark = { $score } / { $scale }
+grade-missing = Manquant
+grade-absent = Absent
+grade-excused = Dispensé
+grade-ungraded = Non noté
+grade-comment-weight = { $comment } · Coef. { $weight }
+absences = Absences
+empty-homework = Aucun devoir dans cette période.
+empty-grades = Aucune note publiée.
+empty-skills = Aucune compétence évaluée.
+empty-attendance = Aucun événement de vie scolaire.
+empty-messages = Aucune discussion.
+empty-news = Aucune information ni aucun sondage.
+empty-menus = Aucun menu publié.
+empty-teachers = Aucun enseignant indiqué.
+empty-records = Aucune donnée disponible.
+refreshing = Actualisation en cours…
+opening-file = Ouverture du fichier…
+wallpaper-unavailable = Couleur par défaut
 read = Lus
 unread = Non lus
 search-discussions = Rechercher une discussion
@@ -125,7 +192,7 @@ send = Envoyer
 reply = Répondre
 compose-required = Renseignez le destinataire, l'objet et le message.
 message-sent = Message envoyé
-category-school = Vie lycéenne
+category-school = Vie de l'établissement
 category-administration = Administration
 category-culture = Culture
 survey = Sondage
@@ -196,7 +263,7 @@ setup-search = Trouver mon établissement
 setup-address = Saisir une adresse
 choice-qr = Depuis votre espace PRONOTE
 choice-search = Par nom ou à proximité
-choice-address = Avec le lien fourni par le lycée
+choice-address = Avec le lien fourni par l'établissement
 open-demo = Essayer avec les données de démonstration
 setup-hint-qr = Utilisez la simulation du scanner et saisissez le code à quatre chiffres.
 four-digit-code = Code à quatre chiffres
@@ -205,7 +272,7 @@ setup-hint-search = Choisissez un établissement dans les résultats.
 search-school = Nom de l'établissement ou ville
 mock-location = À proximité de Lyon · Démonstration
 school-no-results = Aucun établissement trouvé.
-setup-hint-address = Collez l'adresse PRONOTE communiquée par votre lycée.
+setup-hint-address = Collez l'adresse PRONOTE communiquée par votre établissement.
 url-example = https://mon-lycee.example/pronote/
 continue = Continuer
 invalid-address = Vérifiez que l'adresse commence par https:// ou http:// et contient un nom de domaine.
@@ -214,7 +281,8 @@ setup-hint-space = Sélectionnez le type de compte fourni par votre établisseme
 student-space-hint = Vos cours, devoirs et résultats
 parent-space-hint = Les espaces de vos enfants
 setup-credentials = Se connecter
-setup-hint-credentials = Pour la démonstration, choisissez un identifiant et utilisez le mot de passe rustnote.
+setup-hint-credentials = Utilisez les identifiants PRONOTE fournis par votre établissement.
+setup-hint-credentials-demo = Pour la démonstration, choisissez un identifiant et utilisez le mot de passe rustnote.
 username = Identifiant
 password = Mot de passe
 show-password = Afficher le mot de passe
@@ -233,6 +301,7 @@ open-failed = Impossible d'ouvrir le document.
 mock-document = Pièce jointe fictive dans la démonstration.
 report-saved = Bulletin enregistré dans les fichiers temporaires.
 date-format = { $day } { $month }
+date-with-year = { $date } { $year }
 full-date = { $weekday } { $date }
 day-1 = Lundi
 day-2 = Mardi
