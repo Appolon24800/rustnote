@@ -115,6 +115,12 @@ fn activity() -> Option<AndroidApp> {
     ACTIVITY.read().unwrap_or_else(|e| e.into_inner()).clone()
 }
 
+/// Whether the Slint activity is up, so that the interface is running in
+/// this process.
+pub(crate) fn has_activity() -> bool {
+    ACTIVITY.read().unwrap_or_else(|e| e.into_inner()).is_some()
+}
+
 /// Whether a Java reference is `null`.
 pub(crate) fn is_null(value: &JObject<'_>) -> bool {
     value.as_raw().is_null()

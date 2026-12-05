@@ -6,6 +6,7 @@ import androidx.work.BackoffPolicy
 import androidx.work.Constraints
 import androidx.work.ExistingPeriodicWorkPolicy
 import androidx.work.NetworkType
+import androidx.work.PeriodicWorkRequest
 import androidx.work.PeriodicWorkRequestBuilder
 import androidx.work.WorkManager
 import androidx.work.Worker
@@ -13,18 +14,26 @@ import androidx.work.WorkerParameters
 import java.util.concurrent.TimeUnit
 
 /**
- * Refreshes the data in the background, every fifteen minutes at best.
+ * Refreshes the data in the background.
  *
- * A successful login schedules the sync. The wish outlives the process, so
- * the boot receiver can schedule it again. The system settings, battery
+ * Rust schedules the worker after a successful login, with the interval the
+ * user chose. The schedule outlives the process: WorkManager keeps it in its
+ * own database and sets it again after a boot. The system settings, battery
  * savers and Doze decide when a run really happens.
+ *
+ * WorkManager starts on demand, when the first schedule is asked for. A
+ * process that only shows the interface never opens its database.
  */
 class SyncWorker(context: Context, parameters: WorkerParameters) : Worker(context, parameters) {
 
     override fun doWork(): Result {
         NativeBridge.attach(applicationContext)
         return try {
-            if (NativeBridge.nativeSync()) Result.success() else Result.retry()
+            when (NativeBridge.nativeSync()) {
+                NativeBridge.SYNC_RETRY -> Result.retry()
+                NativeBridge.SYNC_FAILED -> Result.failure()
+                else -> Result.success()
+            }
         } catch (error: RuntimeException) {
             Log.e(TAG, "the native sync failed", error)
             Result.retry()
@@ -34,46 +43,37 @@ class SyncWorker(context: Context, parameters: WorkerParameters) : Worker(contex
     companion object {
         private const val TAG = "Rustnote"
         private const val WORK_NAME = "sync"
-        private const val PREFERENCES = "sync"
-        private const val KEY_WANTED = "wanted"
-        private const val MINUTES = 15L
+        /** The system runs periodic work no more often. */
+        private val MIN_INTERVAL = TimeUnit.MINUTES.toMillis(15)
 
         /**
-         * Schedules the periodic sync. Called from Rust after a successful
-         * login. Repeated calls keep the schedule that is already in place.
+         * Schedules the periodic sync, at best every `intervalMillis`. A new
+         * interval replaces the old one and the period starts again from
+         * now.
          */
         @JvmStatic
-        fun schedule(context: Context) {
-            context.getSharedPreferences(PREFERENCES, Context.MODE_PRIVATE)
-                .edit().putBoolean(KEY_WANTED, true).apply()
-            enqueue(context)
-        }
-
-        /** Stops the periodic sync, at logout. */
-        @JvmStatic
-        fun cancel(context: Context) {
-            context.getSharedPreferences(PREFERENCES, Context.MODE_PRIVATE)
-                .edit().putBoolean(KEY_WANTED, false).apply()
-            WorkManager.getInstance(context).cancelUniqueWork(WORK_NAME)
-        }
-
-        /** Schedules the sync again after a boot, when a login asked for it. */
-        @JvmStatic
-        fun scheduleIfWanted(context: Context) {
-            val wanted = context.getSharedPreferences(PREFERENCES, Context.MODE_PRIVATE)
-                .getBoolean(KEY_WANTED, false)
-            if (wanted) enqueue(context)
-        }
-
-        private fun enqueue(context: Context) {
-            val request = PeriodicWorkRequestBuilder<SyncWorker>(MINUTES, TimeUnit.MINUTES)
+        fun schedule(context: Context, intervalMillis: Long) {
+            val interval = TimeUnit.MILLISECONDS.toMinutes(intervalMillis.coerceAtLeast(MIN_INTERVAL))
+            val request: PeriodicWorkRequest = PeriodicWorkRequestBuilder<SyncWorker>(
+                interval,
+                TimeUnit.MINUTES,
+            )
                 .setConstraints(
                     Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build(),
                 )
-                .setBackoffCriteria(BackoffPolicy.EXPONENTIAL, MINUTES, TimeUnit.MINUTES)
+                .setBackoffCriteria(BackoffPolicy.EXPONENTIAL, 15, TimeUnit.MINUTES)
                 .build()
-            WorkManager.getInstance(context)
-                .enqueueUniquePeriodicWork(WORK_NAME, ExistingPeriodicWorkPolicy.KEEP, request)
+            WorkManager.getInstance(context).enqueueUniquePeriodicWork(
+                WORK_NAME,
+                ExistingPeriodicWorkPolicy.CANCEL_AND_REENQUEUE,
+                request,
+            )
+        }
+
+        /** Stops the periodic sync, when the last account is removed. */
+        @JvmStatic
+        fun cancel(context: Context) {
+            WorkManager.getInstance(context).cancelUniqueWork(WORK_NAME)
         }
     }
 }

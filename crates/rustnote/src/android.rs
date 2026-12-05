@@ -16,6 +16,10 @@ use jni::EnvUnowned;
 
 use crate::platform::android::{self, JavaResult};
 
+/// What Kotlin does when the work cannot run because the call into the
+/// library failed: try again later.
+const SYNC_RETRY: jint = 1;
+
 // The Rust ABI is the one `android-activity` calls this entry point with.
 #[unsafe(no_mangle)]
 pub fn android_main(app: slint::android::AndroidApp) {
@@ -40,15 +44,17 @@ pub extern "system" fn Java_dev_appolon_rustnote_NativeBridge_attach<'caller>(
         .resolve::<LogErrorAndDefault>();
 }
 
-/// One background sync, started by WorkManager.
+/// One background sync, started by WorkManager. Returns the code of
+/// `Outcome`: `0` is done, `1` asks for another run later, `2` cannot
+/// succeed before the user acts.
 #[unsafe(no_mangle)]
 pub extern "system" fn Java_dev_appolon_rustnote_NativeBridge_nativeSync<'caller>(
     mut unowned: EnvUnowned<'caller>,
     _this: JObject<'caller>,
-) -> jboolean {
+) -> jint {
     unowned
-        .with_env(|_| -> JavaResult<bool> { Ok(android::background_sync().is_ok()) })
-        .resolve::<LogErrorAndDefault>()
+        .with_env(|_| -> JavaResult<jint> { Ok(android::background_sync().code()) })
+        .unwrap_or(SYNC_RETRY)
 }
 
 #[unsafe(no_mangle)]
@@ -93,6 +99,20 @@ pub extern "system" fn Java_dev_appolon_rustnote_NativeBridge_onDeepLink<'caller
             if let Some(url) = text(env, &url)? {
                 android::deep_link(url);
             }
+            Ok(())
+        })
+        .resolve::<LogErrorAndDefault>();
+}
+
+/// The system changed its look or its language while the activity is up.
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_dev_appolon_rustnote_NativeBridge_onConfigurationChanged<'caller>(
+    unowned: EnvUnowned<'caller>,
+    _this: JObject<'caller>,
+) {
+    unowned
+        .with_env(|_| -> JavaResult<()> {
+            android::look_changed();
             Ok(())
         })
         .resolve::<LogErrorAndDefault>();

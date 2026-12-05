@@ -5,7 +5,8 @@
 
     <string name="channel_grades">Notes</string>
     <string name="channel_homework">Travail à faire</string>
-    <string name="channel_absence">Absences</string>
+    <string name="channel_attendance">Absences</string>
+    <string name="channel_timetable">Emploi du temps</string>
     <string name="channel_news">Actualités et informations</string>
     <string name="channel_messages">Messages</string>
     <string name="channel_sync">Synchronisation en arrière-plan</string>
