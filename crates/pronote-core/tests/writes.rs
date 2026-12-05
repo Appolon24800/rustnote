@@ -1012,7 +1012,7 @@ async fn answer_survey_sends_only_changed_answers_by_stable_reference() {
                 "reponse": {
                     "N": "rep-choice",
                     "avecReponse": true,
-                    "valeurReponse": {"_T": 8, "V": "[1,3]"}
+                    "valeurReponse": {"_T": 26, "V": "[1,3]"}
                 }
             }
         ])
@@ -1057,7 +1057,7 @@ async fn answer_survey_sends_only_changed_answers_by_stable_reference() {
                     "reponse": {
                         "N": "rep-choice",
                         "avecReponse": true,
-                        "valeurReponse": {"_T": 8, "V": "[2]"}
+                        "valeurReponse": {"_T": 26, "V": "[2]"}
                     }
                 }]
             }]
