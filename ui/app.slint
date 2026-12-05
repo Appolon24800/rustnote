@@ -49,7 +49,7 @@ component NavBar inherits Rectangle {
         x: root.item-width * i;
         description: tab.label;
         selected: i == Session.active-tab;
-        accessible-role: tab;
+        accessible-role: AccessibleRole.tab;
         accessible-item-selectable: true;
         accessible-item-index: i;
         Symbol {
