@@ -81,12 +81,14 @@ export component App inherits Window {
     in-out property <length> safe-bottom: 0px;
     private property <float> font-scale: 1rem / root.platform-font-base;
     private property <int> modal-layer: Session.sheet-open ? 2 : Session.drawer ? 1 : 0;
+    private property <bool> in-setup: Session.setup != "";
     init => { Type.scale = root.font-scale; }
     changed font-scale => { Type.scale = root.font-scale; }
+    changed in-setup => { keys.focus(); }
     changed modal-layer => {
         if (root.modal-layer == 2) { sheet-focus.focus(); }
         else if (root.modal-layer == 1) { drawer-focus.focus(); }
-        else { chrome-back.focus(); }
+        else { keys.focus(); }
     }
     // The window shows behind the system bars, above and below the shell:
     // it takes the tone of the app bar.

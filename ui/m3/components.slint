@@ -60,6 +60,7 @@ export component ActionArea inherits Rectangle {
     }
     focus := FocusScope {
         enabled: root.available;
+        focus-on-click: false;
         focus-on-tab-navigation: root.tab-stop;
         key-pressed(event) => {
             if (event.text == Key.Return || event.text == " ") { root.activate(); return accept; }
@@ -69,7 +70,7 @@ export component ActionArea inherits Rectangle {
     input := TouchArea {
         enabled: root.available;
         mouse-cursor: pointer;
-        clicked => { focus.focus(); root.activate(); }
+        clicked => { root.activate(); }
     }
 }
 
