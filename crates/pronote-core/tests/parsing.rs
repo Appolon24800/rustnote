@@ -227,6 +227,14 @@ fn applies_slot_grid_only_when_the_lesson_has_no_explicit_end() {
 }
 
 #[test]
+fn overall_averages_require_two_nonempty_values() {
+    let grades = parse::grades(&json!({"moyGenerale": "0", "moyGeneraleClasse": ""}));
+    assert!(grades.overall.student_and_class().is_none());
+    let grades = parse::grades(&json!({"moyGenerale": "0", "moyGeneraleClasse": "12"}));
+    assert_eq!(grades.overall.student_and_class().unwrap().0.raw, "0");
+}
+
+#[test]
 fn resolves_safe_images_and_links_and_preserves_image_only_content() {
     let mut content = RichText::from_html(concat!(
         "<p><br><img src=''></p><table><tr><td></td></tr></table>",

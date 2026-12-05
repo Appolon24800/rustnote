@@ -60,7 +60,11 @@ fn retains_screen_fields_from_real_fixtures() {
             .assignments
             .iter()
             .all(|grade| grade.subject.is_some() && grade.scale.is_some()));
-        assert!(grades.assignments.iter().any(|grade| grade.quiz.is_some()));
+        let quiz = grades.assignments.iter().find_map(|grade| grade.quiz.as_ref()).unwrap();
+        assert_eq!(quiz.execution.kind, Some(56));
+        assert_eq!(quiz.quiz.as_ref().unwrap().kind, Some(55));
+        assert_eq!(quiz.correction_published, Some(false));
+        assert!(grades.overall.student_and_class().is_some());
         assert!(grades
             .assignments
             .iter()
@@ -169,7 +173,10 @@ fn checks_all_second_pass_captures() {
                     && message.non_owned.is_some()
                     && message.possession.is_some()));
                 assert!(detail.reply_context.is_some());
-                assert!(detail.reply_actions.iter().all(|reply| reply.reference.kind.is_some()));
+                assert!(detail
+                    .reply_actions
+                    .iter()
+                    .all(|reply| reply.reference.kind.is_some()));
                 assert!(detail.possession_count.is_some());
             }
             "FichiersExternes" => assert!(payload.to_string().contains("application/pdf")),
@@ -767,12 +774,27 @@ async fn attendance_message_takes_precedence_over_an_empty_list() {
     }
     let api = Arc::new(FixtureApi::open(&samples.0, Space::Student).unwrap());
     let repository = Repository::new(
-        sample_account(Space::Student), Arc::new(SqliteCache::in_memory().unwrap()), api,
-    ).unwrap();
-    assert_eq!(repository.refresh_absences(Default::default()).await.unwrap_err().to_string(),
-        "Attendance withheld");
-    let outcome = repository.sync(NaiveDate::from_ymd_opt(2026, 9, 21).unwrap()).await.unwrap();
-    assert!(outcome.failures.iter().any(|failure| failure.resource == "attendance"
-        && failure.kind == pronote_core::sync::SyncFailureKind::Denied));
+        sample_account(Space::Student),
+        Arc::new(SqliteCache::in_memory().unwrap()),
+        api,
+    )
+    .unwrap();
+    assert_eq!(
+        repository
+            .refresh_absences(Default::default())
+            .await
+            .unwrap_err()
+            .to_string(),
+        "Attendance withheld"
+    );
+    let outcome = repository
+        .sync(NaiveDate::from_ymd_opt(2026, 9, 21).unwrap())
+        .await
+        .unwrap();
+    assert!(outcome
+        .failures
+        .iter()
+        .any(|failure| failure.resource == "attendance"
+            && failure.kind == pronote_core::sync::SyncFailureKind::Denied));
     assert!(!outcome.observed.iter().any(|name| name == "attendance"));
 }

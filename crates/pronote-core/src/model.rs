@@ -657,6 +657,34 @@ pub struct Averages {
     pub median: Option<GradeValue>,
 }
 
+impl Averages {
+    /// Returns both overall averages when the school supplies nonempty values for both.
+    pub fn student_and_class(&self) -> Option<(&GradeValue, &GradeValue)> {
+        let pair = self.student.as_ref().zip(self.class.as_ref())?;
+        (pair.0.value != GradeMark::Empty && pair.1.value != GradeMark::Empty).then_some(pair)
+    }
+}
+
+/// Quiz execution and published options attached to a grade.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct GradedQuiz {
+    /// Reference to this execution.
+    pub execution: Reference,
+    /// Reference to the associated quiz.
+    pub quiz: Option<Reference>,
+    /// Whether the quiz is published.
+    pub published: Option<bool>,
+    /// Whether the execution has finished.
+    pub finished: Option<bool>,
+    /// Whether the correction is published.
+    pub correction_published: Option<bool>,
+    /// Server code for the correction release policy.
+    pub correction_mode: Option<i64>,
+    /// Whether a file is available.
+    pub has_file: Option<bool>,
+}
+
 /// A graded assignment and its class statistics.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
@@ -670,7 +698,7 @@ pub struct Grade {
     /// Period.
     pub period: Option<Reference>,
     /// Quiz attempt linked to this mark, if one is published.
-    pub quiz: Option<Reference>,
+    pub quiz: Option<GradedQuiz>,
     /// Date or time supplied by the school.
     pub date: Option<NaiveDate>,
     /// Grade assigned to the student, including special grade states.
