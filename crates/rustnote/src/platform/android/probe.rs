@@ -12,11 +12,14 @@
 //!
 //! The services run on a fresh native thread, as the app's runtime threads
 //! call them, and log their outcome under the tag `rustnote`.
+//!
+//! [`add_account`] serves the debug receiver of the Android project, which
+//! saves an account without the interface.
 
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use pronote_core::accounts::AccountManager;
+use pronote_core::accounts::{Account, AccountManager, Credential};
 use pronote_protocol::Space;
 
 use super::{BrowserSession, Services};
@@ -317,4 +320,54 @@ fn sync_run(services: &Arc<dyn Services>) -> Result<String, String> {
     Ok(runtime
         .block_on(crate::platform::sync::run(services))
         .to_string())
+}
+
+/// Saves an account the way the interface does once the user signed in:
+/// through the account manager of the data layer, over the stores of the
+/// services. The periodic sync is scheduled with it, and its first run
+/// follows at once. Says what was saved, or why nothing was.
+pub(crate) fn add_account(address: &str, space: &str, login: &str, password: &str) -> String {
+    let services = crate::platform::services();
+    report(save(&services, address, space, login, password))
+}
+
+fn save(
+    services: &Arc<dyn Services>,
+    address: &str,
+    space: &str,
+    login: &str,
+    password: &str,
+) -> Result<String, String> {
+    let space = match space {
+        "student" => Space::Student,
+        "parent" => Space::Parent,
+        other => return Err(format!("unknown space {other:?}: student or parent")),
+    };
+    let cache = services.cache().map_err(|e| e.to_string())?;
+    let manager = AccountManager::new(cache, services.secret_store());
+    let account = Account::new(login, space, address, login);
+    let root = account.root_url().map_err(|e| e.to_string())?.to_string();
+    // The same account is saved once, so that the entry also serves to run
+    // the sync of an account that is saved already.
+    let existing = manager
+        .list()
+        .map_err(|e| e.to_string())?
+        .into_iter()
+        .find(|saved| saved.login == login && saved.space == space && saved.instance_url == root);
+    let (saved, state) = match existing {
+        Some(saved) => (saved, "is saved already"),
+        None => (
+            manager
+                .add(account, &Credential::Password(password.to_owned()))
+                .map_err(|e| e.to_string())?,
+            "saved",
+        ),
+    };
+    services
+        .schedule_background_sync(crate::platform::MIN_SYNC_INTERVAL)
+        .map_err(|e| e)?;
+    Ok(format!(
+        "{state}: {} ({}, id {}) on {}",
+        saved.display_name, saved.space, saved.id, saved.instance_url
+    ))
 }

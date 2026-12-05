@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Debug builds only: an entry that saves an account and runs a background
+     sync without the interface. It carries a password in its extras, so it
+     exists only in this build type. -->
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <application>
+        <receiver
+            android:name=".DebugAccountReceiver"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="dev.appolon.rustnote.DEBUG_ACCOUNT" />
+            </intent-filter>
+        </receiver>
+    </application>
+</manifest>

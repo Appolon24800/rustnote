@@ -155,6 +155,32 @@ pub extern "system" fn Java_dev_appolon_rustnote_NativeDebug_probe<'caller>(
         .resolve::<LogErrorAndDefault>();
 }
 
+/// Debug builds only: saves an account for the background sync. Returns
+/// what was saved, or why nothing was.
+#[cfg(debug_assertions)]
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_dev_appolon_rustnote_NativeDebug_addAccount<'caller>(
+    mut unowned: EnvUnowned<'caller>,
+    _this: JObject<'caller>,
+    address: JString<'caller>,
+    space: JString<'caller>,
+    login: JString<'caller>,
+    password: JString<'caller>,
+) -> JString<'caller> {
+    unowned
+        .with_env(|env| -> JavaResult<JString<'caller>> {
+            let read = |value: &JString<'caller>| text(env, value).map(Option::unwrap_or_default);
+            let saved = android::add_account(
+                &read(&address)?,
+                &read(&space)?,
+                &read(&login)?,
+                &read(&password)?,
+            );
+            Ok(env.new_string(saved)?)
+        })
+        .resolve::<LogErrorAndDefault>()
+}
+
 /// Reads a Java string that may be `null`.
 fn text(env: &jni::Env<'_>, value: &JString<'_>) -> JavaResult<Option<String>> {
     if value.as_raw().is_null() {

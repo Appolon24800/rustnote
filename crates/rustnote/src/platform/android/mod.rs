@@ -128,6 +128,13 @@ pub(crate) fn start_probe(spec: String) {
     probe::start(spec);
 }
 
+/// Saves an account for the background sync, as the interface does after a
+/// sign-in. Debug builds only.
+#[cfg(debug_assertions)]
+pub(crate) fn add_account(address: &str, space: &str, login: &str, password: &str) -> String {
+    probe::add_account(address, space, login, password)
+}
+
 /// Keeps the application context that Kotlin gives at process start.
 pub(crate) fn attach(env: &mut Env<'_>, context: &JObject<'_>) -> JavaResult<()> {
     ensure_logging();
