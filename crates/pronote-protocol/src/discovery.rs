@@ -420,7 +420,10 @@ mod tests {
     fn decodes_a_document_wrapped_in_a_page() {
         let wrapped =
             "<html><body><pre>{\"espaces\": [], \"nomEtab\": \"X &amp; Y\"}</pre></body></html>";
-        assert_eq!(decode_document("\u{feff}{\"espaces\": []}").unwrap(), json!({"espaces": []}));
+        assert_eq!(
+            decode_document("\u{feff}{\"espaces\": []}").unwrap(),
+            json!({"espaces": []})
+        );
         let value = decode_document(wrapped).unwrap();
         assert_eq!(value["nomEtab"], "X & Y");
         assert!(decode_document("<html>maintenance</html>").is_err());

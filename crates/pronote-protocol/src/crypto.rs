@@ -260,7 +260,10 @@ fn inflate_with_limits(
     use std::io::{Error, ErrorKind};
 
     if data.len() > input_limit {
-        return Err(Error::new(ErrorKind::InvalidData, "compressed data exceeds its byte limit"));
+        return Err(Error::new(
+            ErrorKind::InvalidData,
+            "compressed data exceeds its byte limit",
+        ));
     }
     let mut decoder = Decompress::new(false);
     let mut output = Vec::new();
@@ -269,12 +272,16 @@ fn inflate_with_limits(
     loop {
         let input_before = decoder.total_in();
         let output_before = decoder.total_out();
-        let status = decoder.decompress(remaining, &mut chunk, FlushDecompress::None)
+        let status = decoder
+            .decompress(remaining, &mut chunk, FlushDecompress::None)
             .map_err(|_| Error::new(ErrorKind::InvalidData, "invalid DEFLATE data"))?;
         let read = (decoder.total_in() - input_before) as usize;
         let written = (decoder.total_out() - output_before) as usize;
         if written > output_limit.saturating_sub(output.len()) {
-            return Err(Error::new(ErrorKind::InvalidData, "inflated data exceeds its byte limit"));
+            return Err(Error::new(
+                ErrorKind::InvalidData,
+                "inflated data exceeds its byte limit",
+            ));
         }
         remaining = &remaining[read..];
         output.extend_from_slice(&chunk[..written]);
@@ -285,7 +292,10 @@ fn inflate_with_limits(
             return Err(Error::new(ErrorKind::InvalidData, "trailing DEFLATE data"));
         }
         if read == 0 && written == 0 {
-            return Err(Error::new(ErrorKind::UnexpectedEof, "incomplete DEFLATE stream"));
+            return Err(Error::new(
+                ErrorKind::UnexpectedEof,
+                "incomplete DEFLATE stream",
+            ));
         }
     }
 }
