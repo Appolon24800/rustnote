@@ -1013,27 +1013,22 @@ impl Session {
     /// The `dataSec` of a request body: the object itself when the instance
     /// takes plain JSON, otherwise its cipher text as hex.
     fn encode_data_sec(&self, body: &Value) -> Result<Value> {
-        if self.attributes.skip_encrypt && self.attributes.skip_compress {
+        if self.attributes.skip_encrypt {
             return Ok(body.clone());
         }
         let text = serde_json::to_vec(body)
-            .map_err(|e| Error::Protocol(format!("cannot serialise the payload: {e}")))?;
-        let mut bytes = text;
-        // Compression works on the hex text of the JSON, then encryption on
-        // the compressed bytes.
-        if !self.attributes.skip_compress {
-            bytes = deflate_raw(hex_lower(&bytes).as_bytes());
-        }
-        if !self.attributes.skip_encrypt {
-            return Ok(Value::String(hex_upper(&aes_encrypt(
-                &self.key, &self.iv, &bytes,
-            ))));
-        }
-        Ok(Value::String(hex_upper(&bytes)))
+            .map_err(|_| Error::Protocol("cannot serialise the request payload".into()))?;
+        let bytes = if self.attributes.skip_compress {
+            text
+        } else {
+            // The sender compresses the hex encoding of the JSON bytes.
+            deflate_raw(hex_lower(&text).as_bytes())
+        };
+        Ok(Value::String(hex_upper(&aes_encrypt(&self.key, &self.iv, &bytes))))
     }
 
-    /// Undoes [`Session::encode_data_sec`] on an answer. `cipher` overrides
-    /// key and IV for the answer of `FonctionParametres`.
+    /// Decodes an inbound payload. Compressed replies inflate to JSON bytes.
+    /// `cipher` overrides the key and IV for `FonctionParametres`.
     fn decode_data_sec(
         &self,
         data_sec: &Value,
@@ -1047,23 +1042,20 @@ impl Session {
         let Value::String(hex) = data_sec else {
             return Err(Error::Protocol("expected an encoded dataSec string".into()));
         };
-        let mut bytes =
-            from_hex(hex).ok_or_else(|| Error::Crypto("dataSec is not a hex string".into()))?;
+        if !self.attributes.skip_compress && hex.len() > (crypto::MAX_DEFLATE_INPUT + 16) * 2 {
+            return Err(Error::ResponseTooLarge { limit: crypto::MAX_DEFLATE_INPUT });
+        }
+        let mut bytes = from_hex(hex).ok_or_else(|| Error::Crypto("invalid encoded reply".into()))?;
         if !self.attributes.skip_encrypt {
-            bytes = aes_decrypt(&key, &iv, &bytes).ok_or_else(|| {
-                Error::Crypto("the answer does not decrypt with the session key".into())
-            })?;
+            bytes = aes_decrypt(&key, &iv, &bytes)
+                .ok_or_else(|| Error::Crypto("invalid encoded reply".into()))?;
         }
         if !self.attributes.skip_compress {
-            bytes = inflate_raw(&bytes)
-                .map_err(|e| Error::Crypto(format!("the answer does not inflate: {e}")))?;
-            let hex = String::from_utf8(bytes)
-                .map_err(|_| Error::Crypto("the inflated answer is not hex text".into()))?;
-            bytes = from_hex(&hex)
-                .ok_or_else(|| Error::Crypto("the inflated answer is not hex text".into()))?;
+            bytes = inflate_raw(&bytes).map_err(|_| Error::Crypto("invalid encoded reply".into()))?;
         }
-        serde_json::from_slice(&bytes)
-            .map_err(|e| Error::Protocol(format!("the decrypted answer is not JSON: {e}")))
+        serde_json::from_slice::<serde_json::Map<String, Value>>(&bytes)
+            .map(Value::Object)
+            .map_err(|_| Error::Crypto("invalid encoded reply".into()))
     }
 
     /// The order number as the URL and the `no` field carry it.
@@ -1644,7 +1636,7 @@ mod tests {
             }
             let mut bytes = serde_json::to_vec(body).unwrap();
             if state.compress {
-                bytes = deflate_raw(hex_lower(&bytes).as_bytes());
+                bytes = deflate_raw(&bytes);
             }
             if state.encrypt {
                 return Value::String(hex_upper(&aes_encrypt(&state.key, &state.iv, &bytes)));
@@ -1660,7 +1652,7 @@ mod tests {
             if state.encrypt {
                 bytes = aes_decrypt(&state.key, &state.iv, &bytes)?;
             }
-            if state.compress {
+            if state.encrypt && state.compress {
                 bytes = inflate_raw(&bytes).ok()?;
                 bytes = from_hex(&String::from_utf8(bytes).ok()?)?;
             }
@@ -2417,12 +2409,12 @@ mod tests {
             let encoded = fake.state(|s| s.encoded.clone());
             assert_eq!(encoded.len(), 5);
             assert!(
-                encoded.iter().all(|e| *e == (encrypt || compress)),
+                encoded.iter().all(|e| *e == encrypt),
                 "{flags}: {encoded:?}"
             );
             let body: Value =
                 serde_json::from_slice(&transport.requests().last().unwrap().body).unwrap();
-            assert_eq!(body["dataSec"].is_string(), encrypt || compress);
+            assert_eq!(body["dataSec"].is_string(), encrypt);
             assert_eq!(session.attributes().skip_encrypt, !encrypt);
             assert_eq!(session.attributes().skip_compress, !compress);
         }
@@ -2515,34 +2507,24 @@ mod tests {
             key,
             iv,
         );
-        let mine = only_compress.encode_data_sec(&body).unwrap();
-        // DEFLATE output differs between libraries; the input must inflate back.
-        assert!(mine.is_string());
-        assert_eq!(only_compress.decode_data_sec(&mine, None).unwrap(), body);
-        assert_eq!(
-            only_compress
-                .decode_data_sec(&Value::String(compressed.into()), None)
-                .unwrap(),
-            body
-        );
+        assert_eq!(only_compress.encode_data_sec(&body).unwrap(), body);
 
         let both_session = session_with(
-            SessionAttributes {
-                skip_encrypt: false,
-                skip_compress: false,
-                ..Default::default()
-            },
+            SessionAttributes { skip_encrypt: false, skip_compress: false, ..Default::default() },
             key,
             iv,
         );
         let mine = both_session.encode_data_sec(&body).unwrap();
-        assert_eq!(both_session.decode_data_sec(&mine, None).unwrap(), body);
-        assert_eq!(
-            both_session
-                .decode_data_sec(&Value::String(both.into()), None)
-                .unwrap(),
-            body
-        );
+        let unpack_send = |cipher_hex: &str| {
+            let buffer = aes_decrypt(&key, &iv, &from_hex(cipher_hex).unwrap()).unwrap();
+            inflate_raw(&buffer).unwrap()
+        };
+        let expected = unpack_send(both);
+        assert_eq!(expected, hex_lower(&serde_json::to_vec(&body).unwrap()).as_bytes());
+        assert_eq!(inflate_raw(&from_hex(compressed).unwrap()).unwrap(), expected);
+        assert_eq!(unpack_send(mine.as_str().unwrap()), expected);
+        assert!(both_session.decode_data_sec(&mine, None).is_err());
+        assert!(only_encrypt.decode_data_sec(&body, None).is_err());
 
         // Non-ASCII text travels as UTF-8.
         let unicode = json!({"data": {"objet": "Élève à l'école", "contenu": "héllo wörld"}});
@@ -2554,6 +2536,22 @@ mod tests {
             only_encrypt.decode_data_sec(&json!(5), None),
             Err(Error::Protocol(_))
         ));
+    }
+
+    #[test]
+    fn replies_inflate_directly_to_json_text() {
+        // Python zlib raw DEFLATE over {"data":{"x":"ok"}}, with OpenSSL
+        // used separately for the encrypted variant.
+        let compressed = "AB564A492C4954B2AA56AA50B252CACF56AAAD0500";
+        let encrypted = "B586AE02CAEB67678CAAF8D183EEA882579005838CFB2BE800D10BBC660B20B7";
+        let key = from_hex("00112233445566778899aabbccddeeff").unwrap().try_into().unwrap();
+        let iv = from_hex("0f0e0d0c0b0a09080706050403020100").unwrap().try_into().unwrap();
+        for (cipher, skip_encrypt) in [(compressed, true), (encrypted, false)] {
+            let session = session_with(SessionAttributes {
+                skip_encrypt, skip_compress: false, ..Default::default()
+            }, key, iv);
+            assert_eq!(session.decode_data_sec(&json!(cipher), None).unwrap(), json!({"data":{"x":"ok"}}));
+        }
     }
 
     struct DelayedWrite(Arc<MockTransport>);
