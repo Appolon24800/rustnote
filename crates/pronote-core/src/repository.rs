@@ -31,10 +31,9 @@ type RefreshState = Mutex<Option<SharedRead>>;
 type Refresh = Arc<RefreshState>;
 type RefreshKey = (usize, String);
 type RefreshMap = HashMap<RefreshKey, Weak<RefreshState>>;
-static REFRESHES: LazyLock<StdMutex<RefreshMap>> =
-    LazyLock::new(StdMutex::default);
+static REFRESHES: LazyLock<StdMutex<RefreshMap>> = LazyLock::new(StdMutex::default);
 
-#[derive(Serialize, Deserialize)]
+#[derive(Serialize, Deserialize, PartialEq)]
 struct SchoolCalendar {
     first_monday: NaiveDate,
     last_date: Option<NaiveDate>,
@@ -181,6 +180,9 @@ pub enum RepositoryError {
     /// Another worker changed the observation or notification queue during polling.
     #[error("another worker updated sync state; retry the poll")]
     ConcurrentSync,
+    /// A mutation invalidated the data while a refresh was reading it.
+    #[error("refresh was superseded by a write; refresh again")]
+    RefreshSuperseded,
 }
 
 /// Result of an account resource operation.
@@ -524,14 +526,26 @@ impl Repository {
             first_monday: first_monday(&params)
                 .ok_or(RepositoryError::Missing("school calendar start"))?,
             last_date: params.last_date,
-            demo_date: params.demo_date.map(|date| date.date())
+            demo_date: params
+                .demo_date
+                .map(|date| date.date())
                 .or_else(|| parse::date(&params.raw["DateDemo"]))
                 .or_else(|| parse::date(&params.raw["General"]["DateDemo"])),
         };
         let raw = serde_json::to_string(&calendar)?;
+        let is_current = |entry: Option<(String, i64)>| {
+            entry
+                .and_then(|(raw, _)| serde_json::from_str::<SchoolCalendar>(&raw).ok())
+                .is_some_and(|known| {
+                    known == calendar || known.first_monday > calendar.first_monday
+                })
+        };
+        if is_current(self.cache.get(&key)) {
+            return Ok(calendar);
+        }
         self.cache
             .transaction(&mut |tx| {
-                if tx.get(&removed_key(&self.account.id))?.is_none() {
+                if tx.get(&removed_key(&self.account.id))?.is_none() && !is_current(tx.get(&key)?) {
                     tx.put(&key, &raw, Utc::now().timestamp())?;
                 }
                 Ok(true)
@@ -608,8 +622,12 @@ impl Repository {
         if api.generation() != generation {
             return Err(pronote_protocol::Error::SessionExpired.into());
         }
-        let publication_dates = resource.periods.iter().find(|map| map.tab == 111)
-            .into_iter().flat_map(|map| &map.periods)
+        let publication_dates = resource
+            .periods
+            .iter()
+            .find(|map| map.tab == 111)
+            .into_iter()
+            .flat_map(|map| &map.periods)
             .filter_map(|period| Some((period.reference.id.clone(), period.publication_date?)))
             .collect::<HashMap<_, _>>();
         for period in resource.periods.iter_mut().flat_map(|map| &mut map.periods) {
@@ -619,7 +637,9 @@ impl Repository {
                     period.start.get_or_insert(bounds.start);
                     period.end.get_or_insert(bounds.end);
                 }
-                period.publication_date = period.publication_date.or_else(|| publication_dates.get(&period.reference.id).copied());
+                period.publication_date = period
+                    .publication_date
+                    .or_else(|| publication_dates.get(&period.reference.id).copied());
             }
         }
         Ok(Context {
@@ -800,8 +820,8 @@ impl Repository {
             .and_then(|entry| entry.as_ref())
             .map_or("initial", |(value, _)| value);
         let key = format!("{prefix}{suffix}/{}", key.as_ref());
-        let cached = self.cache.try_get(&key);
-        let cached = cached
+        let cache_lookup = self.cache.try_get(&key);
+        let cached = cache_lookup
             .as_ref()
             .ok()
             .and_then(|row| row.as_ref())
@@ -828,6 +848,8 @@ impl Repository {
             return Ok(cached.expect("fresh cache entry was checked"));
         }
         if self.api.is_none() {
+            generation?;
+            cache_lookup?;
             return if force {
                 Err(RepositoryError::Offline)
             } else {
@@ -847,6 +869,9 @@ impl Repository {
             })
         };
         let mut current = refresh.lock().await;
+        if matches!(self.ensure_active(), Err(RepositoryError::Removed)) {
+            return Err(RepositoryError::Removed);
+        }
         if current.is_none() {
             let result = match fetch.await {
                 Ok(data) => {
@@ -854,17 +879,18 @@ impl Repository {
                     if matches!(self.ensure_active(), Err(RepositoryError::Removed)) {
                         return Err(RepositoryError::Removed);
                     }
+                    let mut superseded = None;
                     let persisted = generation.and_then(|generation| {
                         let raw = serde_json::to_string(&data)
                             .map_err(|error| StoreError::Corrupted(error.to_string()))?;
                         self.cache.transaction(&mut |tx| {
                             if tx.get(&removed_key(&self.account.id))?.is_some() {
-                                return Err(StoreError::Unavailable("account was removed".into()));
+                                superseded = Some(RepositoryError::Removed);
+                                return Ok(false);
                             }
                             if tx.get(&generation_key)? != generation {
-                                return Err(StoreError::Unavailable(
-                                    "refresh superseded by a write".into(),
-                                ));
+                                superseded = Some(RepositoryError::RefreshSuperseded);
+                                return Ok(false);
                             }
                             tx.put(&key, &raw, fetched_at.timestamp())?;
                             tx.retain_recent(
@@ -875,6 +901,9 @@ impl Repository {
                             Ok(true)
                         })
                     });
+                    if let Some(error) = superseded {
+                        return Err(error);
+                    }
                     Ok(Box::new(Fetched {
                         data,
                         fetched_at,
@@ -887,6 +916,9 @@ impl Repository {
             };
             *current = Some(result);
         }
+        if matches!(self.ensure_active(), Err(RepositoryError::Removed)) {
+            return Err(RepositoryError::Removed);
+        }
         match current.as_ref().expect("refresh result initialized") {
             Ok(value) => value
                 .downcast_ref::<Fetched<T>>()
@@ -897,6 +929,11 @@ impl Repository {
                     && matches!(
                         error.as_ref(),
                         RepositoryError::Protocol(pronote_protocol::Error::Transport(_))
+                            | RepositoryError::Protocol(pronote_protocol::Error::Http {
+                                status: 500..=599,
+                                ..
+                            })
+                            | RepositoryError::Partial(_)
                             | RepositoryError::Offline
                     )
                 {

@@ -213,3 +213,44 @@ async fn live_data_survives_cache_persistence_failure() {
         .unwrap()
         .contains("write failed"));
 }
+
+#[tokio::test]
+async fn invalidation_discards_a_response_already_in_flight() {
+    let api = TestApi::new();
+    let account = account();
+    let cache = Arc::new(SqliteCache::in_memory().unwrap());
+    let repo = Repository::new(account.clone(), cache.clone(), api.clone()).unwrap();
+    repo.refresh_home().await.unwrap();
+    api.mode.store(1, Ordering::SeqCst);
+    let mut refresh = std::pin::pin!(repo.refresh_home());
+    let mut context = Context::from_waker(Waker::noop());
+    assert!(matches!(refresh.as_mut().poll(&mut context), Poll::Pending));
+    cache
+        .put(
+            &format!("account/{}/metadata/invalidation", account.id),
+            "write",
+            1,
+        )
+        .unwrap();
+    api.gate.notify_waiters();
+    assert!(matches!(
+        refresh.await,
+        Err(RepositoryError::RefreshSuperseded)
+    ));
+    assert!(repo.offline_view().home().await.is_err());
+}
+
+#[tokio::test]
+async fn malformed_snapshot_rebaselines_without_alerting_on_existing_rows() {
+    let account = account();
+    let cache = Arc::new(SqliteCache::in_memory().unwrap());
+    cache
+        .put(&format!("account/{}/sync/v3", account.id), "{broken", 1)
+        .unwrap();
+    let repo = Repository::new(account, cache, TestApi::new()).unwrap();
+    let day = NaiveDate::from_ymd_opt(2026, 9, 21).unwrap();
+    let outcome = repo.sync(day).await.unwrap();
+    assert!(outcome.observed.contains(&"grades".into()));
+    assert!(outcome.changes.is_empty());
+    assert!(repo.pending_notifications().unwrap().is_empty());
+}
