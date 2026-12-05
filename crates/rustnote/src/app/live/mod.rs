@@ -1100,4 +1100,4 @@ impl DataProvider for LiveProvider {
 }
 
 #[cfg(test)]
-mod tests;
+pub(super) mod tests;

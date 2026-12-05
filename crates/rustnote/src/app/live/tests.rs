@@ -117,8 +117,7 @@ impl Replay {
     }
 }
 
-#[test]
-fn production_boot_replays_scoped_demo_records() {
+pub(in crate::app) fn production_boot_replays_scoped_demo_records(headless: &Headless) {
     // The setup and boot use an isolated account index. The test only sends
     // mock HTTP requests, including the protocol handshake and authentication.
     let replay = Arc::new(Mutex::new(Replay::new()));
@@ -170,9 +169,8 @@ fn production_boot_replays_scoped_demo_records() {
         );
         (account.id, first, second)
     });
-    let headless = Headless::new(1.0).unwrap();
-    let ui = headless.ui();
-    crate::app::boot_live(ui, provider.clone()).unwrap();
+    let ui = crate::ui::App::new().unwrap();
+    crate::app::boot_live(&ui, provider.clone()).unwrap();
     let session = ui.global::<UiSession>();
     let home = ui.global::<HomeData>();
     let deadline = Instant::now() + Duration::from_secs(8);
@@ -206,6 +204,16 @@ fn production_boot_replays_scoped_demo_records() {
         .collect();
     assert_ne!(first_rows, second_rows);
     assert_ne!(first, second);
+    headless
+        .wait_until(deadline, || {
+            Ok(runtime
+                .block_on(provider.startup())
+                .unwrap()
+                .child
+                .as_deref()
+                == Some(second.as_str()))
+        })
+        .unwrap();
     let restored = LiveProvider::new(crate::platform::services(), false, || {
         Err(Error::Transport("fixture offline".into()))
     });
@@ -229,6 +237,12 @@ fn production_boot_replays_scoped_demo_records() {
         runtime.block_on(restored.startup()).unwrap().sync_minutes,
         Some(30)
     );
+    headless
+        .wait_until(deadline, || {
+            let session = ui.global::<UiSession>();
+            Ok(!session.get_offline().is_empty() && !session.get_cache_age().is_empty())
+        })
+        .unwrap();
     let read = transport
         .requests()
         .into_iter()
