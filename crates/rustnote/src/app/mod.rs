@@ -316,7 +316,8 @@ impl State {
         }
         periods.iter().find(|period| period.current).or_else(|| {
             let today = self.today();
-            periods.iter().find(|period| (period.starts..=period.ends).contains(&today))
+            periods.iter().find(|period| period.starts.zip(period.ends)
+                .is_some_and(|(start, end)| (start..=end).contains(&today)))
         }).or_else(|| periods.first())
     }
 

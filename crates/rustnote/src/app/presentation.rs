@@ -158,7 +158,7 @@ pub fn home(ui: &App, state: &State, data: &SchoolData) {
                 .iter()
                 .map(move |grade| (subject, period, grade))
         })
-        .filter(|(_, _, grade)| grade.date <= today)
+    .filter(|(_, _, grade)| grade.date.is_some_and(|date| date <= today))
         .collect();
     latest.sort_by_key(|(_, _, grade)| std::cmp::Reverse(grade.date));
     home.set_grades(list(latest.into_iter().take(3).map(
@@ -421,36 +421,47 @@ pub fn homework_detail(item: &Homework, pending: Option<bool>, can_write: bool) 
     }
 }
 
-fn mark(score: f32, out_of: f32) -> SharedString {
-    format!("{} / {}", number(score, 1), number(out_of, 0)).into()
+fn mark(score: f32, scale: Option<f32>) -> SharedString {
+    let score = decimal(score);
+    scale.filter(|scale| scale.is_finite() && *scale > 0.0).map_or_else(
+        || score.clone(),
+        |scale| args("grade-mark", &[("score", &score), ("scale", &decimal(scale))]),
+    )
 }
 
 fn grade_mark(grade: &Grade) -> SharedString {
     match grade.mark {
-        GradeMark::Score(score) => grade.out_of.filter(|scale| *scale > 0.0).map_or_else(
-            || number(score, 2),
-            |scale| args("grade-mark", &[("score", &decimal(score)), ("scale", &decimal(scale))]),
-        ),
+        GradeMark::Score(score) if score.is_finite() => mark(score, grade.out_of),
         GradeMark::Missing => t("grade-missing"),
         GradeMark::Absent => t("grade-absent"),
         GradeMark::Excused => t("grade-excused"),
-        GradeMark::Ungraded => t("grade-ungraded"),
+        GradeMark::Ungraded | GradeMark::Score(_) => t("grade-ungraded"),
     }
 }
 
-fn class_mark(value: f32) -> SharedString {
-    args("class-average", &[("value", &number(value, 1))])
+fn class_mark(value: Option<f32>, scale: Option<f32>) -> SharedString {
+    value.filter(|value| value.is_finite()).map_or_else(SharedString::default, |value| {
+        args("class-average", &[("value", &mark(value, scale))])
+    })
 }
 
-fn stats(average: &Average, coefficient: f32) -> SharedString {
-    args(
-        "mark-stats",
-        &[
-            ("min", &number(average.min, 1)),
-            ("max", &number(average.max, 1)),
-            ("coef", &decimal(coefficient)),
-        ],
-    )
+fn joined(parts: impl IntoIterator<Item = SharedString>) -> SharedString {
+    parts.into_iter().filter(|part| !part.is_empty()).map(|part| part.to_string())
+        .collect::<Vec<_>>().join(" · ").into()
+}
+
+fn statistic(key: &str, value: Option<f32>) -> SharedString {
+    value.filter(|value| value.is_finite()).map_or_else(SharedString::default, |value| {
+        args(key, &[("value", &decimal(value))])
+    })
+}
+
+fn stats(average: &Average, coefficient: Option<f32>) -> SharedString {
+    joined([
+        statistic("mark-minimum", average.min),
+        statistic("mark-maximum", average.max),
+        statistic("grade-weight", coefficient),
+    ])
 }
 
 fn delta(value: f32) -> SharedString {
@@ -466,7 +477,7 @@ fn delta(value: f32) -> SharedString {
 pub fn grade_detail(item: &SubjectGrades) -> Detail {
     let mut grades = item.grades.iter().collect::<Vec<_>>();
     grades.sort_by_key(|row| std::cmp::Reverse(row.date));
-    let mut chart = grades.iter().filter_map(|grade| match (grade.mark, grade.out_of) {
+    let mut chart = grades.iter().filter(|grade| grade.date.is_some()).filter_map(|grade| match (grade.mark, grade.out_of) {
         (GradeMark::Score(score), Some(scale)) if score.is_finite() && scale.is_finite() && scale > 0.0 => Some((score, scale)),
         _ => None,
     }).take(12).collect::<Vec<_>>();
@@ -479,23 +490,19 @@ pub fn grade_detail(item: &SubjectGrades) -> Detail {
         });
     Detail {
         subtitle: t("tab-grades"),
-        summary: format!(
-            "{} · {}",
-            mark(item.average.student, 20.0),
-            class_mark(item.average.class)
-        )
-        .into(),
+        summary: joined([
+            item.average.student.map_or_else(SharedString::default, |score| mark(score, item.average.scale)),
+            class_mark(item.average.class, item.average.scale),
+        ]),
         points: list(points),
         rows: list(grades.into_iter().map(|grade| Entry {
-            meta: args("grade-comment-weight", &[("comment", &grade.comment), ("weight", &decimal(grade.coefficient))]),
+            meta: joined([grade.comment.as_str().into(), statistic("grade-weight", grade.coefficient)]),
             value: grade_mark(grade),
             ..entry(
                 "",
                 "grades",
                 &grade.title,
-                grade.class_average.map_or_else(|| date(grade.date).to_string(), |average| {
-                    format!("{} · {}", date(grade.date), class_mark(average))
-                }),
+                joined([grade.date.map_or_else(SharedString::default, date), class_mark(grade.class_average, grade.out_of)]),
             )
         })),
         ..detail("grade", "grades", &item.subject.name)
@@ -689,24 +696,20 @@ fn period_label(item: &Period) -> SharedString {
 pub fn report_detail(item: &Report, period: Option<&Period>, files_allowed: bool) -> Detail {
     Detail {
         subtitle: t("tab-reports"),
-        summary: item.published.map_or_else(
-            || t("unpublished"),
+        summary: item.published_on.map_or_else(
+            || t("published"),
             |day| args("published-on", &[("date", &date(day))]),
         ),
         body: item.comment.as_str().into(),
         rows: list(item.subjects.iter().map(|subject| Entry {
             group: subject.subject.name.as_str().into(),
             meta: subject.comment.as_str().into(),
-            value: mark(subject.average.student, 20.0),
+            value: subject.average.student.map_or_else(SharedString::default, |score| mark(score, subject.average.scale)),
             ..entry(
                 "",
                 "report",
                 &subject.teacher,
-                format!(
-                    "{} · {}",
-                    class_mark(subject.average.class),
-                    count("absent-hours", subject.absent_hours)
-                ),
+                joined([class_mark(subject.average.class, subject.average.scale), subject.absent_hours.map_or_else(SharedString::default, |hours| count("absent-hours", hours))]),
             )
         })),
         action: if files_allowed && item.document.is_some() { t("download-report") } else { SharedString::default() },
@@ -811,22 +814,22 @@ pub fn page(ui: &App, state: &State, data: &SchoolData) {
             .find(|item| item.period_id == period)
             .map_or_else(Vec::new, |grades| {
                 scene.set_summary(t("overall-average"));
-                scene.set_summary_value(mark(grades.average.student, 20.0));
-                scene.set_summary_meta(class_mark(grades.average.class));
-                scene.set_summary_tag(delta(grades.average.change));
+                scene.set_summary_value(grades.average.student.map_or_else(SharedString::default, |score| mark(score, grades.average.scale)));
+                scene.set_summary_meta(class_mark(grades.average.class, grades.average.scale));
+                scene.set_summary_tag(grades.average.change.map_or_else(SharedString::default, delta));
                 grades
                     .subjects
                     .iter()
                     .map(|item| Entry {
-                        value: number(item.average.student, 1),
-                        tag: delta(item.average.change),
+                        value: item.average.student.map_or_else(SharedString::default, decimal),
+                        tag: item.average.change.map_or_else(SharedString::default, delta),
                         meta: stats(&item.average, item.coefficient),
                         tint: theme::subject_tint(item.subject.color),
                         ..entry(
                             &format!("{period}/{}", item.subject.id),
                             "grades",
                             &item.subject.name,
-                            class_mark(item.average.class),
+                            class_mark(item.average.class, item.average.scale),
                         )
                     })
                     .collect()
@@ -882,13 +885,15 @@ pub fn page(ui: &App, state: &State, data: &SchoolData) {
             .iter()
             .find(|item| item.period_id == period)
             .map_or_else(Vec::new, |item| {
-                scene.set_summary(t(if item.published.is_some() {
+                scene.set_summary(t(if item.published {
                     "published"
                 } else {
                     "unpublished"
                 }));
-                if let Some(day) = item.published {
-                    scene.set_summary_meta(args("published-on", &[("date", &date(day))]));
+                if item.published {
+                    if let Some(day) = item.published_on {
+                        scene.set_summary_meta(args("published-on", &[("date", &date(day))]));
+                    }
                     let mut rows = vec![entry(
                         period,
                         "report",
@@ -896,17 +901,13 @@ pub fn page(ui: &App, state: &State, data: &SchoolData) {
                         t("tab-reports"),
                     )];
                     rows.extend(item.subjects.iter().map(|subject| Entry {
-                        value: number(subject.average.student, 1),
+                        value: subject.average.student.map_or_else(SharedString::default, decimal),
                         meta: subject.comment.as_str().into(),
                         ..entry(
                             period,
                             "report",
                             &subject.subject.name,
-                            format!(
-                                "{} · {}",
-                                class_mark(subject.average.class),
-                                count("absent-hours", subject.absent_hours)
-                            ),
+                            joined([class_mark(subject.average.class, subject.average.scale), subject.absent_hours.map_or_else(SharedString::default, |hours| count("absent-hours", hours))]),
                         )
                     }));
                     rows

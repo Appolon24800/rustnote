@@ -299,7 +299,7 @@ impl State {
                 let (period, subject) = id.split_once('/')?;
                 view::skill_detail(data, period, subject)
             }
-            "reports" => data.reports.iter().find(|row| row.period_id == id && row.published.is_some())
+            "reports" => data.reports.iter().find(|row| row.period_id == id && row.published)
                 .map(|row| view::report_detail(row, self.period_options(PeriodTab::Reports).iter().find(|period| period.id == id), self.files_allowed())),
             "attendance" => view::attendance_detail(&data.attendance, id),
             "messages" => data.discussions.iter().find(|row| row.id == id)

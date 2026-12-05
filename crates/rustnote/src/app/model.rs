@@ -117,8 +117,8 @@ pub struct Homework {
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct Period {
     pub id: String,
-    pub starts: NaiveDate,
-    pub ends: NaiveDate,
+    pub starts: Option<NaiveDate>,
+    pub ends: Option<NaiveDate>,
     pub name_key: String,
     #[serde(default)]
     pub label: Option<String>,
@@ -126,28 +126,27 @@ pub struct Period {
     pub current: bool,
 }
 
-/// An average and its class statistics, normalised to a scale of 20.
-#[derive(Clone, Debug, Serialize, Deserialize)]
+/// The published average and any class statistics on their reported scale.
+#[derive(Clone, Debug, Default, Serialize, Deserialize)]
 pub struct Average {
-    pub student: f32,
-    pub class: f32,
-    pub min: f32,
-    pub max: f32,
-    pub change: f32,
+    pub student: Option<f32>,
+    pub class: Option<f32>,
+    pub min: Option<f32>,
+    pub max: Option<f32>,
+    pub change: Option<f32>,
+    pub scale: Option<f32>,
 }
 
 /// An individual mark on its original scale.
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct Grade {
     pub id: String,
-    pub date: NaiveDate,
+    pub date: Option<NaiveDate>,
     pub title: String,
     pub mark: GradeMark,
     pub out_of: Option<f32>,
     pub class_average: Option<f32>,
-    pub min: f32,
-    pub max: f32,
-    pub coefficient: f32,
+    pub coefficient: Option<f32>,
     pub comment: String,
 }
 
@@ -166,7 +165,7 @@ pub enum GradeMark {
 pub struct SubjectGrades {
     pub subject: Subject,
     pub average: Average,
-    pub coefficient: f32,
+    pub coefficient: Option<f32>,
     pub grades: Vec<Grade>,
 }
 
@@ -213,7 +212,7 @@ pub struct ReportSubject {
     pub subject: Subject,
     pub teacher: String,
     pub average: Average,
-    pub absent_hours: u32,
+    pub absent_hours: Option<u32>,
     pub comment: String,
 }
 
@@ -221,7 +220,8 @@ pub struct ReportSubject {
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct Report {
     pub period_id: String,
-    pub published: Option<NaiveDate>,
+    pub published: bool,
+    pub published_on: Option<NaiveDate>,
     pub subjects: Vec<ReportSubject>,
     pub comment: String,
     pub document: Option<Attachment>,

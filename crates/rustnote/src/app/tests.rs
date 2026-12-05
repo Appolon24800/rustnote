@@ -365,6 +365,33 @@ fn notification_links_round_trip_scoped_opaque_record_ids() {
 }
 
 #[test]
+fn grade_details_keep_special_marks_and_omit_unpublished_statistics() {
+    let _locale = LOCALE.lock().unwrap();
+    let scope = Scope { account: "student".into(), child: "lea".into() };
+    let mut school = mock::snapshot(&scope);
+    let subject = &mut school.grades[1].subjects[0];
+    subject.average = Average::default();
+    let cases = [
+        (GradeMark::Absent, "grade-absent"),
+        (GradeMark::Missing, "grade-missing"),
+        (GradeMark::Excused, "grade-excused"),
+        (GradeMark::Ungraded, "grade-ungraded"),
+    ];
+    for (grade, (mark, _)) in subject.grades.iter_mut().zip(cases) {
+        grade.mark = mark;
+        grade.out_of = None;
+        grade.class_average = None;
+    }
+    let detail = view::grade_detail(subject);
+    assert!(detail.summary.is_empty());
+    assert_eq!(detail.points.row_count(), 0);
+    for (_, key) in cases {
+        assert!(detail.rows.iter().any(|row| row.value == t(key)));
+    }
+    assert!(detail.rows.iter().any(|row| row.meta.contains(&strings::decimal(1.25).to_string())));
+}
+
+#[test]
 fn credentials_do_not_format_secrets() {
     let value = Credentials { password: "my-secret".into(), username: "my-login".into(), ..Credentials::default() };
     let debug = format!("{value:?}");

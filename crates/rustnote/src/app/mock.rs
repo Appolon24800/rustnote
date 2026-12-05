@@ -261,8 +261,8 @@ fn periods() -> Vec<Period> {
     .enumerate()
     .map(|(index, (starts, ends, key))| Period {
         id: format!("p{index}"),
-        starts,
-        ends,
+        starts: Some(starts),
+        ends: Some(ends),
         name_key: key.into(),
         label: None,
         current: index == 1,
@@ -272,11 +272,12 @@ fn periods() -> Vec<Period> {
 
 fn average(student: f32, delta: f32) -> Average {
     Average {
-        student,
-        class: student - 1.7,
-        min: student - 6.4,
-        max: 19.8,
-        change: delta,
+        student: Some(student),
+        class: Some(student - 1.7),
+        min: Some(student - 6.4),
+        max: Some(19.8),
+        change: Some(delta),
+        scale: Some(20.0),
     }
 }
 
@@ -313,17 +314,17 @@ fn grades() -> Vec<Grades> {
                     SubjectGrades {
                         subject: subject(s),
                         average: average(score, [1.2, 0.5, -0.3][s % 3]),
-                        coefficient: if s == 0 || s == 1 { 2.0 } else { 1.0 },
+                        coefficient: Some(if s == 0 || s == 1 { 2.0 } else { 1.0 }),
                         grades: [0.0, -0.8, 0.4, -1.5]
                             .into_iter()
                             .enumerate()
                             .map(|(i, delta)| Grade {
                                 id: format!("g{term}-{s}-{i}"),
-                                date: if term == 1 {
+                                date: Some(if term == 1 {
                                     offset(starts[term], -(((s + i) % 4) as i64))
                                 } else {
                                     offset(starts[term], -((s + i * 7) as i64))
-                                },
+                                }),
                                 title: if i == 0 {
                                     titles[s].into()
                                 } else {
@@ -332,9 +333,7 @@ fn grades() -> Vec<Grades> {
                                  mark: GradeMark::Score(score + delta),
                                  out_of: Some(20.0),
                                  class_average: Some(score - 1.6),
-                                min: score - 6.5,
-                                max: 19.5,
-                                 coefficient: if i == 0 { 2.0 } else { 1.25 },
+                                  coefficient: Some(if i == 0 { 2.0 } else { 1.25 }),
                                 comment: comments[s].into(),
                             })
                             .collect(),
@@ -343,9 +342,9 @@ fn grades() -> Vec<Grades> {
                 .collect();
             let weighted = subjects
                 .iter()
-                .map(|s| s.average.student * s.coefficient)
+                 .map(|s| s.average.student.unwrap_or_default() * s.coefficient.unwrap_or_default())
                 .sum::<f32>()
-                / subjects.iter().map(|s| s.coefficient).sum::<f32>();
+                 / subjects.iter().filter_map(|s| s.coefficient).sum::<f32>();
             Grades {
                 period_id: format!("p{term}"),
                 average: average(weighted, if term == 0 { 0.0 } else { 0.6 }),
@@ -390,7 +389,7 @@ fn evaluations() -> Vec<Evaluation> {
                 records.push(Evaluation {
                     id: format!("e{period}-{index}-{skill}"), period_id: range.id.clone(),
                     subject: subject(index), title: (*title).into(),
-                    date: offset(range.starts, skill as i64),
+                    date: offset(range.starts.expect("fixture period start"), skill as i64),
                     teacher: SUBJECTS[index].2.into(), description: "Évaluation individuelle en classe à partir d'un document distribué.".into(),
                     level: [Level::Advanced, Level::Satisfactory, Level::Developing, Level::Insufficient][(skill + index + period) % 4],
                 });
@@ -402,10 +401,10 @@ fn evaluations() -> Vec<Evaluation> {
 
 fn reports() -> Vec<Report> {
     grades().into_iter().enumerate().map(|(i, marks)| Report {
-        period_id: marks.period_id, published: (i == 0).then(|| date(2026, 11, 30)),
+        period_id: marks.period_id, published: i == 0, published_on: (i == 0).then(|| date(2026, 11, 30)),
         subjects: marks.subjects.into_iter().enumerate().map(|(s, marks)| ReportSubject {
             subject: marks.subject, teacher: SUBJECTS[s].2.into(), average: marks.average,
-            absent_hours: if s == 0 || s == 4 { 1 } else { 0 },
+            absent_hours: Some(if s == 0 || s == 4 { 1 } else { 0 }),
             comment: marks.grades[0].comment.clone(),
         }).collect(),
         comment: "Un trimestre solide. Léa participe avec sérieux et gagne en autonomie. Poursuivez les efforts à l'oral.".into(),
