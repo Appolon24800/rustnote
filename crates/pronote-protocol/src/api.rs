@@ -168,6 +168,7 @@ pub mod onglet {
     pub const CAHIER_DE_TEXTE: u32 = 88;
     /// The lesson log, which reads `PageCahierDeTexte` too.
     pub const LESSON_LOG: u32 = 89;
+    pub const BILAN_COMPETENCES: u32 = 100;
     pub const NOTES: u32 = 198;
     pub const EVALUATIONS: u32 = 201;
     pub const MESSAGERIE: u32 = 131;
@@ -653,10 +654,11 @@ pub fn set_homework_done_ref(homework_id: &str, done: bool) -> Request {
 /// or removes it (`uploaded` false). Uploading itself goes through
 /// `uploadfilesession` and is not part of this crate.
 pub fn set_homework_file(homework_id: &str, file_id: &str, uploaded: bool) -> Request {
-    let mut file = json!({ "idFichier": file_id, "TAF": { "N": homework_id } });
-    if !uploaded {
-        file["E"] = Value::from(3);
-    }
+    let file = if uploaded {
+        json!({ "N": -1001, "E": 1, "idFichier": file_id, "TAF": { "N": homework_id } })
+    } else {
+        json!({ "E": 3, "TAF": { "N": homework_id } })
+    };
     Request::new(
         "SaisieTAFARendreEleve",
         onglet::CAHIER_DE_TEXTE,
@@ -778,7 +780,7 @@ pub fn report(period: &PeriodRef) -> Request {
 pub fn report_competences(user_params: &Value, period: &PeriodRef) -> Request {
     Request::new(
         "BulletinCompetences",
-        onglet::BULLETINS,
+        onglet::BILAN_COMPETENCES,
         json!({
             "classe": class_of(user_params),
             "periode": period.tab_element(),
@@ -818,7 +820,7 @@ pub fn grades_report_pdf(period: &PeriodRef) -> Request {
 pub fn competences_report_pdf(period: &PeriodRef) -> Request {
     let mut options = report_options();
     options["avecGraphe"] = Value::Bool(false);
-    pdf(17, onglet::BULLETINS, period, options)
+    pdf(17, onglet::BILAN_COMPETENCES, period, options)
 }
 
 // ---------------------------------------------------------------------------
@@ -841,7 +843,7 @@ pub fn evaluations(period: &PeriodRef) -> Request {
 pub fn evaluation_details(user_params: &Value, period: &PeriodRef, relations: &[Value]) -> Request {
     Request::new(
         "DetailEvaluationsCompetences",
-        onglet::EVALUATIONS,
+        onglet::BILAN_COMPETENCES,
         json!({
             "eleve": member(user_params),
             "periode": period.tab_element(),
@@ -852,29 +854,15 @@ pub fn evaluation_details(user_params: &Value, period: &PeriodRef, relations: &[
     )
 }
 
-/// `ListePaliers`: the cycles of the competence framework. Reserved to
-/// accounts that manage the student.
-pub fn pillars(period: &PeriodRef, student: &Value) -> Request {
-    Request::new(
-        "ListePaliers",
-        onglet::EVALUATIONS,
-        json!({ "periode": period.element(), "eleve": element(student) }),
-    )
-}
-
-/// `ListeTousPiliersDeCompetence`: every competence domain of the framework.
-/// Reserved to accounts that manage the student.
-pub fn all_pillars(period: &PeriodRef, student: &Value, pillar: &Value) -> Request {
-    Request::new(
-        "ListeTousPiliersDeCompetence",
-        onglet::EVALUATIONS,
-        json!({ "palier": element(pillar), "periode": period.element(), "eleve": element(student) }),
-    )
-}
-
-/// `ListeTousLesThemes`: the themes a subject can attach to a lesson.
-pub fn themes() -> Request {
-    Request::new("ListeTousLesThemes", onglet::EVALUATIONS, json!({}))
+/// `DetailEvaluationsCompetences` for one competency pillar on a report.
+pub fn evaluation_details_for_pillar(user_params: &Value, period: &PeriodRef, pillar: &Value) -> Request {
+    Request::new("DetailEvaluationsCompetences", onglet::BILAN_COMPETENCES, json!({
+        "eleve": member(user_params),
+        "periode": period.tab_element(),
+        "pilier": element(pillar),
+        "resultatSansLigneDeCumul": false,
+        "avecEdition": false,
+    }))
 }
 
 // ---------------------------------------------------------------------------
@@ -1347,7 +1335,7 @@ pub fn agenda(week: i64, with_past: bool, own_events_only: bool) -> Request {
 pub fn appointments(with_past: bool) -> Request {
     Request::new(
         "RDV",
-        onglet::AGENDA,
+        284,
         json!({ "type": "rdvcr_RDV", "avecRdvPasses": with_past }),
     )
 }
@@ -1358,27 +1346,28 @@ pub fn appointments(with_past: bool) -> Request {
 
 /// `ListeOffresStages`: the companies offering internships.
 pub fn internship_offers() -> Request {
-    Request::general("ListeOffresStages", json!({}))
+    Request::new("ListeOffresStages", 101, Value::Null)
 }
 
 /// `ListeRechercheDeStage`: the internship search campaigns the account takes part in.
 pub fn internship_campaigns() -> Request {
-    Request::general("ListeRechercheDeStage", json!({}))
+    Request::new("ListeRechercheDeStage", 288, Value::Null)
 }
 
 /// `ListeEtapesDemarcheRechercheDeStage`: the steps of an internship
 /// search. `campaign` and `session` are elements of a
 /// `ListeRechercheDeStage` answer.
 pub fn internship_steps(campaign: &Value, session: &Value) -> Request {
-    Request::general(
+    Request::new(
         "ListeEtapesDemarcheRechercheDeStage",
+        288,
         json!({ "action": element(campaign), "session": element(session) }),
     )
 }
 
 /// `ForumPedagogique`: the subject forums of the student's classes.
 pub fn forum() -> Request {
-    Request::general("ForumPedagogique", json!({}))
+    Request::new("ForumPedagogique", 275, json!({"type": "fpcr_Sujets"}))
 }
 
 /// `listeQCMCumuls`: the multiple-choice question exercises of the student.
@@ -1386,39 +1375,66 @@ pub fn quizzes() -> Request {
     Request::general("listeQCMCumuls", json!({}))
 }
 
-/// `ListeQCMQuestions`: the questions of one exercise (`{"N"}` element).
-pub fn quiz_questions(quiz: &Value) -> Request {
-    Request::general("ListeQCMQuestions", json!({ "QCM": element(quiz) }))
+/// `ListeQCMQuestions`: reviews the selected question in a quiz execution.
+pub fn quiz_questions(execution: Value, item: &Value, question_index: i64, initializing: bool) -> crate::Result<Request> {
+    let item = element(item);
+    if !valid_reference(&execution) || !valid_reference(&item["N"]) {
+        return Err(crate::Error::Protocol("quiz review requires an execution and item reference".into()));
+    }
+    Ok(Request::new("ListeQCMQuestions", 87, json!({
+        "action": "get",
+        "indiceQuestion": question_index,
+        "numeroExecution": execution,
+        "element": item,
+        "pourInitialisation": initializing,
+    })))
 }
 
-/// `listeRessourceKiosque`: the documents of the school's kiosk.
+/// `listeRessourceKiosque`: the home page's kiosk basket.
 pub fn kiosk_resources() -> Request {
-    Request::general("listeRessourceKiosque", json!({}))
+    Request::new("listeRessourceKiosque", onglet::ACCUEIL, json!({ "genresApi": typed::ensemble(&[]) }))
 }
 
 /// `listeManuelsRessourcesGranulaires`: the chapters of the digital manuals.
 pub fn manual_chapters() -> Request {
-    Request::general("listeManuelsRessourcesGranulaires", json!({}))
+    Request::new("listeManuelsRessourcesGranulaires", 250, json!({ "genresApi": typed::ensemble(&[]) }))
 }
 
 /// `ManuelsNumeriques`: the digital manuals the account can open.
 pub fn manuals() -> Request {
-    Request::general("ManuelsNumeriques", json!({}))
+    Request::new("ManuelsNumeriques", 250, Value::Null)
 }
 
-/// `MediaCentre`: the media centre resources.
+/// `MediaCentre`: the student's media centre resources.
 pub fn media_centre() -> Request {
-    Request::general("MediaCentre", json!({}))
+    Request::new("MediaCentre", 289, Value::Null)
 }
 
-/// `Casier`: the document locker (documents to download or to sign).
+/// `Casier`: the document inbox overview.
 pub fn locker() -> Request {
-    Request::general("Casier", json!({}))
+    Request::new("Casier", 148, json!({ "genreRequeteCasier": 0 }))
 }
 
-/// `URLSignataire`: the link that lets a signatory sign documents.
-pub fn signatory_link() -> Request {
-    Request::general("URLSignataire", json!({}))
+/// `URLSignataire`: creates a signing link for the selected inbox signatory.
+pub fn signatory_link(signatory: &Value) -> crate::Result<Request> {
+    signature_link("signataire", signatory, 0)
+}
+
+/// `URLSignataire`: requests the link for viewing a signed inbox document.
+pub fn view_signed_document(document: &Value) -> crate::Result<Request> {
+    signature_link("document", document, 1)
+}
+
+fn signature_link(field: &str, reference: &Value, action: i64) -> crate::Result<Request> {
+    let reference = &typed::untyped(reference)["N"];
+    if !valid_reference(reference) {
+        return Err(crate::Error::Protocol("document link requires a current reference".into()));
+    }
+    Ok(Request::new("URLSignataire", 148, json!({ "typeAction": action, field: { "N": reference } })))
+}
+
+fn valid_reference(value: &Value) -> bool {
+    value.is_i64() || value.as_str().is_some_and(|text| !text.is_empty())
 }
 
 redacted_debug!(SurveyAnswer);
@@ -1760,11 +1776,11 @@ mod tests {
         );
         assert_eq!(
             data(&set_homework_file("147#abc", "F1", true)),
-            json!({"listeFichiers": [{"idFichier": "F1", "TAF": {"N": "147#abc"}}]})
+            json!({"listeFichiers": [{"N": -1001, "E": 1, "idFichier": "F1", "TAF": {"N": "147#abc"}}]})
         );
         assert_eq!(
-            data(&set_homework_file("147#abc", "F1", false))["listeFichiers"][0]["E"],
-            3
+            data(&set_homework_file("147#abc", "F1", false)),
+            json!({"listeFichiers": [{"E": 3, "TAF": {"N": "147#abc"}}]})
         );
     }
 
@@ -2132,34 +2148,33 @@ mod tests {
     }
 
     #[test]
-    fn overview_payloads() {
-        assert_eq!(internship_offers().function, "ListeOffresStages");
-        assert_eq!(internship_offers().onglet, None);
-        assert_eq!(data(&internship_campaigns()), json!({}));
-        assert_eq!(
-            data(&internship_steps(
-                &json!({"N": "s", "G": 1}),
-                &json!({"N": "t"})
-            )),
-            json!({"action": {"N": "s", "G": 1}, "session": {"N": "t"}})
-        );
-        assert_eq!(data(&forum()), json!({}));
-        assert_eq!(data(&quizzes()), json!({}));
-        assert_eq!(
-            data(&quiz_questions(&json!({"N": "5", "extra": 1}))),
-            json!({"QCM": {"N": "5"}})
-        );
-        for request in [
-            kiosk_resources(),
-            manual_chapters(),
-            manuals(),
-            media_centre(),
-            locker(),
-            signatory_link(),
-        ] {
-            assert_eq!(data(&request), json!({}));
-            assert!(request.function.chars().next().is_some());
+    fn overview_payloads_match_captured_requests() {
+        let captured: Vec<Value> = include_str!("../../../fixtures/requests.jsonl").lines()
+            .map(|line| serde_json::from_str(line).unwrap()).collect();
+        for request in [internship_offers(), internship_campaigns(), forum(), kiosk_resources(),
+            manual_chapters(), manuals(), media_centre(), locker()] {
+            let frame = captured.iter().find(|frame| frame["function"] == request.function).unwrap();
+            assert_eq!(json!(request.onglet), frame["onglet"], "{}", request.function);
+            assert_eq!(request.data, frame["data"], "{}", request.function);
         }
-        assert_eq!(signatory_link().function, "URLSignataire");
+        let steps = internship_steps(&json!({"N": "s", "G": 1}), &json!({"N": "t"}));
+        assert_eq!(steps.onglet, Some(288));
+        assert_eq!(steps.data, json!({"action": {"N": "s", "G": 1}, "session": {"N": "t"}}));
+
+        let reference = json!({"N": "ref", "unrelated": "omitted"});
+        let quiz = quiz_questions(json!("attempt"), &reference, 5, true).unwrap();
+        assert_eq!(quiz.onglet, Some(87));
+        assert_eq!(quiz.data, json!({"action": "get", "indiceQuestion": 5, "numeroExecution": "attempt",
+            "element": {"N": "ref"}, "pourInitialisation": true}));
+        assert_eq!(signatory_link(&reference).unwrap().data, json!({"typeAction": 0, "signataire": {"N": "ref"}}));
+        assert_eq!(view_signed_document(&reference).unwrap().data, json!({"typeAction": 1, "document": {"N": "ref"}}));
+        assert!(signatory_link(&json!({})).is_err());
+
+        let period = period();
+        let params = user_params();
+        assert_eq!(report_competences(&params, &period).onglet, Some(100));
+        assert_eq!(competences_report_pdf(&period).onglet, Some(100));
+        assert_eq!(evaluation_details_for_pillar(&params, &period, &reference).onglet, Some(100));
+        assert_eq!(evaluation_details(&params, &period, &[reference]).onglet, Some(100));
     }
 }
