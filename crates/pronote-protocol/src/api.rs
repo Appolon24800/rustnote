@@ -168,6 +168,7 @@ pub mod onglet {
     pub const CAHIER_DE_TEXTE: u32 = 88;
     /// The lesson log, which reads `PageCahierDeTexte` too.
     pub const LESSON_LOG: u32 = 89;
+    pub const BILAN_COMPETENCES: u32 = 100;
     pub const NOTES: u32 = 198;
     pub const EVALUATIONS: u32 = 201;
     pub const MESSAGERIE: u32 = 131;
@@ -380,45 +381,8 @@ pub fn home_on(date: NaiveDate, week: i64) -> Request {
     )
 }
 
-fn serialise_question(question: &Value, answer: Option<&SurveyAnswer>) -> Value {
-    // The client sends the response object as it holds it, with the answer
-    // of the user applied.
-    let response = typed::untyped(question.get("reponse").unwrap_or(&Value::Null));
-    let genre = question.get("genreReponse").cloned().unwrap_or(Value::Null);
-    let mut reponse = json!({});
-    for (key, field) in response.as_object().into_iter().flatten() {
-        if key == "_T" || key == "V" {
-            continue;
-        }
-        reponse[key] = field.clone();
-    }
-    if let Some(answer) = answer {
-        reponse["avecReponse"] = Value::Bool(!matches!(answer, SurveyAnswer::NotAnswered));
-        reponse["valeurReponse"] = match answer {
-            SurveyAnswer::NotAnswered => Value::Null,
-            SurveyAnswer::Text(text) => Value::String(text.clone()),
-            SurveyAnswer::Choice(choices) => typed::ensemble(choices),
-        };
-    } else {
-        reponse["avecReponse"] = Value::Bool(
-            response
-                .get("avecReponse")
-                .and_then(Value::as_bool)
-                .unwrap_or(false),
-        );
-    }
-    // Text, single and multiple choice answers carry their value; an
-    // acknowledgement ("AvecAR", 0) or an empty answer does not.
-    if !reponse["avecReponse"].as_bool().unwrap_or(false) || genre.as_i64().unwrap_or(0) <= 0 {
-        if let Some(object) = reponse.as_object_mut() {
-            object.remove("valeurReponse");
-        }
-    }
-    json!({ "reponse": reponse, "genreReponse": genre })
-}
-
 /// Answer to one question of a survey.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Clone, PartialEq, Eq)]
 pub enum SurveyAnswer {
     /// Leave the question unanswered.
     NotAnswered,
@@ -428,44 +392,95 @@ pub enum SurveyAnswer {
     Choice(Vec<i64>),
 }
 
-/// `SaisieAccueil`: marks `actualites` (items of a `PageActualites` answer)
-/// as read and records the survey answers. `answers` are indexed by position
-/// in the actuality's `listeQuestions`; questions without an entry keep the
-/// answer they already hold.
-pub fn answer_survey(actualites: &[Value], answers: &[(usize, SurveyAnswer)]) -> Request {
-    let list: Vec<Value> = actualites
-        .iter()
-        .map(|actualite| {
-            let mut out = element(actualite);
-            out["genrePublic"] = actualite.get("genrePublic").cloned().unwrap_or(Value::Null);
-            out["public"] = actualite.get("public").cloned().unwrap_or(Value::Null);
-            out["lue"] = Value::Bool(true);
-            let questions: Vec<Value> =
-                typed::list_items(actualite.get("listeQuestions").unwrap_or(&Value::Null))
-                    .iter()
-                    .enumerate()
-                    .map(|(index, question)| {
-                        let answer = answers
-                            .iter()
-                            .find(|(i, _)| *i == index)
-                            .map(|(_, answer)| answer);
-                        serialise_question(question, answer)
-                    })
-                    .collect();
-            out["listeQuestions"] = Value::Array(questions);
-            out
-        })
-        .collect();
-    Request::new(
-        "SaisieAccueil",
-        onglet::ACCUEIL,
-        json!({ "listeActualites": list }),
-    )
+fn news_edit(actualite: &Value) -> Value {
+    let mut row = element(actualite);
+    row["E"] = json!(2);
+    row["genrePublic"] = actualite["genrePublic"].clone();
+    row["public"] = actualite["public"].clone();
+    row["lue"] = json!(true);
+    row
 }
 
-/// `SaisieAccueil`: marks news items as read without touching any answer.
+/// `SaisieAccueil`: applies explicit answers to one survey. Each answer
+/// names a current question reference, not a row position in an older view.
+pub fn answer_survey(
+    actualite: &Value,
+    answers: &[(Value, SurveyAnswer)],
+) -> crate::Result<Request> {
+    use crate::Error;
+    if actualite["N"].is_null() || answers.is_empty() {
+        return Err(Error::Protocol(
+            "a survey reference and at least one answer are required".into(),
+        ));
+    }
+    let questions = typed::list_items(&actualite["listeQuestions"]);
+    let mut edits = Vec::new();
+    for (reference, answer) in answers {
+        let mut matches = questions
+            .iter()
+            .map(typed::untyped)
+            .filter(|question| !reference.is_null() && question.get("N") == Some(reference));
+        let question = matches.next().ok_or(Error::StaleReference)?;
+        if matches.next().is_some() || edits.iter().any(|edit: &Value| edit["N"] == *reference) {
+            return Err(Error::Protocol(
+                "duplicate survey question reference".into(),
+            ));
+        }
+        let genre = question["genreReponse"].as_i64();
+        let response = typed::untyped(&question["reponse"]);
+        let mut updated = element(response);
+        updated["avecReponse"] = json!(!matches!(answer, SurveyAnswer::NotAnswered));
+        match (genre, answer) {
+            (Some(0..=3), SurveyAnswer::NotAnswered) => {}
+            (Some(1), SurveyAnswer::Text(text)) => updated["valeurReponse"] = json!(text),
+            (Some(2), SurveyAnswer::Choice(choices)) if choices.len() == 1 && choices[0] > 0 => {
+                updated["valeurReponse"] = typed::ensemble(choices);
+            }
+            (Some(3), SurveyAnswer::Choice(choices))
+                if !choices.is_empty() && choices.iter().all(|rank| *rank > 0) =>
+            {
+                updated["valeurReponse"] = typed::ensemble(choices);
+            }
+            _ => {
+                return Err(Error::Protocol(
+                    "answer does not match the survey question type".into(),
+                ))
+            }
+        }
+        let mut edit = element(question);
+        edit["E"] = json!(2);
+        edit["reponse"] = updated;
+        edit["genreReponse"] = json!(genre);
+        edits.push(edit);
+    }
+    let mut row = news_edit(actualite);
+    row["listeQuestions"] = json!(edits);
+    Ok(Request::new(
+        "SaisieAccueil",
+        onglet::ACCUEIL,
+        json!({"listeActualites": [row]}),
+    ))
+}
+
+/// `SaisieActualites`: marks received news items as read using the dedicated
+/// read-state flag. No survey questions or answers are included.
 pub fn mark_news_read(actualites: &[Value]) -> Request {
-    answer_survey(actualites, &[])
+    let rows = actualites
+        .iter()
+        .map(|actualite| {
+            let mut row = news_edit(actualite);
+            row["marqueLueSeulement"] = json!(true);
+            row["saisieActualite"] = json!(false);
+            row
+        })
+        .collect::<Vec<_>>();
+    Request::new(
+        "SaisieActualites",
+        onglet::ACTUALITES,
+        json!({
+            "genreSaisie": 0, "saisieActualite": false, "listeActualites": rows
+        }),
+    )
 }
 
 // ---------------------------------------------------------------------------
@@ -639,10 +654,11 @@ pub fn set_homework_done_ref(homework_id: &str, done: bool) -> Request {
 /// or removes it (`uploaded` false). Uploading itself goes through
 /// `uploadfilesession` and is not part of this crate.
 pub fn set_homework_file(homework_id: &str, file_id: &str, uploaded: bool) -> Request {
-    let mut file = json!({ "idFichier": file_id, "TAF": { "N": homework_id } });
-    if !uploaded {
-        file["E"] = Value::from(3);
-    }
+    let file = if uploaded {
+        json!({ "N": -1001, "E": 1, "idFichier": file_id, "TAF": { "N": homework_id } })
+    } else {
+        json!({ "E": 3, "TAF": { "N": homework_id } })
+    };
     Request::new(
         "SaisieTAFARendreEleve",
         onglet::CAHIER_DE_TEXTE,
@@ -764,7 +780,7 @@ pub fn report(period: &PeriodRef) -> Request {
 pub fn report_competences(user_params: &Value, period: &PeriodRef) -> Request {
     Request::new(
         "BulletinCompetences",
-        onglet::BULLETINS,
+        onglet::BILAN_COMPETENCES,
         json!({
             "classe": class_of(user_params),
             "periode": period.tab_element(),
@@ -804,7 +820,7 @@ pub fn grades_report_pdf(period: &PeriodRef) -> Request {
 pub fn competences_report_pdf(period: &PeriodRef) -> Request {
     let mut options = report_options();
     options["avecGraphe"] = Value::Bool(false);
-    pdf(17, onglet::BULLETINS, period, options)
+    pdf(17, onglet::BILAN_COMPETENCES, period, options)
 }
 
 // ---------------------------------------------------------------------------
@@ -827,11 +843,30 @@ pub fn evaluations(period: &PeriodRef) -> Request {
 pub fn evaluation_details(user_params: &Value, period: &PeriodRef, relations: &[Value]) -> Request {
     Request::new(
         "DetailEvaluationsCompetences",
-        onglet::EVALUATIONS,
+        onglet::BILAN_COMPETENCES,
         json!({
             "eleve": member(user_params),
             "periode": period.tab_element(),
             "relationsESI": relations.iter().map(element).collect::<Vec<_>>(),
+            "resultatSansLigneDeCumul": false,
+            "avecEdition": false,
+        }),
+    )
+}
+
+/// `DetailEvaluationsCompetences` for one competency pillar on a report.
+pub fn evaluation_details_for_pillar(
+    user_params: &Value,
+    period: &PeriodRef,
+    pillar: &Value,
+) -> Request {
+    Request::new(
+        "DetailEvaluationsCompetences",
+        onglet::BILAN_COMPETENCES,
+        json!({
+            "eleve": member(user_params),
+            "periode": period.tab_element(),
+            "pilier": element(pillar),
             "resultatSansLigneDeCumul": false,
             "avecEdition": false,
         }),
@@ -1268,13 +1303,22 @@ pub fn file_stem(label: &str) -> String {
 
 /// URL of one of the personal calendar exports (`iCal.liste` of a
 /// `PageInfosPerso` answer), to open in a calendar application. `root` is
-/// the instance root. `None` when the entry is not a personal link.
+/// the HTTPS instance root. The returned subscription URL contains a private
+/// token. `None` when the entry is not a personal link or the root is invalid.
 pub fn calendar_url(
     root: &str,
     params: &InstanceParams,
     personal_info: &Value,
     index: usize,
 ) -> Option<String> {
+    let mut root = url::Url::parse(root).ok()?;
+    crate::transport::validate_http_url(&root, false).ok()?;
+    if root.query().is_some() || root.fragment().is_some() {
+        return None;
+    }
+    if !root.path().ends_with('/') {
+        root.path_segments_mut().ok()?.push("");
+    }
     let entry = typed::list_items(personal_info.pointer("/iCal/liste").unwrap_or(&Value::Null))
         .get(index)?;
     let token = entry
@@ -1291,16 +1335,16 @@ pub fn calendar_url(
         calendar_kind::TIMETABLE => format!("Edt_{}", file_stem(label)),
         _ => file_stem(label),
     };
-    let mut url = format!(
-        "{}/ical/{name}.ics?icalsecurise={token}&version={}",
-        root.trim_end_matches('/'),
-        params.version.as_deref().unwrap_or_default()
-    );
-    if let Some(extra) = entry.get("paramSuppl").and_then(Value::as_str) {
-        url.push_str("&param=");
-        url.push_str(extra);
+    let mut url = root.join(&format!("ical/{name}.ics")).ok()?;
+    {
+        let mut query = url.query_pairs_mut();
+        query.append_pair("icalsecurise", token);
+        query.append_pair("version", params.version.as_deref().unwrap_or_default());
+        if let Some(extra) = entry.get("paramSuppl").and_then(Value::as_str) {
+            query.append_pair("param", extra);
+        }
     }
-    Some(url)
+    Some(url.into())
 }
 
 /// `FicheEleve`: identity, schooling and responsibles of a student. Reserved
@@ -1333,7 +1377,7 @@ pub fn agenda(week: i64, with_past: bool, own_events_only: bool) -> Request {
 pub fn appointments(with_past: bool) -> Request {
     Request::new(
         "RDV",
-        onglet::AGENDA,
+        284,
         json!({ "type": "rdvcr_RDV", "avecRdvPasses": with_past }),
     )
 }
@@ -1344,27 +1388,28 @@ pub fn appointments(with_past: bool) -> Request {
 
 /// `ListeOffresStages`: the companies offering internships.
 pub fn internship_offers() -> Request {
-    Request::general("ListeOffresStages", json!({}))
+    Request::new("ListeOffresStages", 101, Value::Null)
 }
 
 /// `ListeRechercheDeStage`: the internship search campaigns the account takes part in.
 pub fn internship_campaigns() -> Request {
-    Request::general("ListeRechercheDeStage", json!({}))
+    Request::new("ListeRechercheDeStage", 288, Value::Null)
 }
 
 /// `ListeEtapesDemarcheRechercheDeStage`: the steps of an internship
 /// search. `campaign` and `session` are elements of a
 /// `ListeRechercheDeStage` answer.
 pub fn internship_steps(campaign: &Value, session: &Value) -> Request {
-    Request::general(
+    Request::new(
         "ListeEtapesDemarcheRechercheDeStage",
+        288,
         json!({ "action": element(campaign), "session": element(session) }),
     )
 }
 
 /// `ForumPedagogique`: the subject forums of the student's classes.
 pub fn forum() -> Request {
-    Request::general("ForumPedagogique", json!({}))
+    Request::new("ForumPedagogique", 275, json!({"type": "fpcr_Sujets"}))
 }
 
 /// `listeQCMCumuls`: the multiple-choice question exercises of the student.
@@ -1372,40 +1417,94 @@ pub fn quizzes() -> Request {
     Request::general("listeQCMCumuls", json!({}))
 }
 
-/// `ListeQCMQuestions`: the questions of one exercise (`{"N"}` element).
-pub fn quiz_questions(quiz: &Value) -> Request {
-    Request::general("ListeQCMQuestions", json!({ "QCM": element(quiz) }))
+/// `ListeQCMQuestions`: reviews the selected question in a quiz execution.
+pub fn quiz_questions(
+    execution: Value,
+    item: &Value,
+    question_index: i64,
+    initializing: bool,
+) -> crate::Result<Request> {
+    let item = element(item);
+    if !valid_reference(&execution) || !valid_reference(&item["N"]) {
+        return Err(crate::Error::Protocol(
+            "quiz review requires an execution and item reference".into(),
+        ));
+    }
+    Ok(Request::new(
+        "ListeQCMQuestions",
+        87,
+        json!({
+            "action": "get",
+            "indiceQuestion": question_index,
+            "numeroExecution": execution,
+            "element": item,
+            "pourInitialisation": initializing,
+        }),
+    ))
 }
 
-/// `listeRessourceKiosque`: the documents of the school's kiosk.
+/// `listeRessourceKiosque`: the home page's kiosk basket.
 pub fn kiosk_resources() -> Request {
-    Request::general("listeRessourceKiosque", json!({}))
+    Request::new(
+        "listeRessourceKiosque",
+        onglet::ACCUEIL,
+        json!({ "genresApi": typed::ensemble(&[]) }),
+    )
 }
 
 /// `listeManuelsRessourcesGranulaires`: the chapters of the digital manuals.
 pub fn manual_chapters() -> Request {
-    Request::general("listeManuelsRessourcesGranulaires", json!({}))
+    Request::new(
+        "listeManuelsRessourcesGranulaires",
+        250,
+        json!({ "genresApi": typed::ensemble(&[]) }),
+    )
 }
 
 /// `ManuelsNumeriques`: the digital manuals the account can open.
 pub fn manuals() -> Request {
-    Request::general("ManuelsNumeriques", json!({}))
+    Request::new("ManuelsNumeriques", 250, Value::Null)
 }
 
-/// `MediaCentre`: the media centre resources.
+/// `MediaCentre`: the student's media centre resources.
 pub fn media_centre() -> Request {
-    Request::general("MediaCentre", json!({}))
+    Request::new("MediaCentre", 289, Value::Null)
 }
 
-/// `Casier`: the document locker (documents to download or to sign).
+/// `Casier`: the document inbox overview.
 pub fn locker() -> Request {
-    Request::general("Casier", json!({}))
+    Request::new("Casier", 148, json!({ "genreRequeteCasier": 0 }))
 }
 
-/// `URLSignataire`: the link that lets a signatory sign documents.
-pub fn signatory_link() -> Request {
-    Request::general("URLSignataire", json!({}))
+/// `URLSignataire`: creates a signing link for the selected inbox signatory.
+pub fn signatory_link(signatory: &Value) -> crate::Result<Request> {
+    signature_link("signataire", signatory, 0)
 }
+
+/// `URLSignataire`: requests the link for viewing a signed inbox document.
+pub fn view_signed_document(document: &Value) -> crate::Result<Request> {
+    signature_link("document", document, 1)
+}
+
+fn signature_link(field: &str, reference: &Value, action: i64) -> crate::Result<Request> {
+    let reference = &typed::untyped(reference)["N"];
+    if !valid_reference(reference) {
+        return Err(crate::Error::Protocol(
+            "document link requires a current reference".into(),
+        ));
+    }
+    Ok(Request::new(
+        "URLSignataire",
+        148,
+        json!({ "typeAction": action, field: { "N": reference } }),
+    ))
+}
+
+fn valid_reference(value: &Value) -> bool {
+    value.is_i64() || value.as_str().is_some_and(|text| !text.is_empty())
+}
+
+redacted_debug!(SurveyAnswer);
 
 #[cfg(test)]
 mod tests {
@@ -1744,11 +1843,11 @@ mod tests {
         );
         assert_eq!(
             data(&set_homework_file("147#abc", "F1", true)),
-            json!({"listeFichiers": [{"idFichier": "F1", "TAF": {"N": "147#abc"}}]})
+            json!({"listeFichiers": [{"N": -1001, "E": 1, "idFichier": "F1", "TAF": {"N": "147#abc"}}]})
         );
         assert_eq!(
-            data(&set_homework_file("147#abc", "F1", false))["listeFichiers"][0]["E"],
-            3
+            data(&set_homework_file("147#abc", "F1", false)),
+            json!({"listeFichiers": [{"E": 3, "TAF": {"N": "147#abc"}}]})
         );
     }
 
@@ -2005,63 +2104,65 @@ mod tests {
     }
 
     #[test]
-    fn survey_payloads() {
+    fn survey_payloads_edit_only_the_named_questions() {
         let actualite = json!({
-            "N": "70#q", "G": 2, "L": "Sondage", "genrePublic": 1, "public": {"_T": 24, "V": {"N": 3}}, "lue": false,
+            "N": "70#q", "G": 2, "genrePublic": 1, "public": {"_T": 24, "V": {"N": 3}},
             "listeQuestions": {"_T": 24, "V": [
-                { "N": "1#a", "genreReponse": 1, "reponse": {"avecReponse": false, "valeurReponse": ""} },
-                { "N": "1#b", "genreReponse": 3, "reponse": {"avecReponse": false, "valeurReponse": {"_T": 26, "V": "[]"}} },
-                { "N": "1#c", "genreReponse": 0, "reponse": {"avecReponse": true} }
+                {"N": "1#a", "genreReponse": 1, "reponse": {"N": "2#a", "private": "original"}},
+                {"N": "1#b", "genreReponse": 3, "reponse": {"valeurReponse": "unchanged"}}
             ]}
         });
-        let request = answer_survey(
-            std::slice::from_ref(&actualite),
-            &[
-                (0, SurveyAnswer::Text("oui".into())),
-                (1, SurveyAnswer::Choice(vec![1, 3])),
-            ],
-        );
+        let edits = [(json!("1#a"), SurveyAnswer::Text("oui".into()))];
+        let request = answer_survey(&actualite, &edits).unwrap();
         assert_eq!(
             (request.function, request.onglet),
             ("SaisieAccueil", Some(7))
         );
-        let payload = data(&request);
-        let item = &payload["listeActualites"][0];
         assert_eq!(
-            *item,
+            request.data["listeActualites"][0]["listeQuestions"],
+            json!([
+                {"N": "1#a", "E": 2, "genreReponse": 1,
+                    "reponse": {"N": "2#a", "avecReponse": true, "valeurReponse": "oui"}}
+            ])
+        );
+        assert!(matches!(
+            answer_survey(&actualite, &[(json!("stale"), SurveyAnswer::NotAnswered)]),
+            Err(crate::Error::StaleReference)
+        ));
+        let read = mark_news_read(&[actualite]);
+        assert_eq!((read.function, read.onglet), ("SaisieActualites", Some(8)));
+        assert_eq!(
+            read.data["listeActualites"][0],
             json!({
-                "N": "70#q", "G": 2, "L": "Sondage", "genrePublic": 1, "public": {"_T": 24, "V": {"N": 3}}, "lue": true,
-                "listeQuestions": [
-                    { "reponse": {"avecReponse": true, "valeurReponse": "oui"}, "genreReponse": 1 },
-                    { "reponse": {"avecReponse": true, "valeurReponse": {"_T": 26, "V": "[1,3]"}}, "genreReponse": 3 },
-                    { "reponse": {"avecReponse": true}, "genreReponse": 0 }
-                ]
+                "N": "70#q", "G": 2, "E": 2, "genrePublic": 1, "public": {"_T": 24, "V": {"N": 3}},
+                "lue": true, "saisieActualite": false, "marqueLueSeulement": true
             })
         );
-        // Without answers, the questions keep what they hold.
-        let request = mark_news_read(std::slice::from_ref(&actualite));
-        let kept = &data(&request)["listeActualites"][0]["listeQuestions"];
+    }
+
+    #[test]
+    fn calendar_tokens_and_versions_are_encoded_as_query_values() {
+        let private = "a&b=# c+?";
+        let params = InstanceParams {
+            version: Some("v&1".into()),
+            ..Default::default()
+        };
+        let info = json!({"iCal": {"liste": [{"L": "Personal", "paramICal": private, "paramSuppl": "a+b"}]}});
+        let link = calendar_url("https://school.example/pronote", &params, &info, 0).unwrap();
+        let url = url::Url::parse(&link).unwrap();
+        assert_eq!(url.path(), "/pronote/ical/personal.ics");
+        assert_eq!(url.fragment(), None);
+        let query = url.query_pairs().into_owned().collect::<Vec<_>>();
         assert_eq!(
-            kept[0],
-            json!({"reponse": {"avecReponse": false}, "genreReponse": 1})
+            query,
+            [
+                ("icalsecurise".into(), private.into()),
+                ("version".into(), "v&1".into()),
+                ("param".into(), "a+b".into())
+            ]
         );
-        assert_eq!(
-            kept[1],
-            json!({"reponse": {"avecReponse": false}, "genreReponse": 3})
-        );
-        assert_eq!(
-            kept[2],
-            json!({"reponse": {"avecReponse": true}, "genreReponse": 0})
-        );
-        let request = answer_survey(
-            std::slice::from_ref(&actualite),
-            &[(2, SurveyAnswer::NotAnswered)],
-        );
-        let cleared = &data(&request)["listeActualites"][0]["listeQuestions"][2];
-        assert_eq!(
-            *cleared,
-            json!({"reponse": {"avecReponse": false}, "genreReponse": 0})
-        );
+        assert!(calendar_url("http://school.example", &params, &info, 0).is_none());
+        assert!(calendar_url("https://user:password@school.example", &params, &info, 0).is_none());
     }
 
     #[test]
@@ -2139,34 +2240,69 @@ mod tests {
     }
 
     #[test]
-    fn overview_payloads() {
-        assert_eq!(internship_offers().function, "ListeOffresStages");
-        assert_eq!(internship_offers().onglet, None);
-        assert_eq!(data(&internship_campaigns()), json!({}));
-        assert_eq!(
-            data(&internship_steps(
-                &json!({"N": "s", "G": 1}),
-                &json!({"N": "t"})
-            )),
-            json!({"action": {"N": "s", "G": 1}, "session": {"N": "t"}})
-        );
-        assert_eq!(data(&forum()), json!({}));
-        assert_eq!(data(&quizzes()), json!({}));
-        assert_eq!(
-            data(&quiz_questions(&json!({"N": "5", "extra": 1}))),
-            json!({"QCM": {"N": "5"}})
-        );
+    fn overview_payloads_match_captured_requests() {
+        let captured: Vec<Value> = include_str!("../../../fixtures/requests.jsonl")
+            .lines()
+            .map(|line| serde_json::from_str(line).unwrap())
+            .collect();
         for request in [
+            internship_offers(),
+            internship_campaigns(),
+            forum(),
             kiosk_resources(),
             manual_chapters(),
             manuals(),
             media_centre(),
             locker(),
-            signatory_link(),
         ] {
-            assert_eq!(data(&request), json!({}));
-            assert!(request.function.chars().next().is_some());
+            let frame = captured
+                .iter()
+                .find(|frame| frame["function"] == request.function)
+                .unwrap();
+            assert_eq!(
+                json!(request.onglet),
+                frame["onglet"],
+                "{}",
+                request.function
+            );
+            assert_eq!(request.data, frame["data"], "{}", request.function);
         }
-        assert_eq!(signatory_link().function, "URLSignataire");
+        let steps = internship_steps(&json!({"N": "s", "G": 1}), &json!({"N": "t"}));
+        assert_eq!(steps.onglet, Some(288));
+        assert_eq!(
+            steps.data,
+            json!({"action": {"N": "s", "G": 1}, "session": {"N": "t"}})
+        );
+
+        let reference = json!({"N": "ref", "unrelated": "omitted"});
+        let quiz = quiz_questions(json!("attempt"), &reference, 5, true).unwrap();
+        assert_eq!(quiz.onglet, Some(87));
+        assert_eq!(
+            quiz.data,
+            json!({"action": "get", "indiceQuestion": 5, "numeroExecution": "attempt",
+            "element": {"N": "ref"}, "pourInitialisation": true})
+        );
+        assert_eq!(
+            signatory_link(&reference).unwrap().data,
+            json!({"typeAction": 0, "signataire": {"N": "ref"}})
+        );
+        assert_eq!(
+            view_signed_document(&reference).unwrap().data,
+            json!({"typeAction": 1, "document": {"N": "ref"}})
+        );
+        assert!(signatory_link(&json!({})).is_err());
+
+        let period = period();
+        let params = user_params();
+        assert_eq!(report_competences(&params, &period).onglet, Some(100));
+        assert_eq!(competences_report_pdf(&period).onglet, Some(100));
+        assert_eq!(
+            evaluation_details_for_pillar(&params, &period, &reference).onglet,
+            Some(100)
+        );
+        assert_eq!(
+            evaluation_details(&params, &period, &[reference]).onglet,
+            Some(100)
+        );
     }
 }

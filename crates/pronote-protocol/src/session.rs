@@ -21,6 +21,7 @@
 //! Dates and times are those of the instance; it has no time zone.
 
 use std::fmt;
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Arc;
 use std::time::Instant;
 
@@ -46,11 +47,13 @@ pub struct SessionConfig {
     /// `https://host/pronote/mobile.eleve.html`. Query parameters are ignored.
     pub url: Url,
     pub space: Space,
-    /// Use the `mobile.` page and a mobile user agent.
+    /// Choose the `mobile.` espace page.
     pub mobile: bool,
+    /// Legacy configuration field. Set the network user agent on the
+    /// transport builder.
     pub user_agent: String,
-    /// `Accept-Language` header and the `ielang` cookie sent to the instance,
-    /// so that server-side labels match the UI language.
+    /// Language used for the `ielang` cookie sent to the instance. Configure
+    /// the HTTP `Accept-Language` header on the transport builder.
     pub accept_language: String,
     pub transport: Arc<dyn Transport>,
 }
@@ -140,7 +143,7 @@ fn id_parts(value: Option<&Value>) -> Option<(i64, Option<String>)> {
 }
 
 /// Instance-wide settings from `FonctionParametres`.
-#[derive(Debug, Clone, Default)]
+#[derive(Clone, Default)]
 pub struct InstanceParams {
     /// First Monday of the school year (`General.PremierLundi`).
     pub first_monday: Option<NaiveDate>,
@@ -216,20 +219,21 @@ impl InstanceParams {
 }
 
 /// Result of a successful login.
-#[derive(Debug, Clone, Default, serde::Serialize, serde::Deserialize)]
+#[derive(Clone, Default, serde::Serialize, serde::Deserialize)]
 pub struct AuthInfo {
     /// Display name, for example "PARENT Fanny".
     pub label: String,
     pub last_connection: Option<String>,
     /// `jetonConnexionAppliMobile`: reusable password token for QR and
     /// mobile-token logins.
+    #[serde(skip_serializing, default)]
     pub mobile_token: Option<String>,
     /// The account requires PIN verification before data can be read.
     pub needs_pin: bool,
 }
 
 /// How to authenticate.
-#[derive(Debug, Clone)]
+#[derive(Clone)]
 pub enum Credentials {
     /// Identifiant and password, as with the web client.
     Password {
@@ -338,7 +342,7 @@ impl Credentials {
 }
 
 /// Settings for [`Session::open_with`] that [`SessionConfig`] does not carry.
-#[derive(Debug, Clone, Default, PartialEq, Eq)]
+#[derive(Clone, Default, PartialEq, Eq)]
 pub struct SessionOptions {
     /// `identifiantNav` the instance returned for this device on an earlier
     /// session. Sent back so that the instance recognises the device, which
@@ -349,10 +353,13 @@ pub struct SessionOptions {
     /// token logins on such instances, and for password logins that do not
     /// come from an ENT.
     pub bypass_cas: bool,
+    /// Allow cleartext requests to this instance. This is unsafe: a network
+    /// observer can read or change credentials and session data. Defaults to false.
+    pub allow_insecure_http: bool,
 }
 
 /// Options of [`Session::login_with`].
-#[derive(Debug, Clone, Default, PartialEq, Eq)]
+#[derive(Clone, Default, PartialEq, Eq)]
 pub struct LoginOptions {
     /// PIN of the account's double authentication, when the account asks for
     /// it and the credentials do not already carry it.
@@ -363,19 +370,39 @@ pub struct LoginOptions {
     /// official app does, so that the account's notifications name the device.
     pub device_model: Option<String>,
     pub device_platform: Option<String>,
+    /// Authorizes the device-registration write if the server asks for it.
+    /// Automatic re-login never uses this permission.
+    pub register_device: bool,
+}
+
+/// Successful write metadata from the decoded `RapportSaisie` block.
+#[derive(Clone, PartialEq)]
+pub struct WriteReport {
+    /// Function-specific fields, such as a created object or a notice.
+    pub raw: Value,
+    /// Optional warning text for the caller to handle.
+    pub warning: Option<WriteWarning>,
+}
+
+/// A non-fatal notice accompanying a write response.
+#[derive(Clone, PartialEq, Eq)]
+pub struct WriteWarning {
+    pub title: Option<String>,
+    pub message: String,
 }
 
 /// Everything a call returned: `dataSec.data`, the `Signature` block (unread
 /// counts, notifications) and the files the server sent beside the data.
-#[derive(Debug, Clone, Default, PartialEq)]
+#[derive(Clone, Default, PartialEq)]
 pub struct Reply {
     pub data: Value,
     pub signature: Value,
     pub files: Vec<String>,
+    pub rapport_saisie: Option<WriteReport>,
 }
 
 /// A request to a PRONOTE function.
-#[derive(Debug, Clone)]
+#[derive(Clone)]
 pub struct Request {
     /// Function name, for example `PageEmploiDuTemps`.
     pub function: &'static str,
@@ -411,6 +438,48 @@ impl Request {
         }
     }
 
+    /// Whether this function and payload are known to be read-only.
+    pub fn is_consultation(&self) -> bool {
+        match self.function {
+            "PageAccueil"
+            | "PageEmploiDuTemps"
+            | "PageEmploiDuTemps_DomainePresence"
+            | "RessourceEDT"
+            | "PageCahierDeTexte"
+            | "DernieresNotes"
+            | "PageReleve"
+            | "ListePeriodes"
+            | "ListeServices"
+            | "MethodeCalculMoyenne"
+            | "ListeAppreciations"
+            | "PageBulletins"
+            | "BulletinCompetences"
+            | "DernieresEvaluations"
+            | "DetailEvaluationsCompetences"
+            | "ListePaliers"
+            | "ListeTousPiliersDeCompetence"
+            | "ListeTousLesThemes"
+            | "PagePresence"
+            | "ListeConvocationsEleve"
+            | "ListeMessagerie"
+            | "ListeRessourcesPourCommunication"
+            | "PreferenceMessagerie"
+            | "PageActualites"
+            | "PageMenus"
+            | "PageEquipePedagogique"
+            | "PageInfosPerso"
+            | "FicheEleve"
+            | "PageAgenda" => true,
+            "ListeMessages" => {
+                self.data.get("marquerCommeLu").and_then(Value::as_bool) == Some(false)
+            }
+            "CentraleNotifications" => {
+                self.data.is_null() || self.data.as_object().is_some_and(|data| data.is_empty())
+            }
+            _ => false,
+        }
+    }
+
     /// Sets the child for parent accounts and returns the request.
     pub fn with_member(mut self, numero: impl Into<Value>, genre: i64) -> Self {
         self.member = Some((numero.into(), genre));
@@ -439,6 +508,10 @@ fn language_cookie(accept_language: &str) -> Option<String> {
     }
 }
 
+fn comparison_flag(value: &Value) -> bool {
+    value.as_i64().is_some_and(|number| number != 0) || value.as_bool() == Some(true)
+}
+
 /// Instance root of an espace page URL: everything before the page name, with
 /// a trailing slash. `https://host/pronote/mobile.eleve.html` gives
 /// `https://host/pronote/`; a URL without a page keeps its whole path.
@@ -464,6 +537,8 @@ pub fn instance_root(url: &Url) -> Result<Url> {
     Ok(root)
 }
 
+static NEXT_GENERATION: AtomicU64 = AtomicU64::new(1);
+
 /// An authenticated session with a PRONOTE instance.
 pub struct Session {
     attributes: SessionAttributes,
@@ -478,7 +553,13 @@ pub struct Session {
     /// IV of the current stage: zeros until `FonctionParametres` answered.
     iv: [u8; 16],
     order: i64,
+    // Set before an await that can consume an order. Only a verified reply
+    // permits another numbered request on this session.
+    wire_usable: bool,
+    generation: u64,
+    recovered: bool,
     credentials: Option<Credentials>,
+    re_enrollment_needed: bool,
     login_options: LoginOptions,
     member: Option<Value>,
     logged_in: bool,
@@ -489,9 +570,7 @@ pub struct Session {
 impl fmt::Debug for Session {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.debug_struct("Session")
-            .field("root", &self.root)
-            .field("attributes", &self.attributes)
-            .field("order", &self.order)
+            .field("space", &self.config.space)
             .field("logged_in", &self.logged_in)
             .finish()
     }
@@ -507,6 +586,7 @@ impl Session {
     /// Opens a session with the settings of [`Session::open`] plus
     /// `options` (client identifier, ENT bypass).
     pub async fn open_with(config: SessionConfig, options: &SessionOptions) -> Result<Session> {
+        crate::transport::validate_http_url(&config.url, options.allow_insecure_http)?;
         let root = instance_root(&config.url)?;
         let mut session = Session {
             attributes: SessionAttributes::default(),
@@ -519,7 +599,11 @@ impl Session {
             key: md5(b""),
             iv: [0u8; 16],
             order: 1,
+            wire_usable: true,
+            generation: NEXT_GENERATION.fetch_add(1, Ordering::Relaxed),
+            recovered: false,
             credentials: None,
+            re_enrollment_needed: false,
             login_options: LoginOptions::default(),
             member: None,
             logged_in: false,
@@ -533,6 +617,7 @@ impl Session {
     /// GETs the espace page and runs `FonctionParametres`. Used by
     /// [`Session::open_with`] and by the automatic re-login.
     async fn handshake(&mut self) -> Result<()> {
+        let expected_space = self.config.space.genre(self.config.mobile);
         let page = self.config.space.page(self.config.mobile);
         if let Some(lcid) = language_cookie(&self.config.accept_language) {
             self.transport.set_cookie(&self.root, "ielang", &lcid);
@@ -547,20 +632,27 @@ impl Session {
             .map_err(|e| Error::Protocol(format!("bad espace page URL: {e}")))?;
         let response = self
             .transport
-            .request(HttpRequest::get(url))
-            .await
-            .map_err(|e| Error::Transport(format!("loading the espace page: {e}")))?;
+            .request(HttpRequest::get(url.clone()).for_instance(self.options.allow_insecure_http))
+            .await?;
+        if response.final_url.origin() != url.origin() || response.final_url.path() != url.path() {
+            return Err(Error::UnsafeDestination);
+        }
+        if std::str::from_utf8(&response.body).is_ok_and(html::is_ip_suspended) {
+            return Err(Error::IpSuspended);
+        }
         if response.status != 200 {
             return Err(Error::Http {
                 status: response.status,
-                body: response
-                    .text()
-                    .map(|t| t.chars().take(300).collect())
-                    .unwrap_or_default(),
+                body: String::new(),
             });
         }
         let html = response.text()?;
         self.attributes = html::parse_start_attributes(&html)?;
+        if self.attributes.space != expected_space || self.attributes.session_id <= 0 {
+            return Err(Error::Protocol(
+                "the espace page carries an invalid session or space".into(),
+            ));
+        }
         self.order = 1;
         self.key = md5(b"");
         self.iv = [0u8; 16];
@@ -625,7 +717,23 @@ impl Session {
 
     /// True once [`Session::login`] succeeded and until [`Session::logout`].
     pub fn is_logged_in(&self) -> bool {
-        self.logged_in
+        self.logged_in && self.wire_usable
+    }
+
+    /// Identifies the current session when using references from its replies.
+    pub fn generation(&self) -> u64 {
+        self.generation
+    }
+
+    /// Returns the current mobile token and stable device UUID for per-account
+    /// credential storage. The token can change after a successful re-login.
+    pub fn mobile_token(&self) -> Option<(&str, &str)> {
+        match self.credentials.as_ref()? {
+            Credentials::MobileToken {
+                token, app_uuid, ..
+            } => Some((token, app_uuid)),
+            _ => None,
+        }
     }
 
     /// `identifiantNav` the instance assigned to this session, to pass back
@@ -679,9 +787,51 @@ impl Session {
         credentials: &Credentials,
         options: &LoginOptions,
     ) -> Result<AuthInfo> {
+        if self.order != 3 || !self.wire_usable {
+            self.wire_usable = false;
+            let mut replacement = Self::open_with(self.config.clone(), &self.options).await?;
+            let info = replacement.finish_login(credentials, options).await?;
+            if self.logged_in {
+                replacement.require_fresh_references();
+            }
+            *self = replacement;
+            return Ok(info);
+        }
+        self.finish_login(credentials, options).await
+    }
+
+    async fn finish_login(
+        &mut self,
+        credentials: &Credentials,
+        options: &LoginOptions,
+    ) -> Result<AuthInfo> {
         let info = self.authenticate(credentials, options).await?;
-        self.credentials = Some(credentials.with_mobile_token(info.mobile_token.as_deref()));
-        self.login_options = options.clone();
+        self.re_enrollment_needed =
+            matches!(credentials, Credentials::QrCode { .. }) && info.mobile_token.is_none();
+        self.credentials = if self.re_enrollment_needed {
+            None
+        } else if matches!(credentials, Credentials::Password { pour_ent: true, .. }) {
+            // Ent credentials are for the issuer. Re-login uses the instance
+            // cookie and a new pair of delegated credentials.
+            Some(Credentials::Password {
+                identifiant: String::new(),
+                password: String::new(),
+                pour_ent: true,
+            })
+        } else {
+            let mut retained = credentials.with_mobile_token(info.mobile_token.as_deref());
+            match &mut retained {
+                Credentials::QrCode { account_pin, .. }
+                | Credentials::MobileToken { account_pin, .. } => *account_pin = None,
+                Credentials::Password { .. } => {}
+            }
+            Some(retained)
+        };
+        self.login_options = LoginOptions {
+            register_device: false,
+            account_pin: None,
+            ..options.clone()
+        };
         self.logged_in = true;
         Ok(info)
     }
@@ -693,34 +843,27 @@ impl Session {
         credentials: &Credentials,
         options: &LoginOptions,
     ) -> Result<AuthInfo> {
-        let mut identifiant = credentials.login().to_owned();
-        let mut password = credentials.secret().to_owned();
-        let mut pour_ent = false;
-        let mut app_uuid = String::new();
-        let mut qr_mode = false;
-        let mut token_mode = false;
-        match credentials {
-            // The espace page handed the ENT credentials over; the user's own
-            // ones were for the ENT.
-            Credentials::Password { pour_ent: true, .. } => {
-                identifiant = self.attributes.ent_identifiant.clone().ok_or_else(|| {
-                    Error::AuthFailed(
-                        "the espace page carried no ENT credentials; run the ENT flow on the same transport first".into(),
-                    )
-                })?;
-                password = self.attributes.ent_password.clone().unwrap_or_default();
-                pour_ent = true;
+        let pour_ent = matches!(credentials, Credentials::Password { pour_ent: true, .. });
+        let delegated = if pour_ent {
+            if self.attributes.delegated_credentials().is_none() {
+                return Err(Error::AuthFailed(
+                    "the espace page carries no complete delegated credentials".into(),
+                ));
             }
-            Credentials::Password { .. } => {}
-            Credentials::QrCode { app_uuid: uuid, .. } => {
-                app_uuid = uuid.clone();
-                qr_mode = true;
-            }
-            Credentials::MobileToken { app_uuid: uuid, .. } => {
-                app_uuid = uuid.clone();
-                token_mode = true;
-            }
-        }
+            self.attributes
+                .ent_identifiant
+                .take()
+                .zip(self.attributes.ent_password.take())
+        } else {
+            None
+        };
+        let (mut identifiant, password) = delegated
+            .as_ref()
+            .map(|(login, password)| (login.as_str(), password.as_str()))
+            .unwrap_or_else(|| (credentials.login(), credentials.secret()));
+        let app_uuid = credentials.app_uuid().unwrap_or_default();
+        let qr_mode = matches!(credentials, Credentials::QrCode { .. });
+        let token_mode = matches!(credentials, Credentials::MobileToken { .. });
         let appareil = match (&options.device_model, &options.device_platform) {
             (Some(model), Some(platform)) => json!({ "modele": model, "platforme": platform }),
             _ => Value::Null,
@@ -742,10 +885,14 @@ impl Session {
         let identified = self
             .call_raw("Identification", Some(identification))
             .await?;
-        // The instance names the login of a QR code again.
-        if let Some(login) = identified.get("login").and_then(Value::as_str) {
-            if !login.is_empty() {
-                identifiant = login.to_owned();
+        // Mobile enrollment can supply the account's canonical login.
+        if qr_mode || token_mode {
+            if let Some(login) = identified
+                .get("login")
+                .and_then(Value::as_str)
+                .filter(|login| !login.is_empty())
+            {
+                identifiant = login;
             }
         }
         let challenge = identified
@@ -753,27 +900,24 @@ impl Session {
             .and_then(Value::as_str)
             .ok_or_else(|| Error::Protocol("Identification returned no challenge".into()))?
             .to_owned();
-        let flag = |name: &str| {
-            identified
-                .get(name)
-                .is_some_and(|v| v.as_i64() == Some(1) || v.as_bool() == Some(true))
-        };
+        let flag = |name: &str| identified.get(name).is_some_and(comparison_flag);
         let alea = identified
             .get("alea")
             .and_then(Value::as_str)
             .unwrap_or_default()
             .to_owned();
         let challenge_key = if pour_ent {
-            auth::ent_challenge_key(&alea, &password)
+            auth::ent_challenge_key(&alea, password)
         } else {
             auth::password_challenge_key(
-                &identifiant,
-                &password,
+                identifiant,
+                password,
                 &alea,
                 flag("modeCompLog"),
                 flag("modeCompMdp"),
             )
         };
+        drop(delegated);
         let solved = hex_upper(&aes_encrypt(&challenge_key, &self.iv, challenge.as_bytes()));
         let authentication = json!({
             "connexion": 0,
@@ -790,7 +934,7 @@ impl Session {
             .unwrap_or_default();
         self.key = auth::session_key_from_cle(cle, &challenge_key, &self.iv)?;
 
-        let actions = auth::double_auth_actions(&answer);
+        let actions = auth::checked_double_auth_actions(&answer)?;
         if !actions.is_empty() {
             if let Some(token) = self.double_auth(credentials, &actions, options).await? {
                 info.mobile_token = Some(token);
@@ -846,10 +990,20 @@ impl Session {
                     Some(json!({ "action": 0, "codePin": code })),
                 )
                 .await?;
-            if answer.get("result").and_then(Value::as_bool) != Some(true) {
-                return Err(Error::InvalidPin);
+            match answer.get("result").and_then(Value::as_bool) {
+                Some(true) => {}
+                Some(false) => return Err(Error::InvalidPin),
+                None => {
+                    return Err(Error::MalformedReply {
+                        function: "SecurisationCompteDoubleAuth",
+                        status: 200,
+                    })
+                }
             }
             code_pin = Some(code);
+        }
+        if !options.register_device {
+            return Err(Error::DeviceRegistrationRequired);
         }
         let device_name = options
             .device_name
@@ -865,14 +1019,29 @@ impl Session {
         if let Some(code) = code_pin {
             registration["codePin"] = Value::String(code);
         }
+        let function = "SecurisationCompteDoubleAuth";
+        let unknown = || Error::WriteOutcomeUnknown { function };
         let answer = self
-            .call_raw("SecurisationCompteDoubleAuth", Some(registration))
-            .await?;
-        Ok(answer
-            .get("jetonConnexionAppliMobile")
-            .and_then(Value::as_str)
-            .filter(|t| !t.is_empty())
-            .map(str::to_owned))
+            .call_raw(function, Some(registration))
+            .await
+            .map_err(|error| {
+                if error.is_delivery_uncertain() {
+                    unknown()
+                } else {
+                    error
+                }
+            })?;
+        let token = match answer.get("jetonConnexionAppliMobile") {
+            Some(Value::String(text)) if !text.is_empty() => Some(text.clone()),
+            None | Some(Value::Null) => None,
+            Some(_) => return Err(unknown()),
+        };
+        match answer.get("result") {
+            Some(Value::Bool(true)) => Ok(token),
+            Some(Value::Bool(false)) => Err(Error::Refused("device registration refused".into())),
+            None if token.is_some() => Ok(token),
+            _ => Err(unknown()),
+        }
     }
 
     /// Records in each period the genre the tab period lists use, which the
@@ -917,56 +1086,57 @@ impl Session {
     /// The `dataSec` of a request body: the object itself when the instance
     /// takes plain JSON, otherwise its cipher text as hex.
     fn encode_data_sec(&self, body: &Value) -> Result<Value> {
-        if self.attributes.skip_encrypt && self.attributes.skip_compress {
+        if self.attributes.skip_encrypt {
             return Ok(body.clone());
         }
         let text = serde_json::to_vec(body)
-            .map_err(|e| Error::Protocol(format!("cannot serialise the payload: {e}")))?;
-        let mut bytes = text;
-        // Compression works on the hex text of the JSON, then encryption on
-        // the compressed bytes.
-        if !self.attributes.skip_compress {
-            bytes = deflate_raw(hex_lower(&bytes).as_bytes());
-        }
-        if !self.attributes.skip_encrypt {
-            return Ok(Value::String(hex_upper(&aes_encrypt(
-                &self.key, &self.iv, &bytes,
-            ))));
-        }
-        Ok(Value::String(hex_upper(&bytes)))
+            .map_err(|_| Error::Protocol("cannot serialise the request payload".into()))?;
+        let bytes = if self.attributes.skip_compress {
+            text
+        } else {
+            // The sender compresses the hex encoding of the JSON bytes.
+            deflate_raw(hex_lower(&text).as_bytes())
+        };
+        Ok(Value::String(hex_upper(&aes_encrypt(
+            &self.key, &self.iv, &bytes,
+        ))))
     }
 
-    /// Undoes [`Session::encode_data_sec`] on an answer. `cipher` overrides
-    /// key and IV for the answer of `FonctionParametres`.
+    /// Decodes an inbound payload. Compressed replies inflate to JSON bytes.
+    /// `cipher` overrides the key and IV for `FonctionParametres`.
     fn decode_data_sec(
         &self,
         data_sec: &Value,
         cipher: Option<([u8; 16], [u8; 16])>,
     ) -> Result<Value> {
         let (key, iv) = cipher.unwrap_or((self.key, self.iv));
+        if self.attributes.skip_encrypt && self.attributes.skip_compress {
+            return data_sec
+                .as_object()
+                .map(|object| Value::Object(object.clone()))
+                .ok_or_else(|| Error::Protocol("expected a clear dataSec object".into()));
+        }
         let Value::String(hex) = data_sec else {
-            return match data_sec {
-                Value::Object(_) => Ok(data_sec.clone()),
-                _ => Err(Error::Protocol(format!("unexpected dataSec: {data_sec}"))),
-            };
+            return Err(Error::Protocol("expected an encoded dataSec string".into()));
         };
+        if !self.attributes.skip_compress && hex.len() > (crypto::MAX_DEFLATE_INPUT + 16) * 2 {
+            return Err(Error::ResponseTooLarge {
+                limit: crypto::MAX_DEFLATE_INPUT,
+            });
+        }
         let mut bytes =
-            from_hex(hex).ok_or_else(|| Error::Crypto("dataSec is not a hex string".into()))?;
+            from_hex(hex).ok_or_else(|| Error::Crypto("invalid encoded reply".into()))?;
         if !self.attributes.skip_encrypt {
-            bytes = aes_decrypt(&key, &iv, &bytes).ok_or_else(|| {
-                Error::Crypto("the answer does not decrypt with the session key".into())
-            })?;
+            bytes = aes_decrypt(&key, &iv, &bytes)
+                .ok_or_else(|| Error::Crypto("invalid encoded reply".into()))?;
         }
         if !self.attributes.skip_compress {
-            bytes = inflate_raw(&bytes)
-                .map_err(|e| Error::Crypto(format!("the answer does not inflate: {e}")))?;
-            let hex = String::from_utf8(bytes)
-                .map_err(|_| Error::Crypto("the inflated answer is not hex text".into()))?;
-            bytes = from_hex(&hex)
-                .ok_or_else(|| Error::Crypto("the inflated answer is not hex text".into()))?;
+            bytes =
+                inflate_raw(&bytes).map_err(|_| Error::Crypto("invalid encoded reply".into()))?;
         }
-        serde_json::from_slice(&bytes)
-            .map_err(|e| Error::Protocol(format!("the decrypted answer is not JSON: {e}")))
+        serde_json::from_slice::<serde_json::Map<String, Value>>(&bytes)
+            .map(Value::Object)
+            .map_err(|_| Error::Crypto("invalid encoded reply".into()))
     }
 
     /// The order number as the URL and the `no` field carry it.
@@ -979,7 +1149,7 @@ impl Session {
     /// `FonctionParametres`, which already uses the new IV.
     async fn exchange(
         &mut self,
-        function: &str,
+        function: &'static str,
         data_sec: Value,
         cipher: Option<([u8; 16], [u8; 16])>,
     ) -> Result<Value> {
@@ -1000,66 +1170,86 @@ impl Session {
             "dataSec": data_sec,
         });
         let request = HttpRequest::post(
-            url,
+            url.clone(),
             serde_json::to_vec(&body)
                 .map_err(|e| Error::Protocol(format!("cannot serialise the request: {e}")))?,
         )
-        .with_header("Content-Type", "application/json");
+        .with_header("Content-Type", "application/json")
+        .for_instance(self.options.allow_insecure_http)
+        .following_redirects(false);
+        self.order = order
+            .checked_add(2)
+            .ok_or_else(|| Error::Protocol("request order exhausted".into()))?;
+        self.wire_usable = false;
         let response = self.transport.request(request).await?;
-        // The number is spent whatever the server answered: a retry would
-        // reuse it and end the session.
-        self.order += 2;
+        if response.final_url != url {
+            return Err(Error::UnsafeDestination);
+        }
+        let suspended = || std::str::from_utf8(&response.body).is_ok_and(html::is_ip_suspended);
         if response.status != 200 {
+            if suspended() {
+                return Err(Error::IpSuspended);
+            }
             return Err(Error::Http {
                 status: response.status,
-                body: response
-                    .text()
-                    .map(|t| t.chars().take(300).collect())
-                    .unwrap_or_default(),
+                body: String::new(),
             });
         }
-        let mut answer = response.json()?;
+        let malformed = || Error::MalformedReply {
+            function,
+            status: response.status,
+        };
+        let mut answer = response.json().map_err(|_| {
+            if suspended() {
+                Error::IpSuspended
+            } else {
+                malformed()
+            }
+        })?;
+        let unnumbered_error = answer
+            .as_object()
+            .is_some_and(|fields| fields.len() == 1 && fields.contains_key("Erreur"));
+        if !unnumbered_error {
+            if answer.get("session").and_then(Value::as_i64) != Some(self.attributes.session_id)
+                || answer.get("id").and_then(Value::as_str) != Some(function)
+            {
+                return Err(malformed());
+            }
+            // The server's number must be ours plus one, which proves key and IV.
+            let (key, iv) = cipher.unwrap_or((self.key, self.iv));
+            let echoed = answer
+                .get("no")
+                .and_then(Value::as_str)
+                .filter(|text| text.len() <= 64)
+                .and_then(from_hex)
+                .and_then(|no| aes_decrypt(&key, &iv, &no))
+                .and_then(|no| String::from_utf8(no).ok())
+                .and_then(|no| no.trim().parse::<i64>().ok());
+            if echoed != Some(order + 1) {
+                return Err(Error::Crypto(format!(
+                    "{function} returned an invalid order (HTTP {})",
+                    response.status
+                )));
+            }
+        }
         if let Some(error) = answer.get("Erreur") {
-            let text = |name: &str| {
-                error
-                    .get(name)
-                    .and_then(Value::as_str)
-                    .unwrap_or_default()
-                    .to_owned()
-            };
-            return Err(Error::from_server_error(
-                error.get("G").and_then(Value::as_i64).unwrap_or(-1),
-                text("Titre"),
-                text("Message"),
-            ));
-        }
-        let session = answer.get("session").and_then(Value::as_i64).unwrap_or(0);
-        if session != 0 && session != self.attributes.session_id {
-            return Err(Error::SessionExpired);
-        }
-        // The server's number must be ours plus one, which proves key and IV.
-        let (key, iv) = cipher.unwrap_or((self.key, self.iv));
-        let echoed = answer
-            .get("no")
-            .and_then(Value::as_str)
-            .and_then(from_hex)
-            .and_then(|no| aes_decrypt(&key, &iv, &no))
-            .and_then(|no| String::from_utf8(no).ok())
-            .and_then(|no| no.trim().parse::<i64>().ok());
-        if echoed != Some(order + 1) {
-            return Err(Error::Crypto(format!(
-                "the answer's number is not the one expected (sent {order}, expected {} back)",
-                order + 1
-            )));
+            let code = error
+                .get("G")
+                .and_then(Value::as_i64)
+                .ok_or_else(malformed)?;
+            let error = Error::from_server_error(code, "", "");
+            self.wire_usable = !unnumbered_error && !error.is_session_lost();
+            return Err(error);
         }
         let data_sec = answer.get("dataSec").cloned().unwrap_or(Value::Null);
         let decoded = self.decode_data_sec(&data_sec, cipher)?;
         answer["dataSec"] = decoded;
+        self.wire_usable = true;
         Ok(answer)
     }
 
     /// One call of the login phase: `data` without signature.
-    async fn call_raw(&mut self, function: &str, data: Option<Value>) -> Result<Value> {
+    async fn call_raw(&mut self, function: &'static str, data: Option<Value>) -> Result<Value> {
         let mut body = json!({});
         if let Some(data) = data {
             if !data.is_null() {
@@ -1075,11 +1265,7 @@ impl Session {
             .and_then(Value::as_bool)
             == Some(true)
         {
-            let message = answer
-                .pointer("/dataSec/Signature/MessageErreur")
-                .and_then(Value::as_str)
-                .unwrap_or("insufficient rights");
-            return Err(Error::Refused(message.to_owned()));
+            return Err(Error::Refused(format!("{function} refused (HTTP 200)")));
         }
         Ok(answer
             .pointer("/dataSec/data")
@@ -1109,25 +1295,65 @@ impl Session {
 
     /// Sends a request and returns the `dataSec.data` object.
     ///
-    /// Retries once with a fresh login when the server reports an expired
-    /// session, when the credentials are stored in the session.
+    /// Only known consultations can be retried after a fresh login.
     pub async fn call(&mut self, request: Request) -> Result<Value> {
         self.call_detailed(request).await.map(|reply| reply.data)
     }
 
-    /// Sends a request and returns everything the call returned. Retries
-    /// once with a fresh login when the server reports an expired session.
+    /// Sends a request and returns the detailed reply. Only known
+    /// consultations can be retried after a fresh login.
     pub async fn call_detailed(&mut self, request: Request) -> Result<Reply> {
         if !self.logged_in {
             return Err(Error::AuthFailed("the session is not logged in".into()));
         }
+        let can_replay = self.can_replay(&request);
+        if !self.wire_usable {
+            if self.re_enrollment_needed {
+                return Err(Error::ReEnrollmentRequired);
+            }
+            if !request.is_consultation() || self.credentials.is_none() {
+                return Err(Error::SessionExpired);
+            }
+            return self.recover_consultation(&request, can_replay).await;
+        }
+        if self.recovered && !can_replay {
+            return Err(Error::StaleReference);
+        }
         match self.call_request(&request).await {
-            Err(error) if error.is_session_lost() && self.credentials.is_some() => {
-                self.relogin().await?;
-                self.call_request(&request).await
+            Err(error) if error.is_session_lost() && self.re_enrollment_needed => {
+                Err(Error::ReEnrollmentRequired)
+            }
+            Err(error)
+                if request.is_consultation()
+                    && error.is_session_lost()
+                    && !matches!(error, Error::StaleReferenceOnServer { .. })
+                    && self.credentials.is_some() =>
+            {
+                self.recover_consultation(&request, can_replay).await
             }
             other => other,
         }
+    }
+
+    fn can_replay(&self, request: &Request) -> bool {
+        request.is_consultation()
+            && self.space() != Space::Parent
+            && request.member.is_none()
+            && (request.data.is_null()
+                || request.data.as_object().is_some_and(|data| {
+                    data.is_empty()
+                        || (request.function == "PageMenus"
+                            && data.len() == 1
+                            && data.get("date").is_some_and(Value::is_string))
+                }))
+    }
+
+    async fn recover_consultation(&mut self, request: &Request, can_replay: bool) -> Result<Reply> {
+        self.relogin().await?;
+        if !can_replay {
+            return Err(Error::StaleReference);
+        }
+        self.call_request(request).await
     }
 
     /// Sends a request exactly once and returns the `dataSec.data` object.
@@ -1147,46 +1373,127 @@ impl Session {
         if !self.logged_in {
             return Err(Error::AuthFailed("the session is not logged in".into()));
         }
+        if !self.wire_usable {
+            return Err(Error::SessionExpired);
+        }
+        if self.recovered && !self.can_replay(&request) {
+            return Err(Error::StaleReference);
+        }
+        self.call_request(&request).await
+    }
+
+    /// Sends a request built from this session's replies, checking its
+    /// generation before sending. This call does not sign in again.
+    pub async fn call_detailed_in_generation(
+        &mut self,
+        request: Request,
+        generation: u64,
+    ) -> Result<Reply> {
+        if generation != self.generation || !self.is_logged_in() {
+            return Err(Error::StaleReference);
+        }
         self.call_request(&request).await
     }
 
     async fn call_request(&mut self, request: &Request) -> Result<Reply> {
+        if self.space() == Space::Parent {
+            let children = self.children();
+            if let Some((id, kind)) = &request.member {
+                if !children
+                    .iter()
+                    .any(|child| child.get("N") == Some(id) && child["G"].as_i64() == Some(*kind))
+                {
+                    return Err(Error::StaleReference);
+                }
+            } else if self.member.is_none() && (self.recovered || !children.is_empty()) {
+                return Err(Error::StaleReference);
+            }
+        }
         let mut body = json!({ "Signature": self.signature(request.onglet.unwrap_or(0), request.member.clone()) });
         if !request.data.is_null() {
             body["data"] = request.data.clone();
         }
         let encoded = self.encode_data_sec(&body)?;
-        let answer = self.exchange(request.function, encoded, None).await?;
-        // A refused consultation fails inside the signature block; a refused
-        // saisie is reported at the top level.
-        if answer
-            .pointer("/dataSec/Signature/Erreur")
-            .and_then(Value::as_bool)
-            == Some(true)
-        {
-            let message = answer
-                .pointer("/dataSec/Signature/MessageErreur")
-                .and_then(Value::as_str)
-                .unwrap_or("insufficient rights");
-            return Err(Error::Refused(message.to_owned()));
-        }
-        if let Some(report) = answer.get("RapportSaisie") {
-            let failed = report
-                .get("_erreurSaisie_")
-                .is_some_and(|v| v.as_bool() == Some(true) || v.as_i64() == Some(1));
-            if failed {
-                let messages: Vec<&str> = report
-                    .get("_messagesErreur_")
-                    .and_then(Value::as_array)
-                    .map(|items| items.iter().filter_map(Value::as_str).collect())
-                    .unwrap_or_default();
-                return Err(Error::Refused(if messages.is_empty() {
-                    "the server refused the change".to_owned()
+        let answer = self
+            .exchange(request.function, encoded, None)
+            .await
+            .map_err(|error| {
+                if !request.is_consultation() && error.is_delivery_uncertain() {
+                    Error::WriteOutcomeUnknown {
+                        function: request.function,
+                    }
                 } else {
-                    messages.join("\n")
-                }));
+                    error
+                }
+            })?;
+        let report = answer
+            .pointer("/dataSec/RapportSaisie")
+            .filter(|value| !value.is_null());
+        let flag = |value: Option<&Value>| -> Result<bool> {
+            match value {
+                None | Some(Value::Null) => Ok(false),
+                Some(Value::Bool(value)) => Ok(*value),
+                Some(Value::Number(value)) if value.as_u64() == Some(0) => Ok(false),
+                Some(Value::Number(value)) if value.as_u64() == Some(1) => Ok(true),
+                _ if request.is_consultation() => Err(Error::MalformedReply { function: request.function, status: 200 }),
+                _ => Err(Error::WriteOutcomeUnknown { function: request.function }),
             }
+        };
+        if flag(answer.pointer("/dataSec/Signature/Erreur"))?
+            || flag(report.and_then(|report| report.get("_erreurSaisie_")))?
+            || (request.function == "SaisieParametresiCal"
+                && report
+                    .and_then(|report| report.get("message"))
+                    .and_then(Value::as_str)
+                    .is_some_and(|text| !text.is_empty()))
+        {
+            return Err(Error::Refused(format!(
+                "{} refused (HTTP 200)",
+                request.function
+            )));
         }
+        let rapport_saisie = if let Some(report) = report {
+            if !report.is_object() {
+                return Err(Error::WriteOutcomeUnknown {
+                    function: request.function,
+                });
+            }
+            if let Some(messages) = report
+                .get("_messagesErreur_")
+                .filter(|value| !value.is_null())
+            {
+                return if messages
+                    .as_array()
+                    .is_some_and(|items| items.iter().all(Value::is_string))
+                {
+                    Err(Error::WriteCancelled {
+                        function: request.function,
+                    })
+                } else {
+                    Err(Error::WriteOutcomeUnknown {
+                        function: request.function,
+                    })
+                };
+            }
+            let warning = report
+                .get("messageCorps")
+                .or_else(|| report.get("messageToast"))
+                .and_then(Value::as_str)
+                .filter(|message| !message.is_empty())
+                .map(|message| WriteWarning {
+                    title: report
+                        .get("messageTitre")
+                        .and_then(Value::as_str)
+                        .map(str::to_owned),
+                    message: message.to_owned(),
+                });
+            Some(WriteReport {
+                raw: report.clone(),
+                warning,
+            })
+        } else {
+            None
+        };
         let signature = answer
             .pointer("/dataSec/Signature")
             .cloned()
@@ -1198,6 +1505,7 @@ impl Session {
                 .cloned()
                 .unwrap_or(Value::Null),
             signature,
+            rapport_saisie,
             files: answer
                 .pointer("/dataNonSec/fichiers")
                 .and_then(Value::as_array)
@@ -1216,37 +1524,46 @@ impl Session {
     /// is an element of [`Session::children`]. The genre the periods take in
     /// requests is read again from that child's period lists.
     pub fn select_member(&mut self, member: Value) {
-        self.member = Some(member);
+        self.member = self.children().into_iter().find(|child| {
+            child.get("N").is_some() && child["N"] == member["N"] && child["G"] == member["G"]
+        });
         self.enrich_period_genres();
     }
 
     /// Starts over with the stored credentials: new espace page, new
     /// `FonctionParametres`, new authentication.
     async fn relogin(&mut self) -> Result<()> {
-        let credentials = self.credentials.clone().ok_or(Error::SessionExpired)?;
-        let options = self.login_options.clone();
-        self.handshake().await?;
-        self.authenticate(&credentials, &options).await?;
-        self.logged_in = true;
+        self.wire_usable = false;
+        let credentials = self.credentials.as_ref().ok_or(Error::SessionExpired)?;
+        let mut replacement = Self::open_with(self.config.clone(), &self.options).await?;
+        replacement
+            .finish_login(credentials, &self.login_options)
+            .await?;
+        replacement.require_fresh_references();
+        *self = replacement;
         Ok(())
     }
 
-    /// `Navigation` on tab 7, which the web client sends after two minutes
-    /// of inactivity to keep the session alive. Logs in again once when the
-    /// session was lost meanwhile.
+    fn require_fresh_references(&mut self) {
+        self.recovered = true;
+        self.member = None;
+        self.enrich_period_genres();
+    }
+
+    /// Sends `Navigation` on tab 7 to keep the current session alive.
     pub async fn keepalive(&mut self) -> Result<()> {
         if !self.logged_in {
             return Err(Error::AuthFailed("the session is not logged in".into()));
         }
-        let request = Request::new("Navigation", 7, json!({ "onglet": 7, "ongletPrec": 7 }));
-        match self.call_request(&request).await {
-            Ok(_) => Ok(()),
-            Err(error) if error.is_session_lost() && self.credentials.is_some() => {
-                self.relogin().await?;
-                self.call_request(&request).await.map(|_| ())
-            }
-            Err(error) => Err(error),
+        if !self.wire_usable {
+            return Err(Error::SessionExpired);
         }
+        self.call_detailed_in_generation(
+            Request::new("Navigation", 7, json!({ "onglet": 7, "ongletPrec": 7 })),
+            self.generation,
+        )
+        .await
+        .map(|_| ())
     }
 
     /// `SaisieDeconnexion`, then drops the session. A session the server
@@ -1255,33 +1572,64 @@ impl Session {
     /// neither a signature nor data, as both mobile clients send it. A
     /// session the server already forgot counts as logged out.
     pub async fn logout(mut self) -> Result<()> {
-        if !self.logged_in {
+        if !self.is_logged_in() {
             return Ok(());
         }
         match self.call_raw("SaisieDeconnexion", None).await {
-            Ok(_) | Err(Error::SessionExpired) => Ok(()),
+            Ok(_) => Ok(()),
+            Err(error) if error.is_session_expired() => Ok(()),
             Err(error) => Err(error),
         }
     }
 
-    /// Downloads a file the instance handed out, such as the `url` of a
-    /// `GenerationPDF` answer: absolute, or relative to the instance root.
+    /// Downloads a file from the exact instance origin, such as a
+    /// `GenerationPDF` result. The request and all redirects stay on that origin.
     pub async fn download(&self, url: &str) -> Result<Vec<u8>> {
         let url = self
             .root
             .join(url)
-            .map_err(|e| Error::Protocol(format!("bad file URL `{url}`: {e}")))?;
-        let response = self.transport.request(HttpRequest::get(url)).await?;
+            .map_err(|_| Error::Protocol("invalid file URL".into()))?;
+        self.validate_file_url(&url)?;
+        let response = self
+            .transport
+            .request(
+                HttpRequest::get(url)
+                    .for_instance(self.options.allow_insecure_http)
+                    .for_file(),
+            )
+            .await?;
+        self.validate_file_url(&response.final_url)?;
         if response.status != 200 {
             return Err(Error::Http {
                 status: response.status,
-                body: response
-                    .text()
-                    .map(|t| t.chars().take(300).collect())
-                    .unwrap_or_default(),
+                body: String::new(),
             });
         }
         Ok(response.body)
+    }
+
+    fn validate_file_url(&self, url: &Url) -> Result<()> {
+        crate::transport::validate_http_url(url, self.options.allow_insecure_http)?;
+        if url.origin() != self.root.origin() {
+            return Err(Error::UnsafeDestination);
+        }
+        if url
+            .path()
+            .strip_prefix(self.root.path())
+            .is_some_and(|path| path.starts_with("FichiersExternes/"))
+        {
+            let mut session = url
+                .query_pairs()
+                .filter(|(key, _)| key.eq_ignore_ascii_case("session"));
+            if !self.is_logged_in()
+                || session.next().and_then(|(_, id)| id.parse::<i64>().ok())
+                    != Some(self.attributes.session_id)
+                || session.next().is_some()
+            {
+                return Err(Error::StaleReference);
+            }
+        }
+        Ok(())
     }
 
     /// URL that downloads a file published in this session: an attachment
@@ -1293,6 +1641,18 @@ impl Session {
     /// attachments (`G` 2 to 4) open through their own services and have no
     /// download URL.
     pub fn attachment_url(&self, attachment: &Value) -> Result<Url> {
+        if self.recovered {
+            return Err(Error::StaleReference);
+        }
+        self.attachment_url_in_generation(attachment, self.generation)
+    }
+
+    /// Builds an attachment URL from a reference read in the supplied session
+    /// generation.
+    pub fn attachment_url_in_generation(&self, attachment: &Value, generation: u64) -> Result<Url> {
+        if generation != self.generation || !self.is_logged_in() {
+            return Err(Error::StaleReference);
+        }
         /// A stored link: the path segment is the literal `link`.
         const LINK: i64 = 0;
         /// A file of the instance.
@@ -1367,6 +1727,18 @@ fn encode_segment(text: &str) -> String {
     out
 }
 
+redacted_debug!(
+    InstanceParams,
+    AuthInfo,
+    Credentials,
+    SessionOptions,
+    LoginOptions,
+    Reply,
+    Request,
+    WriteReport,
+    WriteWarning
+);
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1397,6 +1769,7 @@ mod tests {
         password: String,
         mode_comp_log: bool,
         double_auth: Vec<i64>,
+        mobile_token: Option<String>,
         /// Code of the `Erreur` the next data call answers.
         expire_next: Option<i64>,
         /// Every data call answers an expiry.
@@ -1406,6 +1779,7 @@ mod tests {
         /// Authentification is refused with this `Acces` code.
         refuse_access: Option<i64>,
         refuse_next: bool,
+        report_next: Option<Value>,
         user_params: Value,
         handshakes: usize,
         logins: usize,
@@ -1458,7 +1832,7 @@ mod tests {
             }
             let mut bytes = serde_json::to_vec(body).unwrap();
             if state.compress {
-                bytes = deflate_raw(hex_lower(&bytes).as_bytes());
+                bytes = deflate_raw(&bytes);
             }
             if state.encrypt {
                 return Value::String(hex_upper(&aes_encrypt(&state.key, &state.iv, &bytes)));
@@ -1474,7 +1848,7 @@ mod tests {
             if state.encrypt {
                 bytes = aes_decrypt(&state.key, &state.iv, &bytes)?;
             }
-            if state.compress {
+            if state.encrypt && state.compress {
                 bytes = inflate_raw(&bytes).ok()?;
                 bytes = from_hex(&String::from_utf8(bytes).ok()?)?;
             }
@@ -1630,6 +2004,9 @@ mod tests {
                             .join(",");
                         answer_data["cle"] =
                             Value::String(hex_upper(&aes_encrypt(&key, &iv, list.as_bytes())));
+                        if let Some(token) = &state.mobile_token {
+                            answer_data["jetonConnexionAppliMobile"] = json!(token);
+                        }
                         if !state.double_auth.is_empty() {
                             answer_data["actionsDoubleAuth"] = typed::ensemble(&state.double_auth);
                         }
@@ -1665,10 +2042,10 @@ mod tests {
                         json!({"data": params, "Signature": {"onglet": 0}}),
                     )
                 }
-                _ if !state.logged_in => Self::erreur(&mut state, 22),
+                _ if !state.logged_in => Self::erreur(&mut state, 10),
                 _ => {
                     if let Some(code) = state.expire_next.take().or(if state.always_expire {
-                        Some(22)
+                        Some(10)
                     } else {
                         None
                     }) {
@@ -1685,11 +2062,11 @@ mod tests {
                         if let Some(member) = signature.get("membre") {
                             sig["membre"] = member.clone();
                         }
-                        let mut reply = Self::data_answer(
-                            &mut state,
-                            &function,
-                            json!({"data": {"func": function, "request": data}, "nom": function, "Signature": sig}),
-                        );
+                        let mut data_sec = json!({"data": {"func": function, "request": data}, "nom": function, "Signature": sig});
+                        if let Some(report) = state.report_next.take() {
+                            data_sec["RapportSaisie"] = report;
+                        }
+                        let mut reply = Self::data_answer(&mut state, &function, data_sec);
                         reply["dataNonSec"] = json!({"fichiers": ["QUJD"]});
                         reply
                     }
@@ -1718,7 +2095,7 @@ mod tests {
                     state.dead = false;
                     let _ = request;
                     MockReply::text(format!(
-                        "<body onload=\"try {{ Start ({{h:'{}',a:{}{}}}) }} catch (e) {{}} \">",
+                        "<script>try {{ Start ({{h:'{}',a:{}{}}}) }} catch (e) {{}}</script>",
                         state.session_id, state.espace, state.flags
                     ))
                 },
@@ -1838,6 +2215,7 @@ mod tests {
     #[tokio::test]
     async fn open_with_options_sends_the_client_identifier_and_bypass() {
         let fake = Fake::new("", false, false);
+        fake.edit(|state| state.espace = 7);
         let transport = new_transport();
         fake.install(&transport, "mobile.parent.html");
         let session = Session::open_with(
@@ -1845,6 +2223,7 @@ mod tests {
             &SessionOptions {
                 client_identifier: Some("IDNAV-7".into()),
                 bypass_cas: true,
+                ..SessionOptions::default()
             },
         )
         .await
@@ -1892,7 +2271,7 @@ mod tests {
         let error = Session::open(config(transport.clone(), Space::Student))
             .await
             .unwrap_err();
-        assert!(error.is_session_expired(), "{error}");
+        assert_eq!(error, Error::Desynchronized { code: 12 });
         let body: Value = serde_json::from_slice(&transport.requests()[1].body).unwrap();
         let uuid = base64_decode(body["dataSec"]["data"]["Uuid"].as_str().unwrap()).unwrap();
         assert_eq!(uuid.len(), 128);
@@ -2003,7 +2382,7 @@ mod tests {
             .unwrap_err();
         assert_eq!(
             unknown,
-            Error::Refused("Identifiant ou mot de passe incorrect".into())
+            Error::Refused("Identification refused (HTTP 200)".into())
         );
         // Or at Authentification, with an access code.
         fake.edit(|s| {
@@ -2019,10 +2398,7 @@ mod tests {
             })
             .await
             .unwrap_err();
-        assert_eq!(
-            denied,
-            Error::AuthFailed("Identifiant ou mot de passe incorrect".into())
-        );
+        assert_eq!(denied, Error::AuthFailed("access refused (code 5)".into()));
         assert!(!session.is_logged_in());
     }
 
@@ -2082,7 +2458,7 @@ mod tests {
 
     #[tokio::test]
     async fn ent_login_uses_the_handed_over_credentials() {
-        let fake = Fake::new(r#", "e":"JETON-E", "f":"CLEF-F""#, false, false);
+        let fake = Fake::new(r#", "g":3, "e":"JETON-E", "f":"CLEF-F""#, false, false);
         fake.edit(|s| {
             s.password = "CLEF-F".into();
         });
@@ -2100,6 +2476,11 @@ mod tests {
         assert_eq!(calls[1].1["identifiant"], "JETON-E");
         assert_eq!(calls[1].1["pourENT"], true);
         assert!(session.is_logged_in());
+        assert!(session.attributes.ent_identifiant.is_none());
+        assert!(session.attributes.ent_password.is_none());
+        let retained = session.credentials.as_ref().unwrap();
+        assert_eq!(retained.secret(), "");
+        assert_eq!(retained.login(), "");
         // Without the hand-over the ENT login cannot start.
         let fake = Fake::new("", false, false);
         let transport = new_transport();
@@ -2113,6 +2494,59 @@ mod tests {
             .await
             .unwrap_err();
         assert!(matches!(error, Error::AuthFailed(_)));
+    }
+
+    #[tokio::test]
+    async fn recovery_rotates_mobile_tokens_without_registering_the_device() {
+        let fake = Fake::new("", false, false);
+        let transport = new_transport();
+        fake.edit(|state| state.double_auth = vec![5]);
+        let mut session = opened(&fake, &transport).await;
+        let credentials = Credentials::MobileToken {
+            login: "demonstration".into(),
+            token: "pronotevs".into(),
+            app_uuid: "UUID".into(),
+            account_pin: None,
+            device_name: None,
+        };
+        assert!(matches!(
+            session.login(&credentials).await,
+            Err(Error::DeviceRegistrationRequired)
+        ));
+        assert!(!fake
+            .functions()
+            .iter()
+            .any(|name| name == "SecurisationCompteDoubleAuth"));
+        // Authorize registration once. The replacement token keeps the UUID.
+        session
+            .login_with(
+                &credentials,
+                &LoginOptions {
+                    register_device: true,
+                    ..LoginOptions::default()
+                },
+            )
+            .await
+            .unwrap();
+        assert_eq!(session.mobile_token(), Some(("TOKEN-2", "UUID")));
+        fake.edit(|state| {
+            state.expire_next = Some(10);
+            state.password = "TOKEN-2".into();
+            state.double_auth.clear();
+            state.mobile_token = Some("TOKEN-3".into());
+        });
+        session
+            .call(Request::general("PageMenus", Value::Null))
+            .await
+            .unwrap();
+        assert_eq!(session.mobile_token(), Some(("TOKEN-3", "UUID")));
+        assert_eq!(
+            fake.functions()
+                .iter()
+                .filter(|name| *name == "SecurisationCompteDoubleAuth")
+                .count(),
+            1
+        );
     }
 
     #[tokio::test]
@@ -2155,6 +2589,7 @@ mod tests {
                     &LoginOptions {
                         account_pin: Some(PIN.into()),
                         device_name: Some("Mon téléphone".into()),
+                        register_device: true,
                         ..LoginOptions::default()
                     },
                 )
@@ -2233,12 +2668,12 @@ mod tests {
             let encoded = fake.state(|s| s.encoded.clone());
             assert_eq!(encoded.len(), 5);
             assert!(
-                encoded.iter().all(|e| *e == (encrypt || compress)),
+                encoded.iter().all(|e| *e == encrypt),
                 "{flags}: {encoded:?}"
             );
             let body: Value =
                 serde_json::from_slice(&transport.requests().last().unwrap().body).unwrap();
-            assert_eq!(body["dataSec"].is_string(), encrypt || compress);
+            assert_eq!(body["dataSec"].is_string(), encrypt);
             assert_eq!(session.attributes().skip_encrypt, !encrypt);
             assert_eq!(session.attributes().skip_compress, !compress);
         }
@@ -2257,7 +2692,11 @@ mod tests {
             key,
             iv,
             order: 1,
+            wire_usable: true,
+            generation: NEXT_GENERATION.fetch_add(1, Ordering::Relaxed),
+            recovered: false,
             credentials: None,
+            re_enrollment_needed: false,
             login_options: LoginOptions::default(),
             member: None,
             logged_in: false,
@@ -2328,16 +2767,7 @@ mod tests {
             key,
             iv,
         );
-        let mine = only_compress.encode_data_sec(&body).unwrap();
-        // DEFLATE output differs between libraries; the input must inflate back.
-        assert!(mine.is_string());
-        assert_eq!(only_compress.decode_data_sec(&mine, None).unwrap(), body);
-        assert_eq!(
-            only_compress
-                .decode_data_sec(&Value::String(compressed.into()), None)
-                .unwrap(),
-            body
-        );
+        assert_eq!(only_compress.encode_data_sec(&body).unwrap(), body);
 
         let both_session = session_with(
             SessionAttributes {
@@ -2349,13 +2779,22 @@ mod tests {
             iv,
         );
         let mine = both_session.encode_data_sec(&body).unwrap();
-        assert_eq!(both_session.decode_data_sec(&mine, None).unwrap(), body);
+        let unpack_send = |cipher_hex: &str| {
+            let buffer = aes_decrypt(&key, &iv, &from_hex(cipher_hex).unwrap()).unwrap();
+            inflate_raw(&buffer).unwrap()
+        };
+        let expected = unpack_send(both);
         assert_eq!(
-            both_session
-                .decode_data_sec(&Value::String(both.into()), None)
-                .unwrap(),
-            body
+            expected,
+            hex_lower(&serde_json::to_vec(&body).unwrap()).as_bytes()
         );
+        assert_eq!(
+            inflate_raw(&from_hex(compressed).unwrap()).unwrap(),
+            expected
+        );
+        assert_eq!(unpack_send(mine.as_str().unwrap()), expected);
+        assert!(both_session.decode_data_sec(&mine, None).is_err());
+        assert!(only_encrypt.decode_data_sec(&body, None).is_err());
 
         // Non-ASCII text travels as UTF-8.
         let unicode = json!({"data": {"objet": "Élève à l'école", "contenu": "héllo wörld"}});
@@ -2369,9 +2808,155 @@ mod tests {
         ));
     }
 
+    #[test]
+    fn replies_inflate_directly_to_json_text() {
+        // Python zlib raw DEFLATE over {"data":{"x":"ok"}}, with OpenSSL
+        // used separately for the encrypted variant.
+        let compressed = "AB564A492C4954B2AA56AA50B252CACF56AAAD0500";
+        let encrypted = "B586AE02CAEB67678CAAF8D183EEA882579005838CFB2BE800D10BBC660B20B7";
+        let key = from_hex("00112233445566778899aabbccddeeff")
+            .unwrap()
+            .try_into()
+            .unwrap();
+        let iv = from_hex("0f0e0d0c0b0a09080706050403020100")
+            .unwrap()
+            .try_into()
+            .unwrap();
+        for (cipher, skip_encrypt) in [(compressed, true), (encrypted, false)] {
+            let session = session_with(
+                SessionAttributes {
+                    skip_encrypt,
+                    skip_compress: false,
+                    ..Default::default()
+                },
+                key,
+                iv,
+            );
+            assert_eq!(
+                session.decode_data_sec(&json!(cipher), None).unwrap(),
+                json!({"data":{"x":"ok"}})
+            );
+        }
+    }
+
+    struct DelayedWrite(Arc<MockTransport>);
+
+    #[async_trait::async_trait]
+    impl Transport for DelayedWrite {
+        async fn request(&self, request: HttpRequest) -> Result<crate::transport::Response> {
+            let write = serde_json::from_slice::<Value>(&request.body)
+                .is_ok_and(|value| value["id"] == "SaisieMessage");
+            let reply = self.0.request(request).await?;
+            if write {
+                std::future::pending::<()>().await;
+            }
+            Ok(reply)
+        }
+
+        fn cookie_header(&self, url: &Url) -> Option<String> {
+            self.0.cookie_header(url)
+        }
+        fn set_cookie(&self, url: &Url, name: &str, value: &str) {
+            self.0.set_cookie(url, name, value);
+        }
+        fn clear_cookies(&self) {
+            self.0.clear_cookies();
+        }
+    }
+
+    #[tokio::test]
+    async fn cancellation_spends_the_order_and_failed_relogin_keeps_old_state_invalid() {
+        let fake = Fake::new("", false, false);
+        let transport = new_transport();
+        let mut session = logged(&fake, &transport).await;
+        session.transport = Arc::new(DelayedWrite(transport.clone()));
+        let order = session.order;
+        let old_id = session.attributes().session_id;
+        {
+            let pending = session.call_detailed_once(Request::general("SaisieMessage", json!({})));
+            tokio::pin!(pending);
+            tokio::select! {
+                biased;
+                _ = &mut pending => panic!("write should be waiting for its reply"),
+                _ = std::future::ready(()) => {}
+            }
+        }
+        assert_eq!(fake.functions().last().unwrap(), "SaisieMessage");
+        assert_eq!(session.order, order + 2);
+        assert!(!session.is_logged_in());
+        let count = transport.request_count();
+        assert_eq!(
+            session
+                .call_once(Request::general("SaisieMessage", json!({})))
+                .await,
+            Err(Error::SessionExpired)
+        );
+        assert_eq!(transport.request_count(), count);
+        fake.edit(|state| state.refuse_access = Some(5));
+        assert!(session
+            .call(Request::general("PageMenus", json!({})))
+            .await
+            .is_err());
+        assert_eq!(session.attributes().session_id, old_id);
+        assert!(!session.is_logged_in());
+    }
+
+    #[test]
+    fn every_nonzero_integer_enables_credential_case_comparison() {
+        for value in [json!(-1), json!(1), json!(2), json!(true)] {
+            assert!(comparison_flag(&value));
+        }
+        for value in [json!(0), json!(false), json!("1"), Value::Null] {
+            assert!(!comparison_flag(&value));
+        }
+    }
+
+    #[test]
+    fn only_known_consultations_allow_replay() {
+        assert!(Request::general("PageMenus", Value::Null).is_consultation());
+        assert!(!Request::general("PageUnknown", Value::Null).is_consultation());
+        assert!(
+            Request::general("ListeMessages", json!({"marquerCommeLu": false})).is_consultation()
+        );
+        assert!(
+            !Request::general("ListeMessages", json!({"marquerCommeLu": true})).is_consultation()
+        );
+        assert!(!Request::general("ListeMessages", json!({})).is_consultation());
+        assert!(
+            !Request::general("CentraleNotifications", json!({"estSaisie": true}))
+                .is_consultation()
+        );
+    }
+
+    #[tokio::test]
+    async fn unreadable_write_replies_are_uncertain_and_never_replayed() {
+        for function in ["SaisieMessage", "ListeMessages", "CustomWrite"] {
+            let fake = Fake::new("", false, false);
+            let transport = new_transport();
+            let title = function;
+            transport.route(
+                move |request| {
+                    request.method == Method::Post
+                        && serde_json::from_slice::<Value>(&request.body)
+                            .is_ok_and(|body| body["id"] == title)
+                },
+                |_| MockReply::json(&json!({"no": "00"})),
+            );
+            let mut session = logged(&fake, &transport).await;
+            let before = transport.request_count();
+            let request = Request::general(function, json!({"marquerCommeLu": true}));
+            assert_eq!(
+                session.call(request).await,
+                Err(Error::WriteOutcomeUnknown { function })
+            );
+            assert_eq!(transport.request_count(), before + 1);
+            assert_eq!(fake.state(|s| s.logins), 1);
+        }
+    }
+
     #[tokio::test]
     async fn an_expired_session_logs_in_again_once() {
-        for code in [22, 10, 8, 13, 20] {
+        for code in [8, 10, 12, 13] {
             let fake = Fake::new("", false, false);
             let transport = new_transport();
             let mut session = logged(&fake, &transport).await;
@@ -2407,7 +2992,7 @@ mod tests {
         let mut session = logged(&fake, &transport).await;
         fake.edit(|s| s.always_expire = true);
         let error = session
-            .call(Request::general("X", Value::Null))
+            .call(Request::general("PageMenus", Value::Null))
             .await
             .unwrap_err();
         assert!(error.is_session_expired());
@@ -2416,11 +3001,7 @@ mod tests {
             session.keepalive().await,
             Err(Error::SessionExpired)
         ));
-        assert_eq!(
-            fake.state(|s| s.logins),
-            3,
-            "a keepalive is one more attempt"
-        );
+        assert_eq!(fake.state(|s| s.logins), 2, "keepalive never relogs");
     }
 
     #[tokio::test]
@@ -2433,21 +3014,56 @@ mod tests {
             .call(Request::general("X", Value::Null))
             .await
             .unwrap_err();
-        assert_eq!(error, Error::RateLimited("La page a expiré !".into()));
+        assert_eq!(error, Error::RateLimited("server limit (code 25)".into()));
         // A rate limit is not an expiry: no re-login.
         assert_eq!(fake.state(|s| s.logins), 1);
         // The fake ends the session after any Erreur, so the next call meets
         // an expired session and does log in again.
         let data = session
-            .call(Request::general("Y", Value::Null))
+            .call(Request::general("PageMenus", Value::Null))
             .await
             .unwrap();
-        assert_eq!(data["func"], "Y");
+        assert_eq!(data["func"], "PageMenus");
         assert_eq!(fake.state(|s| s.logins), 2);
     }
 
     #[tokio::test]
-    async fn a_refused_call_is_reported_with_the_server_message() {
+    async fn write_report_distinguishes_failure_cancellation_and_warning() {
+        let fake = Fake::new("", false, false);
+        let transport = new_transport();
+        let mut session = logged(&fake, &transport).await;
+        let request = || Request::general("SaisieAgenda", json!({}));
+        fake.edit(|state| {
+            state.report_next =
+                Some(json!({"_erreurSaisie_": true, "_messagesErreur_": ["private"]}))
+        });
+        let failure = session.call_detailed_once(request()).await.unwrap_err();
+        assert!(matches!(failure, Error::Refused(_)));
+        assert!(!format!("{failure:?} {failure}").contains("private"));
+        for messages in [json!([]), json!(["private"])] {
+            fake.edit(|state| state.report_next = Some(json!({"_messagesErreur_": messages})));
+            assert_eq!(
+                session.call_detailed_once(request()).await,
+                Err(Error::WriteCancelled {
+                    function: "SaisieAgenda"
+                })
+            );
+        }
+        fake.edit(|state| {
+            state.report_next =
+                Some(json!({"messageTitre": "Notice", "messageCorps": "Warning", "record": true}))
+        });
+        let reply = session.call_detailed_once(request()).await.unwrap();
+        let report = reply.rapport_saisie.unwrap();
+        assert_eq!(report.warning.unwrap().message, "Warning");
+        assert_eq!(report.raw["record"], true);
+        fake.edit(|state| state.report_next = Some(json!({"_erreurSaisie_": "unknown verdict"})));
+        assert_eq!(session.call_detailed_once(request()).await,
+            Err(Error::WriteOutcomeUnknown { function: "SaisieAgenda" }));
+    }
+
+    #[tokio::test]
+    async fn a_refused_call_names_the_function_and_omits_server_text() {
         let fake = Fake::new("", false, false);
         let transport = new_transport();
         let mut session = logged(&fake, &transport).await;
@@ -2458,7 +3074,7 @@ mod tests {
             .unwrap_err();
         assert_eq!(
             error,
-            Error::Refused("Vos droits sont insuffisants pour effectuer cette opération.".into())
+            Error::Refused("ListePeriodes refused (HTTP 200)".into())
         );
         // The session stays usable and no re-login happened.
         assert!(session
@@ -2476,13 +3092,101 @@ mod tests {
         let transport = new_transport();
         let mut session = logged(&fake, &transport).await;
         session.credentials = None;
-        fake.edit(|s| s.expire_next = Some(22));
+        fake.edit(|s| s.expire_next = Some(10));
         let error = session
             .call(Request::general("X", Value::Null))
             .await
             .unwrap_err();
         assert!(error.is_session_expired());
         assert_eq!(fake.state(|s| s.logins), 1);
+    }
+
+    #[tokio::test]
+    async fn stale_objects_and_ip_suspension_do_not_trigger_replay() {
+        let fake = Fake::new("", false, false);
+        let transport = new_transport();
+        let mut session = logged(&fake, &transport).await;
+        fake.edit(|state| state.expire_next = Some(22));
+        assert_eq!(
+            session
+                .call(Request::general("PageMenus", Value::Null))
+                .await,
+            Err(Error::StaleReferenceOnServer { code: 22 })
+        );
+        assert_eq!(fake.state(|state| state.logins), 1);
+
+        let fake = Fake::new("", false, false);
+        let transport = new_transport();
+        transport.route(
+            |request| {
+                serde_json::from_slice::<Value>(&request.body)
+                    .is_ok_and(|value| value["id"] == "PageMenus")
+            },
+            |_| MockReply::status(403).with_body("<html>Votre adresse IP a été suspendue</html>"),
+        );
+        let mut session = logged(&fake, &transport).await;
+        assert_eq!(
+            session
+                .call(Request::general("PageMenus", Value::Null))
+                .await,
+            Err(Error::IpSuspended)
+        );
+        assert_eq!(fake.state(|state| state.logins), 1);
+    }
+
+    #[tokio::test]
+    async fn handshake_and_exchange_check_response_identity() {
+        for page in [
+            MockReply::text("<body onload='Start({h:5,a:7})'>"),
+            MockReply::text("<body onload='Start({h:0,a:6})'>"),
+            MockReply::text("<body onload='Start({h:5,a:6})'>")
+                .at(Url::parse("https://other.example/mobile.eleve.html").unwrap()),
+        ] {
+            let transport = new_transport();
+            transport.push(page);
+            assert!(Session::open(config(transport.clone(), Space::Student))
+                .await
+                .is_err());
+            assert_eq!(transport.request_count(), 1);
+        }
+
+        for (field, value) in [
+            ("session", Value::Null),
+            ("session", json!(0)),
+            ("session", json!("1001")),
+            ("session", json!(2)),
+            ("id", json!("OtherFunction")),
+        ] {
+            let fake = Fake::new("", false, false);
+            let transport = new_transport();
+            let responder = fake.clone();
+            transport.route(
+                |request| {
+                    serde_json::from_slice::<Value>(&request.body)
+                        .is_ok_and(|value| value["id"] == "PageMenus")
+                },
+                move |request| {
+                    let reply = responder.handle_appelfonction(request);
+                    let mut answer: Value = serde_json::from_slice(&reply.body).unwrap();
+                    answer[field] = value.clone();
+                    // A malformed numbered error cannot be mistaken for an expiry.
+                    answer["Erreur"] = json!({"G": 10});
+                    MockReply::json(&answer)
+                },
+            );
+            let mut session = logged(&fake, &transport).await;
+            assert_eq!(
+                session
+                    .call(Request::general("PageMenus", Value::Null))
+                    .await,
+                Err(Error::MalformedReply {
+                    function: "PageMenus",
+                    status: 200
+                })
+            );
+            assert!(!session.is_logged_in());
+            assert_eq!(fake.state(|state| state.logins), 1);
+        }
     }
 
     #[tokio::test]
@@ -2507,7 +3211,7 @@ mod tests {
             error,
             Error::Http {
                 status: 500,
-                body: "boom <b>server</b>".into()
+                body: String::new()
             }
         );
         let transport = new_transport();
@@ -2516,7 +3220,13 @@ mod tests {
         let error = Session::open(config(transport.clone(), Space::Student))
             .await
             .unwrap_err();
-        assert!(matches!(error, Error::Protocol(_)));
+        assert_eq!(
+            error,
+            Error::MalformedReply {
+                function: "FonctionParametres",
+                status: 200
+            }
+        );
         // A server error on the handshake is mapped, not retried.
         let transport = new_transport();
         transport.push(MockReply::text("<body onload=\"Start ({h:'5',a:6})\">"));
@@ -2525,7 +3235,7 @@ mod tests {
         let error = Session::open(config(transport, Space::Student))
             .await
             .unwrap_err();
-        assert_eq!(error, Error::RateLimited("Trop de requêtes".into()));
+        assert_eq!(error, Error::RateLimited("server limit (code 25)".into()));
     }
 
     #[tokio::test]
@@ -2573,24 +3283,55 @@ mod tests {
             fake.calls().pop().unwrap().2["membre"],
             json!({"N": "46#b", "G": 4})
         );
-        // A numeric member on the request wins.
+        // A current explicit reference wins over the selected child.
         session
-            .call(Request::new("DernieresNotes", 198, json!({})).with_member(7i64, 4))
+            .call(Request::new("DernieresNotes", 198, json!({})).with_member("46#a", 4))
             .await
             .unwrap();
         assert_eq!(
             fake.calls().pop().unwrap().2["membre"],
-            json!({"N": 7, "G": 4})
+            json!({"N": "46#a", "G": 4})
         );
-        // The member survives a re-login.
-        fake.edit(|s| s.expire_next = Some(22));
+
+        let generation = session.generation();
+        let old_child = session.member().unwrap().clone();
+        fake.edit(|s| {
+            s.expire_next = Some(10);
+            s.user_params["ressource"]["listeRessources"]["V"][1]["N"] = json!("46#new");
+        });
+        let request = Request::new("DernieresNotes", 198, json!({}));
+        assert_eq!(
+            session.call(request.clone()).await,
+            Err(Error::StaleReference)
+        );
+        assert_ne!(session.generation(), generation);
+        assert!(session.member().is_none());
+        session.select_member(old_child);
+        let before = fake.calls().len();
+        assert_eq!(
+            session
+                .call_detailed_in_generation(request.clone(), generation)
+                .await,
+            Err(Error::StaleReference)
+        );
+        assert_eq!(
+            session
+                .call_detailed_in_generation(
+                    request.clone().with_member("46#b", 4),
+                    session.generation()
+                )
+                .await,
+            Err(Error::StaleReference)
+        );
+        assert_eq!(fake.calls().len(), before);
+        session.select_member(session.children().remove(1));
         session
-            .call(Request::new("DernieresNotes", 198, json!({})))
+            .call_detailed_in_generation(request, session.generation())
             .await
             .unwrap();
         assert_eq!(
             fake.calls().pop().unwrap().2["membre"],
-            json!({"N": "46#b", "G": 4})
+            json!({"N": "46#new", "G": 4})
         );
     }
 
@@ -2699,10 +3440,6 @@ mod tests {
                 json!(7)
             )
         );
-        // A keepalive on a lost session logs in again.
-        fake.edit(|s| s.expire_next = Some(10));
-        session.keepalive().await.unwrap();
-        assert_eq!(fake.state(|s| s.logins), 2);
         // The logout carries neither a tab nor data.
         session.logout().await.unwrap();
         let call = fake.calls().pop().unwrap();
@@ -2712,7 +3449,7 @@ mod tests {
         );
         // A logout the server answers with an expiry is still a logout.
         let session = logged(&fake, &transport).await;
-        fake.edit(|s| s.expire_next = Some(22));
+        fake.edit(|s| s.expire_next = Some(10));
         session.logout().await.unwrap();
     }
 
@@ -2752,12 +3489,35 @@ mod tests {
             transport.requests().last().unwrap().header("Cookie"),
             Some("ielang=1033")
         );
-        let error = session
-            .download("https://cdn.test/x.pdf")
-            .await
-            .unwrap_err();
-        assert!(matches!(error, Error::Http { status: 404, .. }));
+        let before = transport.request_count();
+        for foreign in [
+            "https://cdn.test/x.pdf",
+            "//cdn.test/x.pdf",
+            "https://inst.test:444/x.pdf",
+            "http://inst.test/x.pdf",
+        ] {
+            assert_eq!(
+                session.download(foreign).await,
+                Err(Error::UnsafeDestination)
+            );
+        }
+        assert_eq!(transport.request_count(), before);
+        transport.route_url(
+            "/bounce",
+            MockReply::status(302).redirect(302, "https://cdn.test/x.pdf"),
+        );
+        assert_eq!(
+            session.download("/bounce").await,
+            Err(Error::UnsafeDestination)
+        );
+        assert_eq!(transport.request_count(), before + 1);
         assert!(session.download("http://[::1").await.is_err());
+        assert_eq!(
+            session
+                .download("FichiersExternes/opaque/a?Session=1")
+                .await,
+            Err(Error::StaleReference)
+        );
     }
 
     #[tokio::test]

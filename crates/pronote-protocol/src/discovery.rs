@@ -5,13 +5,14 @@
 //! through an ENT. It searches schools around the phone's position through
 //! Index Éducation's `geoloc.php`.
 
+use scraper::{Html, Selector};
 use serde_json::Value;
 use url::Url;
 
 use crate::error::{Error, Result};
 use crate::session::instance_root;
 use crate::space::Space;
-use crate::transport::{Request, Transport};
+use crate::transport::{validate_http_url, Request, Transport};
 
 /// Value of the `id` query parameter the official app sends with the
 /// information file.
@@ -21,7 +22,7 @@ pub const MOBILE_APP_ID: &str = "0D264427-EEFC-4810-A9E9-346942A862A4";
 pub const GEOLOC_URL: &str = "https://www.index-education.com/swie/geoloc.php";
 
 /// One user space an instance serves.
-#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[derive(Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct InstanceSpace {
     /// Display name, for example "Espace Parents".
     #[serde(rename = "nom")]
@@ -41,19 +42,19 @@ pub struct InstanceSpace {
 impl InstanceSpace {
     /// The space among the seven standard ones, when the page names one.
     pub fn space(&self) -> Option<Space> {
-        Space::from_page(&self.page)
+        self.page.rsplit('/').next().and_then(Space::from_page)
     }
 }
 
 /// What `InfoMobileApp.json` says about an instance.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Clone, PartialEq, Eq)]
 pub struct InstanceInfo {
     pub spaces: Vec<InstanceSpace>,
     /// Version numbers, for example `[2026, 2, 9]`.
     pub version: Vec<i64>,
     pub establishment: Option<String>,
-    /// Logins go through the CAS or ENT at this URL; `None` when the
-    /// instance takes its own credentials.
+    /// Untrusted CAS address advertised by the instance. Use the ENT
+    /// catalogue or an explicitly configured origin before sending credentials.
     pub cas_url: Option<String>,
     /// The complete document, for anything not modelled above.
     pub raw: Value,
@@ -85,6 +86,7 @@ impl InstanceInfo {
 /// URL of the mobile information file of the instance at `url`, which may be
 /// an espace page or the instance root.
 pub fn info_url(instance: &Url) -> Result<Url> {
+    validate_http_url(instance, false)?;
     instance_root(instance)?
         .join(&format!("InfoMobileApp.json?id={MOBILE_APP_ID}"))
         .map_err(|e| Error::Protocol(format!("bad instance URL: {e}")))
@@ -92,17 +94,19 @@ pub fn info_url(instance: &Url) -> Result<Url> {
 
 /// Reads `InfoMobileApp.json` of the instance at `url`.
 pub async fn instance_info(transport: &dyn Transport, url: &Url) -> Result<InstanceInfo> {
+    let endpoint = info_url(url)?;
     let response = transport
-        .request(Request::get(info_url(url)?))
-        .await
-        .map_err(|e| Error::Transport(format!("loading InfoMobileApp.json: {e}")))?;
+        .request(Request::get(endpoint.clone()).for_instance(false))
+        .await?;
+    if response.final_url.origin() != endpoint.origin()
+        || response.final_url.path() != endpoint.path()
+    {
+        return Err(Error::UnsafeDestination);
+    }
     if response.status != 200 {
         return Err(Error::Http {
             status: response.status,
-            body: response
-                .text()
-                .map(|t| t.chars().take(200).collect())
-                .unwrap_or_default(),
+            body: String::new(),
         });
     }
     let text = response.text()?;
@@ -111,18 +115,23 @@ pub async fn instance_info(transport: &dyn Transport, url: &Url) -> Result<Insta
 
 /// Parses the document, or the text of the page when a browser wrapped it.
 fn decode_document(text: &str) -> Result<Value> {
-    let trimmed = text.trim();
+    let trimmed = text.trim().trim_start_matches('\u{feff}').trim_start();
     if let Ok(value) = serde_json::from_str::<Value>(trimmed) {
         return Ok(value);
     }
-    // A page that displays the document keeps it in a <pre> block.
-    let inner = trimmed
-        .split_once("<pre")
-        .and_then(|(_, rest)| rest.split_once('>'))
-        .map(|(_, body)| body.split_once("</pre>").map_or(body, |(body, _)| body))
-        .unwrap_or(trimmed);
-    serde_json::from_str(inner.trim())
-        .map_err(|e| Error::Protocol(format!("InfoMobileApp.json is not JSON ({e})")))
+    let invalid = || Error::Protocol("the discovery response is not JSON".into());
+    let document = Html::parse_document(trimmed);
+    let pre = Selector::parse("pre").expect("valid selector");
+    let mut blocks = document.select(&pre);
+    let text = blocks
+        .next()
+        .ok_or_else(invalid)?
+        .text()
+        .collect::<String>();
+    if blocks.next().is_some() {
+        return Err(invalid());
+    }
+    serde_json::from_str(text.trim()).map_err(|_| invalid())
 }
 
 /// Reads the content of `InfoMobileApp.json`.
@@ -132,12 +141,30 @@ pub fn parse_instance_info(document: &Value) -> Result<InstanceInfo> {
             .iter()
             .map(|entry| serde_json::from_value(entry.clone()))
             .collect::<std::result::Result<_, _>>()
-            .map_err(|e| Error::Protocol(format!("bad espace entry: {e}")))?,
+            .map_err(|_| Error::Protocol("invalid espace entry".into()))?,
         Some(_) => return Err(Error::Protocol("`espaces` is not a list".into())),
         None => Vec::new(),
     };
     if spaces.is_empty() {
         return Err(Error::Protocol("InfoMobileApp.json lists no espace".into()));
+    }
+    for entry in &spaces {
+        let path_valid = entry.page.split('/').all(|segment| {
+            !matches!(segment, "" | "." | "..")
+                && segment
+                    .bytes()
+                    .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'_' | b'.'))
+        });
+        let mobile = entry
+            .page
+            .rsplit('/')
+            .next()
+            .is_some_and(|page| page.starts_with("mobile."));
+        if !path_valid || entry.space().map(|space| space.genre(mobile)) != Some(entry.genre) {
+            return Err(Error::Protocol(
+                "discovery listed an invalid espace path or role".into(),
+            ));
+        }
     }
     let version = match document.get("version") {
         Some(Value::Array(numbers)) => numbers.iter().filter_map(Value::as_i64).collect(),
@@ -154,7 +181,8 @@ pub fn parse_instance_info(document: &Value) -> Result<InstanceInfo> {
             .and_then(Value::as_str)
             .unwrap_or_default()
             .trim();
-        (active && !url.is_empty()).then(|| url.to_owned())
+        let parsed = Url::parse(url).ok()?;
+        (active && validate_http_url(&parsed, false).is_ok()).then(|| url.to_owned())
     });
     Ok(InstanceInfo {
         spaces,
@@ -170,7 +198,7 @@ pub fn parse_instance_info(document: &Value) -> Result<InstanceInfo> {
 }
 
 /// A school found around a position.
-#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+#[derive(Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct School {
     /// Instance root, for example `https://0131927Z.index-education.net/pronote`.
     pub url: String,
@@ -190,7 +218,7 @@ impl School {
         let d_long = to_radians(longitude - self.longitude);
         let a =
             (d_lat / 2.0).sin().powi(2) + lat1.cos() * lat2.cos() * (d_long / 2.0).sin().powi(2);
-        2.0 * EARTH_RADIUS_M * a.sqrt().asin()
+        2.0 * EARTH_RADIUS_M * a.clamp(0.0, 1.0).sqrt().asin()
     }
 }
 
@@ -214,34 +242,40 @@ fn form_encode(text: &str) -> String {
     out
 }
 
-/// Searches the schools around a position through Index Éducation's
-/// geolocation service. The order is the service's; sort by
-/// [`School::distance_m`] for a nearest-first list.
+/// Sends the supplied latitude and longitude to Index Éducation's school
+/// search service at `www.index-education.com`. This request omits account
+/// cookies. Sort by [`School::distance_m`] for a nearest-first list.
 pub async fn search_schools(
     transport: &dyn Transport,
     latitude: f64,
     longitude: f64,
 ) -> Result<Vec<School>> {
+    if !valid_position(latitude, longitude) {
+        return Err(Error::Protocol("invalid school search coordinates".into()));
+    }
     let url = Url::parse(GEOLOC_URL).expect("constant URL is valid");
     // The official app sends this exact document, field names first.
     let query = format!(r#"{{"nomFonction":"geoLoc","lat":{latitude},"long":{longitude}}}"#);
     let body = format!("data={}", form_encode(&query));
-    let request = Request::post(url, body.into_bytes())
-        .with_header("Content-Type", "application/x-www-form-urlencoded");
-    let response = transport
-        .request(request)
-        .await
-        .map_err(|e| Error::Transport(format!("searching schools: {e}")))?;
+    let request = Request::post(url.clone(), body.into_bytes())
+        .with_header("Content-Type", "application/x-www-form-urlencoded")
+        .following_redirects(false)
+        .without_cookies();
+    let response = transport.request(request).await?;
+    if response.final_url != url {
+        return Err(Error::UnsafeDestination);
+    }
     if response.status != 200 {
         return Err(Error::Http {
             status: response.status,
-            body: response
-                .text()
-                .map(|t| t.chars().take(200).collect())
-                .unwrap_or_default(),
+            body: String::new(),
         });
     }
     parse_schools(&decode_document(&response.text()?)?)
+}
+
+fn valid_position(latitude: f64, longitude: f64) -> bool {
+    (-90.0..=90.0).contains(&latitude) && (-180.0..=180.0).contains(&longitude)
 }
 
 /// Reads the answer of the geolocation service: a list of schools, or an
@@ -272,7 +306,12 @@ pub fn parse_schools(document: &Value) -> Result<Vec<School>> {
         .filter_map(|entry| {
             let url = entry.get("url")?.as_str()?.trim();
             let (latitude, longitude) = (number(entry.get("lat")?)?, number(entry.get("long")?)?);
-            if url.is_empty() {
+            let parsed = Url::parse(url).ok()?;
+            if !valid_position(latitude, longitude)
+                || validate_http_url(&parsed, false).is_err()
+                || parsed.query().is_some()
+                || parsed.fragment().is_some()
+            {
                 return None;
             }
             Some(School {
@@ -297,6 +336,8 @@ pub fn parse_schools(document: &Value) -> Result<Vec<School>> {
         })
         .collect())
 }
+
+redacted_debug!(InstanceSpace, InstanceInfo, School);
 
 #[cfg(test)]
 mod tests {
@@ -362,7 +403,7 @@ mod tests {
         assert_eq!(cas.cas_url.as_deref(), Some("https://cas.example.fr/"));
         assert_eq!(cas.version_text(), "2024.1.2");
         assert!(cas.establishment.is_none());
-        let inactive = parse_instance_info(&json!({"espaces": [{"nom": "a", "URL": "x", "genreEspace": 1}], "CAS": {"actif": true, "casURL": ""} })).unwrap();
+        let inactive = parse_instance_info(&json!({"espaces": [{"nom": "a", "URL": "parent.html", "genreEspace": 2}], "CAS": {"actif": true, "casURL": ""} })).unwrap();
         assert_eq!(inactive.cas_url, None);
         assert!(
             parse_instance_info(&json!({"version": [1]})).is_err(),
@@ -379,8 +420,9 @@ mod tests {
     fn decodes_a_document_wrapped_in_a_page() {
         let wrapped =
             "<html><body><pre>{\"espaces\": [], \"nomEtab\": \"X &amp; Y\"}</pre></body></html>";
+        assert_eq!(decode_document("\u{feff}{\"espaces\": []}").unwrap(), json!({"espaces": []}));
         let value = decode_document(wrapped).unwrap();
-        assert_eq!(value["nomEtab"], "X &amp; Y");
+        assert_eq!(value["nomEtab"], "X & Y");
         assert!(decode_document("<html>maintenance</html>").is_err());
         assert_eq!(
             info_url(&Url::parse("https://h.fr/pronote/eleve.html?a=1").unwrap())
@@ -430,6 +472,58 @@ mod tests {
             schools[0].distance_m(schools[0].latitude, schools[0].longitude),
             0.0
         );
+    }
+
+    #[tokio::test]
+    async fn school_search_omits_cookies_and_rejects_redirects_and_invalid_coordinates() {
+        let transport = MockTransport::new();
+        let endpoint = Url::parse(GEOLOC_URL).unwrap();
+        transport.set_cookie(&endpoint, "account", "private");
+        transport.push(
+            MockReply::status(307)
+                .redirect(307, "https://other.example/search")
+                .with_header("Set-Cookie", "search=unsolicited; Path=/"),
+        );
+        for (lat, lon) in [(f64::NAN, 1.0), (1.0, f64::INFINITY), (-91.0, 1.0)] {
+            assert!(search_schools(&transport, lat, lon).await.is_err());
+        }
+        assert_eq!(transport.request_count(), 0);
+        assert!(matches!(
+            search_schools(&transport, 43.2, 5.3).await,
+            Err(Error::Http { status: 307, .. })
+        ));
+        assert_eq!(transport.request_count(), 1);
+        assert!(transport.requests()[0].header("Cookie").is_none());
+        assert_eq!(
+            transport.cookie_header(&endpoint).as_deref(),
+            Some("account=private")
+        );
+    }
+
+    #[test]
+    fn discovery_rejects_foreign_paths_mismatched_roles_and_invalid_locations() {
+        for page in [
+            "/mobile.eleve.html",
+            "../mobile.eleve.html",
+            "//other.example/mobile.eleve.html",
+            "https://other.example/mobile.eleve.html",
+            "mobile.parent.html",
+            "mobile.eleve.html?token=x",
+        ] {
+            assert!(parse_instance_info(
+                &json!({"espaces":[{"nom":"Élèves", "URL": page, "genreEspace":6}]})
+            )
+            .is_err());
+        }
+        let schools = parse_schools(&json!([
+            {"url":"http://school.example", "lat":1, "long":2},
+            {"url":"https://school.example", "lat":"NaN", "long":2},
+            {"url":"https://school.example", "lat":91, "long":2},
+            {"url":"https://school.example", "lat":1, "long":181},
+            {"url":"https://school.example/pronote", "lat":1, "long":2}
+        ]))
+        .unwrap();
+        assert_eq!(schools.len(), 1);
     }
 
     #[test]

@@ -113,30 +113,30 @@ pub fn session_key_from_cle(
     challenge_key: &[u8; 16],
     iv: &[u8; 16],
 ) -> Result<[u8; 16]> {
-    let cipher = from_hex(cle).ok_or_else(|| Error::Crypto("`cle` is not a hex string".into()))?;
-    let plain = aes_decrypt(challenge_key, iv, &cipher)
-        .ok_or_else(|| Error::Crypto("`cle` does not decrypt with the challenge key".into()))?;
-    let list = String::from_utf8(plain)
-        .map_err(|_| Error::Crypto("`cle` does not hold a byte list".into()))?;
-    let mut bytes = Vec::with_capacity(list.len() / 2);
+    const MAX_KEY_BYTES: usize = 256;
+    let invalid = || Error::Crypto("invalid encrypted payload".into());
+    if cle.len() > MAX_KEY_BYTES * 8 {
+        return Err(invalid());
+    }
+    let cipher = from_hex(cle).ok_or_else(invalid)?;
+    let plain = aes_decrypt(challenge_key, iv, &cipher).ok_or_else(invalid)?;
+    let list = std::str::from_utf8(&plain).map_err(|_| invalid())?;
+    let mut bytes = Vec::new();
     for item in list.split(',') {
         let item = item.trim();
-        if item.is_empty() {
-            continue;
+        if bytes.len() == MAX_KEY_BYTES
+            || item.is_empty()
+            || !item.bytes().all(|byte| byte.is_ascii_digit())
+        {
+            return Err(invalid());
         }
-        let value: u8 = item
-            .parse()
-            .map_err(|_| Error::Crypto(format!("`cle` holds a byte out of range: {item}")))?;
-        bytes.push(value);
-    }
-    if bytes.is_empty() {
-        return Err(Error::Crypto("`cle` holds no byte".into()));
+        bytes.push(item.parse::<u8>().map_err(|_| invalid())?);
     }
     Ok(md5(&bytes))
 }
 
 /// A QR code as printed by PRONOTE: `{"login": "<hex>", "jeton": "<hex>", "url": "<page>"}`.
-#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[derive(Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct QrCode {
     pub login: String,
     pub jeton: String,
@@ -148,69 +148,80 @@ pub struct QrCode {
 /// Decrypts a QR code with its 4-digit PIN. Both fields are AES-encrypted with
 /// `md5(pin)` and a zero IV. Returns `(login, jeton)`.
 pub fn decrypt_qr_code(qr: &QrCode, pin: &str) -> Result<(String, String)> {
+    const MAX_QR_HEX: usize = 4096;
+    let invalid = || Error::AuthFailed("invalid QR code or confirmation PIN".into());
+    if pin.len() != 4
+        || !pin.bytes().all(|byte| byte.is_ascii_digit())
+        || qr.login.len() > MAX_QR_HEX
+        || qr.jeton.len() > MAX_QR_HEX
+    {
+        return Err(invalid());
+    }
     let key = md5(pin.as_bytes());
     let iv = [0u8; 16];
-    let decrypt = |field: &str, hex: &str| -> Result<String> {
-        let cipher = from_hex(hex)
-            .ok_or_else(|| Error::AuthFailed(format!("the QR code `{field}` is not hex")))?;
-        let plain = aes_decrypt(&key, &iv, &cipher)
-            .ok_or_else(|| Error::AuthFailed("invalid confirmation code".into()))?;
-        String::from_utf8(plain).map_err(|_| Error::AuthFailed("invalid confirmation code".into()))
+    let decrypt = |hex: &str| {
+        let cipher = from_hex(hex)?;
+        let plain = aes_decrypt(&key, &iv, &cipher)?;
+        let text = String::from_utf8(plain).ok()?;
+        (!text.trim().is_empty() && !text.chars().any(char::is_control)).then_some(text)
     };
-    Ok((decrypt("login", &qr.login)?, decrypt("jeton", &qr.jeton)?))
+    let login = decrypt(&qr.login);
+    let token = decrypt(&qr.jeton);
+    login.zip(token).ok_or_else(invalid)
 }
 
 /// Actions of the `actionsDoubleAuth` field, as numbers. The field is a typed
 /// list whose `V` holds a JSON array of codes; a plain array or a single code
 /// are accepted too.
 pub fn double_auth_actions(data: &Value) -> Vec<i64> {
-    fn numbers(value: &Value) -> Vec<i64> {
+    checked_double_auth_actions(data).unwrap_or_default()
+}
+
+pub(crate) fn checked_double_auth_actions(data: &Value) -> Result<Vec<i64>> {
+    fn numbers(value: &Value) -> Option<Vec<i64>> {
         match value {
-            Value::Array(items) => items.iter().filter_map(|v| v.as_i64()).collect(),
-            Value::Number(n) => n.as_i64().into_iter().collect(),
-            Value::String(text) => {
-                let text = text.trim();
-                if let Ok(parsed) = serde_json::from_str::<Value>(text) {
-                    let found = numbers(&parsed);
-                    if !found.is_empty() {
-                        return found;
-                    }
-                }
-                text.trim_matches(|c| c == '[' || c == ']')
-                    .split(',')
-                    .filter_map(|item| item.trim().parse().ok())
-                    .collect()
-            }
-            Value::Object(fields) => fields.get("V").map(numbers).unwrap_or_default(),
-            _ => Vec::new(),
+            Value::Array(items) => items.iter().map(Value::as_i64).collect(),
+            Value::Number(number) => Some(vec![number.as_i64()?]),
+            _ => None,
         }
     }
-    data.get("actionsDoubleAuth")
-        .map(numbers)
-        .unwrap_or_default()
+
+    let Some(value) = data
+        .get("actionsDoubleAuth")
+        .filter(|value| !value.is_null())
+    else {
+        return Ok(Vec::new());
+    };
+    let value = value.get("V").unwrap_or(value);
+    let list = if let Some(text) = value.as_str() {
+        serde_json::from_str(text).ok().as_ref().and_then(numbers)
+    } else {
+        numbers(value)
+    };
+    let list =
+        list.ok_or_else(|| Error::Protocol("invalid double authentication actions".into()))?;
+    if list.iter().any(|action| !(0..=5).contains(action)) {
+        return Err(Error::Unsupported(
+            "unknown double authentication action".into(),
+        ));
+    }
+    Ok(list)
 }
 
 /// Parses the body of an `Authentification` response.
 ///
-/// A numeric `Acces` means the login was refused and its message is returned
-/// as [`Error::AuthFailed`]. Without `cle` the server did not open a session,
+/// A numeric `Acces` means the login was refused with [`Error::AuthFailed`]. Without `cle` the server did not open a session,
 /// which is what a wrong password or an expired QR code produces.
 pub fn parse_auth_response(data: &Value) -> Result<AuthInfo> {
     if let Some(code) = data.get("Acces").and_then(Value::as_i64) {
-        let message = data
-            .pointer("/AccesMessage/message")
-            .and_then(Value::as_str)
-            .filter(|m| !m.is_empty())
-            .map(str::to_owned)
-            .unwrap_or_else(|| format!("access refused (code {code})"));
-        return Err(Error::AuthFailed(message));
+        return Err(Error::AuthFailed(format!("access refused (code {code})")));
     }
     if data.get("cle").and_then(Value::as_str).is_none() {
         return Err(Error::AuthFailed(
             "the server did not open a session".into(),
         ));
     }
-    let actions = double_auth_actions(data);
+    let actions = checked_double_auth_actions(data)?;
     Ok(AuthInfo {
         label: data
             .get("libelleUtil")
@@ -230,6 +241,8 @@ pub fn parse_auth_response(data: &Value) -> Result<AuthInfo> {
             || actions.contains(&double_auth::CHOOSE_PIN_AND_SOURCE),
     })
 }
+
+redacted_debug!(QrCode);
 
 #[cfg(test)]
 mod tests {
@@ -354,6 +367,23 @@ mod tests {
     }
 
     #[test]
+    fn encrypted_key_handoff_rejects_malformed_lists_uniformly() {
+        let key = [1; 16];
+        let iv = [2; 16];
+        for plaintext in ["", "1,,2", "1,2,", "1,+2", "1,256", "private"] {
+            let ciphertext = hex_upper(&aes_encrypt(&key, &iv, plaintext.as_bytes()));
+            assert_eq!(
+                session_key_from_cle(&ciphertext, &key, &iv),
+                Err(Error::Crypto("invalid encrypted payload".into()))
+            );
+        }
+        assert_eq!(
+            session_key_from_cle("not-hex", &key, &iv),
+            Err(Error::Crypto("invalid encrypted payload".into()))
+        );
+    }
+
+    #[test]
     fn qr_code_decrypts_with_its_pin() {
         let qr = QrCode {
             login: "15135e7f852f110b2cce9ca856da6a1d".into(),
@@ -377,6 +407,38 @@ mod tests {
         )
         .unwrap();
         assert!(parsed.with_login_page);
+    }
+
+    #[test]
+    fn qr_failures_share_one_error_and_validate_both_fields() {
+        let key = md5(b"0123");
+        let encode = |plaintext: &[u8]| hex_upper(&aes_encrypt(&key, &[0; 16], plaintext));
+        let valid = QrCode {
+            login: encode(b"user"),
+            jeton: encode(b"token"),
+            url: "https://school.example/mobile.eleve.html".into(),
+            with_login_page: false,
+        };
+        assert_eq!(
+            decrypt_qr_code(&valid, "0123").unwrap(),
+            ("user".into(), "token".into())
+        );
+        let invalid = || Error::AuthFailed("invalid QR code or confirmation PIN".into());
+        for pin in ["123", "12345", "０１２３", "123x", "0124"] {
+            assert_eq!(decrypt_qr_code(&valid, pin), Err(invalid()));
+        }
+        for login in [
+            encode(b""),
+            encode(b"bad\0login"),
+            "x".to_owned(),
+            "0".repeat(4098),
+        ] {
+            let qr = QrCode {
+                login,
+                ..valid.clone()
+            };
+            assert_eq!(decrypt_qr_code(&qr, "0123"), Err(invalid()));
+        }
     }
 
     #[test]
@@ -409,7 +471,7 @@ mod tests {
             &json!({"Acces": 1, "AccesMessage": {"titre": "t", "message": "mdp"}}),
         )
         .unwrap_err();
-        assert_eq!(refused, Error::AuthFailed("mdp".into()));
+        assert_eq!(refused, Error::AuthFailed("access refused (code 1)".into()));
         let bare = parse_auth_response(&json!({"Acces": 5})).unwrap_err();
         assert_eq!(bare, Error::AuthFailed("access refused (code 5)".into()));
         assert!(matches!(

@@ -138,33 +138,55 @@ pub fn base64_encode(data: &[u8]) -> String {
     out
 }
 
-/// Decodes standard or URL-safe base64, with or without padding, ignoring
-/// white space.
+/// Decodes standard or URL-safe Base64 with optional padding and ASCII
+/// whitespace. Rejects mixed alphabets and noncanonical padding or tail bits.
 pub fn base64_decode(text: &str) -> Result<Vec<u8>> {
-    fn value(c: u8) -> Option<u8> {
-        match c {
-            b'A'..=b'Z' => Some(c - b'A'),
-            b'a'..=b'z' => Some(c - b'a' + 26),
-            b'0'..=b'9' => Some(c - b'0' + 52),
-            b'+' | b'-' => Some(62),
-            b'/' | b'_' => Some(63),
-            _ => None,
-        }
-    }
+    let invalid = || Error::Protocol("invalid base64".into());
     let mut out = Vec::with_capacity(text.len() / 4 * 3);
-    let mut acc: u32 = 0;
-    let mut bits = 0u32;
-    for &c in text.as_bytes() {
-        if c.is_ascii_whitespace() || c == b'=' {
+    let mut acc = 0u32;
+    let mut bits = 0;
+    let mut symbols = 0;
+    let mut padding = 0;
+    let mut standard = false;
+    let mut url_safe = false;
+    for byte in text.bytes().filter(|byte| !byte.is_ascii_whitespace()) {
+        if byte == b'=' {
+            padding += 1;
+            if padding > 2 {
+                return Err(invalid());
+            }
             continue;
         }
-        let v = u32::from(value(c).ok_or_else(|| Error::Protocol("invalid base64".into()))?);
-        acc = (acc << 6) | v;
+        if padding != 0 {
+            return Err(invalid());
+        }
+        standard |= matches!(byte, b'+' | b'/');
+        url_safe |= matches!(byte, b'-' | b'_');
+        let value = match byte {
+            b'A'..=b'Z' => byte - b'A',
+            b'a'..=b'z' => byte - b'a' + 26,
+            b'0'..=b'9' => byte - b'0' + 52,
+            b'+' | b'-' => 62,
+            b'/' | b'_' => 63,
+            _ => return Err(invalid()),
+        };
+        symbols += 1;
+        acc = (acc << 6) | u32::from(value);
         bits += 6;
         if bits >= 8 {
             bits -= 8;
             out.push((acc >> bits) as u8);
+            acc &= (1 << bits) - 1;
         }
+    }
+    let required = match symbols % 4 {
+        0 => 0,
+        2 => 2,
+        3 => 1,
+        _ => return Err(invalid()),
+    };
+    if acc != 0 || (standard && url_safe) || (padding != 0 && padding != required) {
+        return Err(invalid());
     }
     Ok(out)
 }
@@ -197,10 +219,9 @@ pub fn protocol_decrypt(
     iv_material: Option<&[u8]>,
     hex: &str,
 ) -> Result<Vec<u8>> {
-    let ciphertext =
-        from_hex(hex).ok_or_else(|| Error::Crypto("cipher text is not a hex string".into()))?;
-    aes_decrypt(&md5(key_material), &effective_iv(iv_material), &ciphertext)
-        .ok_or_else(|| Error::Crypto("padding check failed (wrong key or IV)".into()))
+    let invalid = || Error::Crypto("invalid encrypted payload".into());
+    let ciphertext = from_hex(hex).ok_or_else(invalid)?;
+    aes_decrypt(&md5(key_material), &effective_iv(iv_material), &ciphertext).ok_or_else(invalid)
 }
 
 /// Cryptographically secure random bytes.
@@ -221,13 +242,52 @@ pub fn deflate_raw(data: &[u8]) -> Vec<u8> {
     e.finish().expect("in-memory flush cannot fail")
 }
 
-/// Inflates data produced by [`deflate_raw`].
+/// Maximum byte count for a compressed protocol response.
+pub(crate) const MAX_DEFLATE_INPUT: usize = 4 * 1024 * 1024;
+const MAX_INFLATED_BYTES: usize = 16 * 1024 * 1024;
+
+/// Inflates raw DEFLATE, with independent limits for input and output.
 pub fn inflate_raw(data: &[u8]) -> std::io::Result<Vec<u8>> {
-    use flate2::read::DeflateDecoder;
-    use std::io::Read;
-    let mut out = Vec::new();
-    DeflateDecoder::new(data).read_to_end(&mut out)?;
-    Ok(out)
+    inflate_with_limits(data, MAX_DEFLATE_INPUT, MAX_INFLATED_BYTES)
+}
+
+fn inflate_with_limits(
+    data: &[u8],
+    input_limit: usize,
+    output_limit: usize,
+) -> std::io::Result<Vec<u8>> {
+    use flate2::{Decompress, FlushDecompress, Status};
+    use std::io::{Error, ErrorKind};
+
+    if data.len() > input_limit {
+        return Err(Error::new(ErrorKind::InvalidData, "compressed data exceeds its byte limit"));
+    }
+    let mut decoder = Decompress::new(false);
+    let mut output = Vec::new();
+    let mut remaining = data;
+    let mut chunk = [0; 8192];
+    loop {
+        let input_before = decoder.total_in();
+        let output_before = decoder.total_out();
+        let status = decoder.decompress(remaining, &mut chunk, FlushDecompress::None)
+            .map_err(|_| Error::new(ErrorKind::InvalidData, "invalid DEFLATE data"))?;
+        let read = (decoder.total_in() - input_before) as usize;
+        let written = (decoder.total_out() - output_before) as usize;
+        if written > output_limit.saturating_sub(output.len()) {
+            return Err(Error::new(ErrorKind::InvalidData, "inflated data exceeds its byte limit"));
+        }
+        remaining = &remaining[read..];
+        output.extend_from_slice(&chunk[..written]);
+        if status == Status::StreamEnd {
+            if remaining.is_empty() {
+                return Ok(output);
+            }
+            return Err(Error::new(ErrorKind::InvalidData, "trailing DEFLATE data"));
+        }
+        if read == 0 && written == 0 {
+            return Err(Error::new(ErrorKind::UnexpectedEof, "incomplete DEFLATE stream"));
+        }
+    }
 }
 
 /// RSA PKCS#1 v1.5 encryption with the 1024-bit public key shipped in PRONOTE's
@@ -288,6 +348,25 @@ mod tests {
     }
 
     #[test]
+    fn inflation_enforces_input_and_output_budgets_independently() {
+        let packed = deflate_raw(&[b'a'; 128]);
+        assert!(inflate_with_limits(&packed, packed.len() - 1, 128).is_err());
+        assert!(inflate_with_limits(&packed, packed.len(), 127).is_err());
+        assert_eq!(
+            inflate_with_limits(&packed, packed.len(), 128).unwrap(),
+            [b'a'; 128]
+        );
+    }
+
+    #[test]
+    fn inflation_requires_a_complete_stream() {
+        let mut packed = deflate_raw(b"{\"data\":{}}");
+        assert!(inflate_raw(&packed[..packed.len() - 1]).is_err());
+        packed.push(0);
+        assert!(inflate_raw(&packed).is_err());
+    }
+
+    #[test]
     fn deflate_round_trip() {
         let data = br#"{"session":123,"no":"abc"}"#.repeat(50);
         let packed = deflate_raw(&data);
@@ -344,6 +423,17 @@ mod tests {
         assert_eq!(base64_decode("Zm9vYg").unwrap(), b"foob");
         assert_eq!(base64_decode("Zm9vYg==").unwrap(), b"foob");
         assert!(base64_decode("Zm9v*").is_err());
+    }
+
+    #[test]
+    fn base64_rejects_mixed_alphabets_padding_and_nonzero_tail_bits() {
+        for malformed in [
+            "=Zg", "Z=g=", "Zg=", "Zg===", "A", "Zx==", "Zm9=", "____=", "+_8=", "====",
+        ] {
+            assert!(base64_decode(malformed).is_err(), "{malformed}");
+        }
+        assert_eq!(base64_decode("-_8").unwrap(), [251, 255]);
+        assert_eq!(base64_decode("+/8=").unwrap(), [251, 255]);
     }
 
     #[test]

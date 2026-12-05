@@ -7,6 +7,28 @@ session are three different results. The catalogue records anonymous page
 checks and source-derived behavior. None of the flows below was exercised
 with credentials for this research.
 
+## Rustnote adapter policy
+
+Headless form submission requires the caller to choose a catalogue route
+or configure its HTTPS provider explicitly. Use `login_delegated_for` to
+bind the caller's choice to the instance-issued service URL. The initial address, final
+login document and POST action must belong to that provider. Every
+redirect is checked before the next request. After a credential POST, the
+adapter may follow a bodyless callback to the expected PRONOTE origin and
+space. Other destinations and unfamiliar forms require a browser.
+
+ÉduConnect, SAML relay, WAYF, Toutatice and oZe currently use the browser.
+The adapters do not submit credentials to a second issuer or send SAML
+assertions. An instance-selected redirect alone does not choose an
+issuer for headless sign-in. In that case the browser starts on the
+instance page. HTTP-only catalogue entries cannot start sign-in.
+Completion requires a delegated access mode and both credentials in the
+expected espace page. `BrowserFlow::validate_callback` checks the HTTPS
+origin and exact espace path. A host must still authenticate the browser
+transaction before accepting cookies or a mobile token.
+
+The sections below describe the observed provider flows and browser steps.
+
 ## Find the entry point
 
 1. `GET <instance root>/InfoMobileApp.json?id=0D264427-EEFC-4810-A9E9-346942A862A4`.

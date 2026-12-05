@@ -1,8 +1,28 @@
 # Transport
 
+## HTTP policy
+
+The transport defaults to HTTPS and validates every redirect target. Protocol
+POSTs do not follow redirects. The espace page follows redirects within its
+origin. Automatic referrers and HTTP retries are disabled. The default connect
+deadline is 20 seconds, and the 60-second request deadline covers all redirect
+hops and the response body. The default redirect limit is 10.
+
+`SessionOptions::allow_insecure_http` is an unsafe opt-in for a specific
+cleartext instance. It allows a network observer to read or change credentials
+and session data. HTTPS redirects cannot downgrade to HTTP.
+
+The HTTP transport reads in chunks with an 8 MiB limit after HTTP
+decompression, or 64 MiB for file downloads. Protocol DEFLATE has separate
+4 MiB compressed and 16 MiB inflated limits. Downloads and their redirects
+stay on the instance origin. External links can be handed to the browser
+without using the authenticated transport.
+
 ## Open a session
 
-1. Keep one HTTP cookie jar per session. The official shell discovers spaces
+1. Keep one HTTP cookie jar per account and ENT transaction. The jar accepts
+   host-only cookies and scopes them to the exact origin and path. It rejects
+   Domain attributes, caps cookie size and count, and honors expiry. The official shell discovers spaces
    through `GET InfoMobileApp.json?id=0D264427-EEFC-4810-A9E9-346942A862A4`.
    Use the returned URL relative to the instance root. The demo exposes
    `mobile.eleve.html` for students and `mobile.parent.html` for parents.
@@ -52,7 +72,16 @@ POST UTF-8 JSON with `Content-Type: application/json` to
 
 The client sends odd orders `1, 3, 5, …` in sequence. A successful response
 carries the same session and uses the next even order. The official client
-validates both. Serialize calls on each session. The authentication response
+validates both. Rustnote checks the final request URL, function ID, session
+and order before using a numbered reply. An envelope containing only
+`Erreur` is accepted as an unnumbered server error and invalidates the wire
+state. Serialize calls on each session. Only functions known to be
+read-only can be replayed after signing in again. Custom functions and writes
+go out once. If a write's reply is lost or unreadable, the outcome is unknown.
+Read the affected state before deciding whether to send another write.
+Automatic re-login never registers a device. A caller can authorize device
+registration with `LoginOptions::register_device` and read the current
+mobile token and UUID through `Session::mobile_token` for account storage. The authentication response
 uses the pre-login transport key for the envelope and the password-derived
 key for its `cle` field. The next request uses the new transport key.
 
@@ -120,7 +149,10 @@ A09BBD3D8F421CA1E3E4796B301EEBCCF80D81A32A1580121B8294433C3837708
 Read time labels such as `08h30` independently of timestamps. The
 instance uses local school time. A school cycle index and an ISO week of
 the year are different values. IDs such as `46#…` change on a new login.
-Use current response IDs in follow-up calls. Across the feature documents
+Use current response IDs in follow-up calls. After automatic re-login,
+rebuild reference-bearing requests and select a child from the new session.
+Pass the generation captured when reading those references to
+`Session::call_detailed_in_generation`. Across the feature documents
 a field listed as observed was present and non-null in the cited fixture
 unless the field map says otherwise. Optional and unverified fields can
 be absent. An empty wrapper retains its `_T` and array `V`.

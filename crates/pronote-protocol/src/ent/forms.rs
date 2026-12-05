@@ -2,17 +2,16 @@
 //!
 //! ENT logins are chains of redirects and auto-posted forms. Each step looks
 //! for one form on the page (by class, id or input name), fills it and posts
-//! it. [`forms`] reads every form of a page the way a browser would submit
-//! it: the action resolved against the page URL, and the inputs that carry a
-//! name and a value.
+//! it. [`forms`] extracts supported controls and resolves actions against the
+//! document or base URL. Unsupported submissions stay in the browser.
 
-use scraper::{Html, Selector};
+use scraper::{ElementRef, Html, Selector};
 use url::Url;
 
 use crate::transport::Method;
 
 /// One `<form>` of a page, with its named inputs.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Clone, PartialEq, Eq)]
 pub struct HtmlForm {
     /// Absolute URL the form submits to.
     pub action: Url,
@@ -23,6 +22,8 @@ pub struct HtmlForm {
     pub inputs: Vec<(String, String)>,
     /// Names of every input, valued or not: the credential fields among them.
     all_names: Vec<String>,
+    password_names: Vec<String>,
+    supported: bool,
 }
 
 impl HtmlForm {
@@ -41,6 +42,12 @@ impl HtmlForm {
         &self.all_names
     }
 
+    pub(super) fn can_autofill(&self, user: &str, password: &str) -> bool {
+        self.supported
+            && self.has_input(user)
+            && self.password_names.iter().any(|name| name == password)
+    }
+
     /// Value of the input `name`, when it has one.
     pub fn input(&self, name: &str) -> Option<&str> {
         self.inputs
@@ -54,9 +61,20 @@ impl HtmlForm {
     pub fn body(&self, extra: &[(&str, &str)]) -> Vec<u8> {
         let mut pairs: Vec<(String, String)> = self.inputs.clone();
         for (name, value) in extra {
-            match pairs.iter_mut().find(|(n, _)| n == name) {
-                Some(pair) => pair.1 = (*value).to_owned(),
-                None => pairs.push(((*name).to_owned(), (*value).to_owned())),
+            let mut found = false;
+            for (field, entry) in &mut pairs {
+                if field == name {
+                    *entry = (*value).to_owned();
+                    found = true;
+                }
+            }
+            if !found {
+                pairs.push(((*name).to_owned(), (*value).to_owned()));
+            }
+        }
+        for name in &self.all_names {
+            if !pairs.iter().any(|(field, _)| field == name) {
+                pairs.push((name.clone(), String::new()));
             }
         }
         form_body(&pairs)
@@ -94,35 +112,101 @@ pub fn form_body(pairs: &[(String, String)]) -> Vec<u8> {
 /// Reads every form of the page at `page_url`.
 pub fn forms(page_url: &Url, html: &str) -> Vec<HtmlForm> {
     let document = Html::parse_document(html);
-    let form_selector = Selector::parse("form").expect("valid selector");
-    let input_selector = Selector::parse("input[name]").expect("valid selector");
+    let select = |text| Selector::parse(text).expect("valid selector");
+    let form_selector = select("form");
+    let input_selector = select("input, button, select, textarea");
+    let associated_selector = select("[form]");
+    let base = document.select(&select("base[href]")).next().map_or_else(
+        || Some(page_url.clone()),
+        |base| page_url.join(base.attr("href").unwrap_or_default()).ok(),
+    );
     document
         .select(&form_selector)
         .map(|form| {
             let element = form.value();
-            let action = element
+            let action = match element
                 .attr("action")
                 .map(str::trim)
                 .filter(|action| !action.is_empty())
-                .and_then(|action| page_url.join(action).ok())
-                .unwrap_or_else(|| page_url.clone());
+            {
+                Some(action) => base.as_ref().and_then(|base| base.join(action).ok()),
+                None => Some(page_url.clone()),
+            };
+            let mut supported = action.is_some()
+                && element.attr("enctype").is_none_or(|value| {
+                    value
+                        .trim()
+                        .eq_ignore_ascii_case("application/x-www-form-urlencoded")
+                });
+            if let Some(id) = element.attr("id") {
+                supported &= !document
+                    .select(&associated_selector)
+                    .any(|control| control.attr("form") == Some(id));
+            }
             let method = match element.attr("method").map(str::trim) {
                 Some(method) if method.eq_ignore_ascii_case("post") => Method::Post,
                 _ => Method::Get,
             };
             let mut inputs = Vec::new();
             let mut all_names = Vec::new();
-            for input in form.select(&input_selector) {
-                let Some(name) = input.value().attr("name") else {
+            let mut password_names = Vec::new();
+            let mut submit_count = 0;
+            for control in form.select(&input_selector) {
+                let input = control.value();
+                if input.attr("disabled").is_some()
+                    || control
+                        .ancestors()
+                        .filter_map(ElementRef::wrap)
+                        .any(|parent| {
+                            parent.value().name() == "fieldset" && parent.attr("disabled").is_some()
+                        })
+                {
                     continue;
+                }
+                let name = input.attr("name").filter(|name| !name.is_empty());
+                let default_type = if input.name() == "button" {
+                    "submit"
+                } else {
+                    "text"
                 };
+                let kind = input
+                    .attr("type")
+                    .unwrap_or(default_type)
+                    .to_ascii_lowercase();
+                if input.attr("form").is_some()
+                    || ["formaction", "formmethod", "formenctype", "formtarget"]
+                        .iter()
+                        .any(|attribute| input.attr(attribute).is_some())
+                    || matches!(kind.as_str(), "file" | "image")
+                    || matches!(input.name(), "select" | "textarea")
+                {
+                    supported = false;
+                    continue;
+                }
+                if kind == "submit" {
+                    submit_count += 1;
+                }
+                if matches!(kind.as_str(), "reset" | "button") {
+                    continue;
+                }
+                let checked_control = matches!(kind.as_str(), "checkbox" | "radio");
+                if checked_control && input.attr("checked").is_none() {
+                    continue;
+                }
+                let Some(name) = name else { continue };
+                if all_names.iter().any(|existing| existing == name) {
+                    supported = false;
+                }
                 all_names.push(name.to_owned());
-                if let Some(value) = input.value().attr("value") {
+                if kind == "password" {
+                    password_names.push(name.to_owned());
+                }
+                if let Some(value) = input.attr("value").or(checked_control.then_some("on")) {
                     inputs.push((name.to_owned(), value.to_owned()));
                 }
             }
             HtmlForm {
-                action,
+                action: action.unwrap_or_else(|| page_url.clone()),
                 method,
                 id: element.attr("id").map(str::to_owned),
                 classes: element
@@ -131,6 +215,8 @@ pub fn forms(page_url: &Url, html: &str) -> Vec<HtmlForm> {
                     .unwrap_or_default(),
                 inputs,
                 all_names,
+                password_names,
+                supported: supported && submit_count <= 1,
             }
         })
         .collect()
@@ -164,6 +250,8 @@ pub fn by_inputs<'a>(forms: &'a [HtmlForm], names: &[&str]) -> Option<&'a HtmlFo
         .iter()
         .find(|form| names.iter().all(|name| form.has_input(name)))
 }
+
+redacted_debug!(HtmlForm);
 
 #[cfg(test)]
 mod tests {
@@ -210,7 +298,7 @@ mod tests {
             ]
         );
         assert!(login.has_input("password"));
-        assert!(login.has_input("rememberMe"));
+        assert!(!login.has_input("rememberMe"));
         assert_eq!(login.input("execution"), Some("e1s1"));
         assert_eq!(login.input("password"), None);
         assert_eq!(
@@ -231,6 +319,37 @@ mod tests {
         assert_eq!(by_class(&forms, "cas__login-form", None).unwrap().id, None);
         assert_eq!(forms[2].method, Method::Get);
         assert!(by_class(&forms, "missing", None).is_none());
+    }
+
+    #[test]
+    fn only_successful_unambiguous_controls_are_sent() {
+        let page = url("https://school.example/login");
+        let body = r#"<base href="/account/">
+          <form method="post" action="submit">
+            <input name="user"><input name="password" type="password">
+            <input name="ignore" value="x" disabled>
+            <input name="ignore2" type="radio" value="x">
+            <input name="checked" type="checkbox" checked>
+            <fieldset disabled><input name="ignore3" value="x"></fieldset>
+          </form>
+          <form method="post" action="http://["><input name="user"><input name="password" type="password"></form>
+          <form method="post" action="/other"><input name="user"><input name="user"><input name="password" type="password"></form>
+          <form method="post"><input name="user"><input name="password" type="password">
+            <button type="submit" formaction="https://other.example/">Go</button></form>
+        "#;
+        let found = forms(&page, body);
+        assert_eq!(
+            found[0].action.as_str(),
+            "https://school.example/account/submit"
+        );
+        assert!(found[0].can_autofill("user", "password"));
+        assert_eq!(
+            found[0].body(&[("user", "u"), ("password", "p")]),
+            b"checked=on&user=u&password=p"
+        );
+        assert!(found[1..]
+            .iter()
+            .all(|form| !form.can_autofill("user", "password")));
     }
 
     #[test]

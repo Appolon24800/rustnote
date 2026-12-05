@@ -4,18 +4,18 @@
 //! ENT login are sent with the session's first request. Tests use a transport
 //! that replays canned responses.
 //!
-//! * [`ReqwestTransport`] talks to real instances over rustls. It holds two
-//!   clients that share one cookie jar: one follows redirects, one does not, so
-//!   the redirect policy can be chosen per request.
+//! * [`ReqwestTransport`] talks to real instances over rustls. It checks
+//!   each redirect before making the next request.
 //! * [`MockTransport`] answers from a queue of canned replies or from closures
 //!   matched on the request, stores cookies, and can replay redirect chains.
 
 use std::collections::VecDeque;
 use std::fmt;
-use std::sync::{Arc, Mutex};
-use std::time::{Duration, SystemTime, UNIX_EPOCH};
+use std::sync::Mutex;
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use async_trait::async_trait;
+use reqwest::cookie::CookieStore;
 use url::Url;
 
 use crate::error::{Error, Result};
@@ -41,8 +41,11 @@ impl fmt::Display for Method {
     }
 }
 
+const RESPONSE_LIMIT: usize = 8 * 1024 * 1024;
+const FILE_LIMIT: usize = 64 * 1024 * 1024;
+
 /// One outgoing request.
-#[derive(Debug, Clone)]
+#[derive(Clone)]
 pub struct Request {
     pub method: Method,
     pub url: Url,
@@ -52,6 +55,17 @@ pub struct Request {
     /// Follow 3xx redirects automatically. Disable to observe a redirect
     /// target, which the CAS flows need.
     pub follow_redirects: bool,
+    allow_http: bool,
+    same_origin_only: bool,
+    response_limit: usize,
+    cookies: Cookies,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Cookies {
+    SendAndStore,
+    StoreOnly,
+    Omit,
 }
 
 impl Request {
@@ -62,6 +76,10 @@ impl Request {
             headers: Vec::new(),
             body: Vec::new(),
             follow_redirects: true,
+            allow_http: false,
+            same_origin_only: false,
+            response_limit: RESPONSE_LIMIT,
+            cookies: Cookies::SendAndStore,
         }
     }
 
@@ -72,6 +90,10 @@ impl Request {
             headers: Vec::new(),
             body: body.into(),
             follow_redirects: true,
+            allow_http: false,
+            same_origin_only: false,
+            response_limit: RESPONSE_LIMIT,
+            cookies: Cookies::SendAndStore,
         }
     }
 
@@ -87,6 +109,62 @@ impl Request {
         self
     }
 
+    pub(crate) fn for_instance(mut self, allow_http: bool) -> Self {
+        self.allow_http = allow_http;
+        self.same_origin_only = true;
+        self
+    }
+
+    pub(crate) fn for_file(mut self) -> Self {
+        self.response_limit = FILE_LIMIT;
+        self
+    }
+
+    /// Excludes account cookies and discards any cookies in the response.
+    pub fn without_cookies(mut self) -> Self {
+        self.cookies = Cookies::Omit;
+        self.headers
+            .retain(|(name, _)| !name.eq_ignore_ascii_case("Cookie"));
+        self
+    }
+
+    /// Whether this hop may send cookies from the transport's account jar.
+    pub fn sends_cookies(&self) -> bool {
+        self.cookies == Cookies::SendAndStore
+    }
+
+    fn redirect(&mut self, status: u16, location: &str) -> Result<()> {
+        let target = self
+            .url
+            .join(location)
+            .map_err(|_| Error::UnsafeDestination)?;
+        validate_http_url(&target, self.allow_http && self.url.scheme() == "http")?;
+        let same_origin = self.url.origin() == target.origin();
+        if !same_origin && (self.same_origin_only || matches!(status, 307 | 308)) {
+            return Err(Error::UnsafeDestination);
+        }
+        let drop_body = !same_origin
+            || status == 303
+            || (matches!(status, 301 | 302) && self.method == Method::Post);
+        if drop_body {
+            self.method = Method::Get;
+            self.body.clear();
+            self.headers.retain(|(name, _)| {
+                !name.to_ascii_lowercase().starts_with("content-")
+                    && !name.eq_ignore_ascii_case("transfer-encoding")
+            });
+        }
+        if !same_origin {
+            // Caller-provided headers may carry application credentials.
+            self.headers.clear();
+            if self.sends_cookies() {
+                self.cookies = Cookies::StoreOnly;
+            }
+        }
+        self.url = target;
+        Ok(())
+    }
+
     /// Value of the first header with that name, if any.
     pub fn header(&self, name: &str) -> Option<&str> {
         self.headers
@@ -96,8 +174,20 @@ impl Request {
     }
 }
 
+pub(crate) fn validate_http_url(url: &Url, allow_http: bool) -> Result<()> {
+    if (url.scheme() == "https" || (allow_http && url.scheme() == "http"))
+        && url.has_host()
+        && url.username().is_empty()
+        && url.password().is_none()
+    {
+        Ok(())
+    } else {
+        Err(Error::UnsafeDestination)
+    }
+}
+
 /// One response, after any redirects were followed.
-#[derive(Debug, Clone)]
+#[derive(Clone)]
 pub struct Response {
     pub status: u16,
     pub headers: Vec<(String, String)>,
@@ -124,19 +214,14 @@ impl Response {
 
     pub fn text(&self) -> Result<String> {
         String::from_utf8(self.body.clone())
-            .map_err(|e| crate::error::Error::Protocol(format!("non utf-8 body: {e}")))
+            .map_err(|_| Error::Protocol("response is not UTF-8".into()))
     }
 
     /// Parses the body as JSON.
     pub fn json(&self) -> Result<serde_json::Value> {
-        let text = self.text()?;
-        serde_json::from_str(&text)
-            .map_err(|e| Error::Protocol(format!("body is not JSON ({e}): {}", head(&text, 120))))
+        serde_json::from_slice(&self.body)
+            .map_err(|_| Error::Protocol("response is not JSON".into()))
     }
-}
-
-fn head(text: &str, max: usize) -> String {
-    text.chars().take(max).collect()
 }
 
 /// Object-safe HTTP client with a persistent cookie jar.
@@ -154,15 +239,13 @@ pub trait Transport: Send + Sync {
     fn clear_cookies(&self);
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Clone, PartialEq, Eq)]
 struct StoredCookie {
     name: String,
     value: String,
-    /// Lower-case domain. With `host_only` the cookie is sent to that host only.
-    domain: String,
-    host_only: bool,
+    origin: url::Origin,
     path: String,
-    secure: bool,
+    http_only: bool,
     /// Unix time in seconds after which the cookie is dropped.
     expires: Option<u64>,
 }
@@ -172,15 +255,6 @@ fn now_seconds() -> u64 {
         .duration_since(UNIX_EPOCH)
         .map(|d| d.as_secs())
         .unwrap_or(0)
-}
-
-fn host_of(url: &Url) -> String {
-    match url.host() {
-        Some(url::Host::Domain(domain)) => domain.to_ascii_lowercase(),
-        Some(url::Host::Ipv4(ip)) => ip.to_string(),
-        Some(url::Host::Ipv6(ip)) => ip.to_string(),
-        None => String::new(),
-    }
 }
 
 /// Path a cookie gets when `Set-Cookie` names none: the directory of the
@@ -195,13 +269,6 @@ fn default_path(path: &str) -> String {
     }
 }
 
-fn domain_matches(host: &str, domain: &str, host_only: bool) -> bool {
-    host == domain
-        || (!host_only
-            && host.ends_with(&format!(".{domain}"))
-            && !host.parse::<std::net::IpAddr>().is_ok())
-}
-
 fn path_matches(request_path: &str, cookie_path: &str) -> bool {
     if request_path == cookie_path {
         return true;
@@ -210,11 +277,12 @@ fn path_matches(request_path: &str, cookie_path: &str) -> bool {
         && (cookie_path.ends_with('/') || request_path[cookie_path.len()..].starts_with('/'))
 }
 
-/// Cookie jar shared by the transports. It implements the rules that matter
-/// for the protocol: host-only and domain cookies, path matching, the secure
-/// flag and `Max-Age`. Absolute `Expires` dates are ignored; a cookie without
-/// `Max-Age` lives until the jar is cleared.
-#[derive(Debug, Default)]
+const MAX_COOKIE_BYTES: usize = 4096;
+const MAX_COOKIES: usize = 64;
+
+/// An origin-scoped cookie jar with bounded storage and path matching.
+/// Domain cookies are rejected, including cookies for public suffixes.
+#[derive(Default)]
 pub struct CookieJar {
     cookies: Mutex<Vec<StoredCookie>>,
 }
@@ -230,105 +298,120 @@ impl CookieJar {
     }
 
     fn store_at(&self, url: &Url, set_cookie: &str, now: u64) {
+        if set_cookie.len() > MAX_COOKIE_BYTES || validate_http_url(url, true).is_err() {
+            return;
+        }
         let mut parts = set_cookie.split(';');
-        let pair = parts.next().unwrap_or("").trim();
-        let (name, value) = match pair.split_once('=') {
-            Some((name, value)) if !name.trim().is_empty() => (name.trim(), value.trim()),
-            _ => return,
+        let Some((name, value)) = parts.next().and_then(|pair| pair.trim().split_once('=')) else {
+            return;
         };
+        let name = name.trim();
+        let value = value.trim();
         let value = value
             .strip_prefix('"')
             .and_then(|v| v.strip_suffix('"'))
             .unwrap_or(value);
-        let host = host_of(url);
-        let mut domain = host.clone();
-        let mut host_only = true;
+        if name.is_empty()
+            || reqwest::header::HeaderName::from_bytes(name.as_bytes()).is_err()
+            || !value.bytes().all(
+                |byte| matches!(byte, 0x21 | 0x23..=0x2b | 0x2d..=0x3a | 0x3c..=0x5b | 0x5d..=0x7e),
+            )
+        {
+            return;
+        }
         let mut path = default_path(url.path());
+        let mut root_path = false;
         let mut secure = false;
-        let mut max_age: Option<i64> = None;
+        let mut http_only = false;
+        let mut same_site_none = false;
+        let mut max_age = None;
+        let mut expires = None;
         for attr in parts {
             let attr = attr.trim();
-            let (key, value) = match attr.split_once('=') {
-                Some((k, v)) => (k.trim(), Some(v.trim())),
-                None => (attr, None),
-            };
+            let (key, value) = attr
+                .split_once('=')
+                .map_or((attr, ""), |(key, value)| (key.trim(), value.trim()));
             match key.to_ascii_lowercase().as_str() {
-                "domain" => {
-                    let given = value
-                        .unwrap_or("")
-                        .trim_start_matches('.')
-                        .to_ascii_lowercase();
-                    // A domain the request host is not part of is refused.
-                    if !given.is_empty() {
-                        if !domain_matches(&host, &given, false) {
-                            return;
-                        }
-                        domain = given;
-                        host_only = false;
-                    }
-                }
-                "path" => {
-                    if let Some(p) = value {
-                        if p.starts_with('/') {
-                            path = p.to_owned();
-                        }
-                    }
+                "domain" => return,
+                "path" if value.starts_with('/') => {
+                    path = value.to_owned();
+                    root_path = value == "/";
                 }
                 "secure" => secure = true,
-                "max-age" => max_age = value.and_then(|v| v.trim().parse().ok()),
+                "httponly" => http_only = true,
+                "samesite" => same_site_none = value.eq_ignore_ascii_case("None"),
+                "max-age" => max_age = value.parse::<i64>().ok(),
+                "expires" => expires = cookie_expiry(value),
                 _ => {}
             }
         }
+        let lower_name = name.to_ascii_lowercase();
+        if (secure && url.scheme() != "https")
+            || (lower_name.starts_with("__secure-") && !secure)
+            || (lower_name.starts_with("__host-") && !(secure && root_path))
+            || (same_site_none && !secure)
+        {
+            return;
+        }
+
+        let expires = max_age
+            .map(|seconds| {
+                if seconds <= 0 {
+                    now
+                } else {
+                    now.saturating_add(seconds as u64)
+                }
+            })
+            .or(expires);
+        let origin = url.origin();
         let mut cookies = self.cookies.lock().unwrap_or_else(|e| e.into_inner());
-        cookies.retain(|c| !(c.name == name && c.domain == domain && c.path == path));
-        // A `Max-Age` of zero or less is the server's way to delete a cookie.
-        if let Some(seconds) = max_age {
-            if seconds <= 0 {
-                return;
-            }
+        cookies.retain(|cookie| {
+            cookie.expires.is_none_or(|expires| expires > now)
+                && !(cookie.name == name && cookie.origin == origin && cookie.path == path)
+        });
+        if expires.is_some_and(|expires| expires <= now) || cookies.len() >= MAX_COOKIES {
+            return;
         }
         cookies.push(StoredCookie {
-            name: name.to_owned(),
-            value: value.to_owned(),
-            domain,
-            host_only,
+            name: name.into(),
+            value: value.into(),
+            origin,
             path,
-            secure,
-            expires: max_age.map(|seconds| now.saturating_add(seconds.max(0) as u64)),
+            http_only,
+            expires,
         });
     }
 
     /// Adds or replaces a host-only cookie for `url`, valid for every path.
     pub fn set(&self, url: &Url, name: &str, value: &str) {
-        let domain = host_of(url);
-        let mut cookies = self.cookies.lock().unwrap_or_else(|e| e.into_inner());
-        cookies.retain(|c| !(c.name == name && c.domain == domain));
-        cookies.push(StoredCookie {
-            name: name.to_owned(),
-            value: value.to_owned(),
-            domain,
-            host_only: true,
-            path: "/".into(),
-            secure: false,
-            expires: None,
-        });
+        if name.contains(['=', ';'])
+            || value.contains(';')
+            || name.len().saturating_add(value.len()) > MAX_COOKIE_BYTES
+        {
+            return;
+        }
+        let secure = if url.scheme() == "https" {
+            "; Secure"
+        } else {
+            ""
+        };
+        self.store(url, &format!("{name}={value}; Path=/{secure}"));
     }
 
-    /// `Cookie` header value for `url`, or `None` when no cookie matches.
+    /// Non-HttpOnly cookies for this origin and path.
     pub fn header_for(&self, url: &Url) -> Option<String> {
-        self.header_at(url, now_seconds())
+        self.header_at(url, now_seconds(), false)
     }
 
-    fn header_at(&self, url: &Url, now: u64) -> Option<String> {
-        let host = host_of(url);
-        let local = url.scheme() == "https" || host == "localhost" || host == "127.0.0.1";
+    fn header_at(&self, url: &Url, now: u64, include_http_only: bool) -> Option<String> {
+        let origin = url.origin();
         let mut cookies = self.cookies.lock().unwrap_or_else(|e| e.into_inner());
         cookies.retain(|c| c.expires.is_none_or(|e| e > now));
         let mut matching: Vec<&StoredCookie> = cookies
             .iter()
             .filter(|c| {
-                (!c.secure || local)
-                    && domain_matches(&host, &c.domain, c.host_only)
+                (include_http_only || !c.http_only)
+                    && c.origin == origin
                     && path_matches(url.path(), &c.path)
             })
             .collect();
@@ -361,6 +444,17 @@ impl CookieJar {
     }
 }
 
+fn cookie_expiry(value: &str) -> Option<u64> {
+    let timestamp = chrono::DateTime::parse_from_rfc2822(value)
+        .map(|date| date.timestamp())
+        .or_else(|_| {
+            chrono::NaiveDateTime::parse_from_str(value, "%a, %d-%b-%Y %H:%M:%S GMT")
+                .map(|date| date.and_utc().timestamp())
+        })
+        .ok()?;
+    Some(timestamp.max(0) as u64)
+}
+
 impl reqwest::cookie::CookieStore for CookieJar {
     fn set_cookies(
         &self,
@@ -375,7 +469,7 @@ impl reqwest::cookie::CookieStore for CookieJar {
     }
 
     fn cookies(&self, url: &Url) -> Option<reqwest::header::HeaderValue> {
-        self.header_for(url)
+        self.header_at(url, now_seconds(), true)
             .and_then(|value| reqwest::header::HeaderValue::from_str(&value).ok())
     }
 }
@@ -386,15 +480,16 @@ impl reqwest::cookie::CookieStore for CookieJar {
 /// request, stores cookies in its jar and applies the timeout given to the
 /// builder (60 seconds by default).
 pub struct ReqwestTransport {
-    following: reqwest::Client,
-    manual: reqwest::Client,
-    jar: Arc<CookieJar>,
+    client: reqwest::Client,
+    timeout: Duration,
+    max_redirects: usize,
+    jar: CookieJar,
     user_agent: String,
     accept_language: Option<String>,
 }
 
 /// Builder of [`ReqwestTransport`].
-#[derive(Debug, Clone)]
+#[derive(Clone)]
 pub struct ReqwestTransportBuilder {
     user_agent: String,
     accept_language: Option<String>,
@@ -434,13 +529,13 @@ impl ReqwestTransportBuilder {
         self
     }
 
-    /// Limits the whole request, redirects included. `None` removes the limit.
+    /// Limits the whole request, redirects included. `None` restores the default.
     pub fn timeout(mut self, timeout: Option<Duration>) -> Self {
         self.timeout = timeout;
         self
     }
 
-    /// Limits the connection establishment.
+    /// Limits connection establishment. `None` restores the default.
     pub fn connect_timeout(mut self, timeout: Option<Duration>) -> Self {
         self.connect_timeout = timeout;
         self
@@ -454,26 +549,18 @@ impl ReqwestTransportBuilder {
 
     /// Builds the transport. Fails when the TLS backend cannot start.
     pub fn build(self) -> Result<ReqwestTransport> {
-        let jar = Arc::new(CookieJar::new());
-        let base = |redirect: reqwest::redirect::Policy| {
-            let mut builder = reqwest::Client::builder()
-                .cookie_provider(jar.clone())
-                .redirect(redirect);
-            if let Some(timeout) = self.timeout {
-                builder = builder.timeout(timeout);
-            }
-            if let Some(timeout) = self.connect_timeout {
-                builder = builder.connect_timeout(timeout);
-            }
-            builder.build()
-        };
-        let following = base(reqwest::redirect::Policy::limited(self.max_redirects))
-            .map_err(|e| Error::Transport(format!("cannot build the HTTP client: {e}")))?;
-        let manual = base(reqwest::redirect::Policy::none())
-            .map_err(|e| Error::Transport(format!("cannot build the HTTP client: {e}")))?;
+        let jar = CookieJar::new();
+        let client = reqwest::Client::builder()
+            .redirect(reqwest::redirect::Policy::none())
+            .referer(false)
+            .retry(reqwest::retry::never())
+            .connect_timeout(self.connect_timeout.unwrap_or(Duration::from_secs(20)))
+            .build()
+            .map_err(|_| Error::Transport("cannot build the HTTP client".into()))?;
         Ok(ReqwestTransport {
-            following,
-            manual,
+            client,
+            timeout: self.timeout.unwrap_or(Duration::from_secs(60)),
+            max_redirects: self.max_redirects,
             jar,
             user_agent: self.user_agent,
             accept_language: self.accept_language,
@@ -507,32 +594,70 @@ impl ReqwestTransport {
 
 #[async_trait]
 impl Transport for ReqwestTransport {
-    async fn request(&self, request: Request) -> Result<Response> {
-        let client = if request.follow_redirects {
-            &self.following
-        } else {
-            &self.manual
+    async fn request(&self, mut request: Request) -> Result<Response> {
+        validate_http_url(&request.url, request.allow_http)?;
+        let start = Instant::now();
+        let mut redirects = 0;
+        let mut response = loop {
+            let time_left = self
+                .timeout
+                .checked_sub(start.elapsed())
+                .filter(|time| !time.is_zero())
+                .ok_or_else(|| Error::Transport("request timed out".into()))?;
+            let method = match request.method {
+                Method::Get => reqwest::Method::GET,
+                Method::Post => reqwest::Method::POST,
+            };
+            let mut builder = self
+                .client
+                .request(method, request.url.clone())
+                .timeout(time_left)
+                .header(reqwest::header::USER_AGENT, &self.user_agent);
+            if let Some(language) = &self.accept_language {
+                builder = builder.header(reqwest::header::ACCEPT_LANGUAGE, language);
+            }
+            for (name, value) in &request.headers {
+                if request.sends_cookies() || !name.eq_ignore_ascii_case("Cookie") {
+                    builder = builder.header(name.as_str(), value.as_str());
+                }
+            }
+            if request.sends_cookies() && request.header("Cookie").is_none() {
+                if let Some(cookies) = self.jar.cookies(&request.url) {
+                    builder = builder.header(reqwest::header::COOKIE, cookies);
+                }
+            }
+            if !request.body.is_empty() {
+                builder = builder.body(request.body.clone());
+            }
+            let response = builder.send().await.map_err(network_error)?;
+            if request.cookies != Cookies::Omit {
+                self.jar.set_cookies(
+                    &mut response
+                        .headers()
+                        .get_all(reqwest::header::SET_COOKIE)
+                        .iter(),
+                    &request.url,
+                );
+            }
+            let status = response.status().as_u16();
+            if !request.follow_redirects || !is_redirect(status) {
+                break response;
+            }
+            let mut locations = response.headers().get_all(reqwest::header::LOCATION).iter();
+            let location = locations
+                .next()
+                .and_then(|value| value.to_str().ok())
+                .filter(|value| !value.trim().is_empty())
+                .ok_or(Error::UnsafeDestination)?;
+            if locations.next().is_some() {
+                return Err(Error::UnsafeDestination);
+            }
+            if redirects >= self.max_redirects {
+                return Err(Error::RedirectLimit);
+            }
+            request.redirect(status, location)?;
+            redirects += 1;
         };
-        let method = match request.method {
-            Method::Get => reqwest::Method::GET,
-            Method::Post => reqwest::Method::POST,
-        };
-        let line = format!("{method} {}", request.url);
-        let mut builder = client.request(method, request.url.clone());
-        builder = builder.header(reqwest::header::USER_AGENT, &self.user_agent);
-        if let Some(language) = &self.accept_language {
-            builder = builder.header(reqwest::header::ACCEPT_LANGUAGE, language);
-        }
-        for (name, value) in &request.headers {
-            builder = builder.header(name.as_str(), value.as_str());
-        }
-        if !request.body.is_empty() {
-            builder = builder.body(request.body.clone());
-        }
-        let response = builder
-            .send()
-            .await
-            .map_err(|e| Error::Transport(format!("{line}: {e}")))?;
         let status = response.status().as_u16();
         let final_url = response.url().clone();
         let headers = response
@@ -545,14 +670,21 @@ impl Transport for ReqwestTransport {
                 )
             })
             .collect();
-        let body = response
-            .bytes()
-            .await
-            .map_err(|e| Error::Transport(format!("reading {}: {e}", request.url)))?;
+        let limit = request.response_limit;
+        if response
+            .content_length()
+            .is_some_and(|len| len > limit as u64)
+        {
+            return Err(Error::ResponseTooLarge { limit });
+        }
+        let mut body = Vec::new();
+        while let Some(chunk) = response.chunk().await.map_err(network_error)? {
+            append_chunk(&mut body, &chunk, limit)?;
+        }
         Ok(Response {
             status,
             headers,
-            body: body.to_vec(),
+            body,
             final_url,
         })
     }
@@ -570,8 +702,29 @@ impl Transport for ReqwestTransport {
     }
 }
 
+fn append_chunk(body: &mut Vec<u8>, chunk: &[u8], limit: usize) -> Result<()> {
+    if chunk.len() > limit.saturating_sub(body.len()) {
+        return Err(Error::ResponseTooLarge { limit });
+    }
+    body.extend_from_slice(chunk);
+    Ok(())
+}
+
+fn network_error(error: reqwest::Error) -> Error {
+    let reason = if error.is_timeout() {
+        "request timed out"
+    } else if error.is_connect() {
+        "connection failed"
+    } else if error.is_body() || error.is_decode() {
+        "response body could not be read"
+    } else {
+        "request failed"
+    };
+    Error::Transport(reason.into())
+}
+
 /// One canned answer of a [`MockTransport`].
-#[derive(Debug, Clone)]
+#[derive(Clone)]
 pub struct MockReply {
     pub status: u16,
     pub headers: Vec<(String, String)>,
@@ -763,10 +916,7 @@ impl MockTransport {
                 return reply;
             }
         }
-        MockReply::status(404).with_body(format!(
-            "no mock answer for {} {}",
-            request.method, request.url
-        ))
+        MockReply::status(404).with_body("no mock answer")
     }
 
     fn record(&self, request: Request) {
@@ -813,62 +963,47 @@ fn is_redirect(status: u16) -> bool {
 impl Transport for MockTransport {
     async fn request(&self, request: Request) -> Result<Response> {
         const MAX_HOPS: usize = 10;
-        let mut current = request.clone();
+        validate_http_url(&request.url, request.allow_http)?;
+        let mut current = request;
         let mut redirects = 0;
-        let mut is_top_level = true;
         let reply = loop {
-            // Cookies known for this hop are added to what the caller set.
-            let extra = self.cookie_header(&current.url);
-            if let Some(extra) = extra {
-                let mut merged = current.headers.clone();
-                if let Some(existing) = merged
-                    .iter_mut()
-                    .find(|(k, _)| k.eq_ignore_ascii_case("Cookie"))
-                {
-                    existing.1 = format!("{}; {extra}", existing.1);
-                } else {
-                    merged.push(("Cookie".to_owned(), extra));
+            let mut sent = current.clone();
+            if !sent.sends_cookies() {
+                sent.headers
+                    .retain(|(name, _)| !name.eq_ignore_ascii_case("Cookie"));
+            } else if sent.header("Cookie").is_none() {
+                let state = self.state.lock().unwrap_or_else(|e| e.into_inner());
+                if let Some(cookies) = state.cookies.header_at(&sent.url, now_seconds(), true) {
+                    sent.headers.push(("Cookie".to_owned(), cookies));
                 }
-                current.headers = merged;
             }
-            self.record(current.clone());
-            let reply = self.answer(&current, is_top_level);
-            is_top_level = false;
-            self.store_cookies(&current.url, &reply);
-            let location = reply.header("Location").map(str::to_owned);
-            if !(current.follow_redirects && is_redirect(reply.status)) {
+            self.record(sent.clone());
+            let reply = self.answer(&sent, redirects == 0);
+            if sent.cookies != Cookies::Omit {
+                self.store_cookies(&sent.url, &reply);
+            }
+            if !current.follow_redirects || !is_redirect(reply.status) {
                 break reply;
             }
-            // A redirect without a usable target ends the chain.
-            let Some(location) = location.and_then(|l| current.url.join(&l).ok()) else {
-                break reply;
-            };
+            let mut locations = reply.headers_named("Location");
+            let location = locations
+                .next()
+                .filter(|value| !value.trim().is_empty())
+                .ok_or(Error::UnsafeDestination)?;
+            if locations.next().is_some() {
+                return Err(Error::UnsafeDestination);
+            }
+            if redirects >= MAX_HOPS {
+                return Err(Error::RedirectLimit);
+            }
+            current.redirect(reply.status, location)?;
             redirects += 1;
-            if redirects > MAX_HOPS {
-                break reply;
-            }
-            // A 303, and a 301 or 302 answer to a POST, turn into a GET.
-            let method = if reply.status == 303
-                || (matches!(reply.status, 301 | 302) && current.method == Method::Post)
-            {
-                Method::Get
-            } else {
-                current.method
-            };
-            let body = if method == Method::Get {
-                Vec::new()
-            } else {
-                current.body.clone()
-            };
-            current = Request {
-                method,
-                url: location,
-                // Hop headers start clean; the transport adds cookies again.
-                headers: Vec::new(),
-                body,
-                follow_redirects: true,
-            };
         };
+        if reply.body.len() > current.response_limit {
+            return Err(Error::ResponseTooLarge {
+                limit: current.response_limit,
+            });
+        }
         let final_url = reply
             .final_url
             .clone()
@@ -902,6 +1037,15 @@ impl Transport for MockTransport {
     }
 }
 
+redacted_debug!(
+    Request,
+    Response,
+    StoredCookie,
+    CookieJar,
+    MockReply,
+    ReqwestTransportBuilder
+);
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -911,83 +1055,158 @@ mod tests {
         Url::parse(text).unwrap()
     }
 
-    #[test]
-    fn jar_matches_domain_path_and_secure_rules() {
-        let jar = CookieJar::new();
-        let login = url("https://cas.example.fr/login?service=x");
-        jar.store(&login, "TGC=abc; Path=/; Secure; HttpOnly");
-        jar.store(
-            &login,
-            "session=s1; path=/; domain=.example.fr; max-age=3600",
-        );
-        jar.store(&login, "sub=v; Domain=other.fr; Path=/");
-        jar.store(&url("https://app.example.fr/a/b/page"), "local=1");
-        assert_eq!(jar.len(), 3, "a cookie for a foreign domain is refused");
-        // Secure cookies are not sent over plain HTTP.
+    #[tokio::test]
+    async fn reqwest_counts_http_gzip_output_before_buffering_it() {
+        use flate2::write::GzEncoder;
+        use std::io::{BufRead, BufReader, Write};
+        use std::net::TcpListener;
+
+        let mut compressor = GzEncoder::new(Vec::new(), flate2::Compression::default());
+        compressor.write_all(&[b'x'; 2048]).unwrap();
+        let compressed = compressor.finish().unwrap();
+        let limit = 1024;
+        assert!(compressed.len() < limit);
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let address = url(&format!("http://{}/", listener.local_addr().unwrap()));
+        let server = std::thread::spawn(move || {
+            let (mut stream, _) = listener.accept().unwrap();
+            stream
+                .set_read_timeout(Some(Duration::from_secs(2)))
+                .unwrap();
+            let mut reader = BufReader::new(&stream);
+            loop {
+                let mut line = Vec::new();
+                if reader.read_until(b'\n', &mut line).unwrap() == 0 || line == b"\r\n" {
+                    break;
+                }
+            }
+            write!(stream, "HTTP/1.1 200 OK\r\nContent-Encoding: gzip\r\nContent-Length: {}\r\nConnection: close\r\n\r\n", compressed.len()).unwrap();
+            stream.write_all(&compressed).unwrap();
+        });
+        let transport = ReqwestTransportBuilder::new()
+            .timeout(Some(Duration::from_secs(3)))
+            .build()
+            .unwrap();
+        let mut request = Request::get(address).for_instance(true);
+        request.response_limit = limit;
         assert_eq!(
-            jar.header_for(&url("http://app.example.fr/")),
-            Some("session=s1".into())
+            transport.request(request).await.unwrap_err(),
+            Error::ResponseTooLarge { limit }
         );
-        // Sent over HTTPS to the sibling host, longest path first.
-        assert_eq!(
-            jar.header_for(&url("https://app.example.fr/a/b/c")),
-            Some("local=1; session=s1".into())
-        );
-        assert_eq!(
-            jar.header_for(&url("https://cas.example.fr/login")),
-            Some("TGC=abc; session=s1".into())
-        );
-        // Host-only cookies do not leak to subdomains; paths do not overlap partially.
-        assert_eq!(
-            jar.header_for(&url("https://app.example.fr/ab/c")),
-            Some("session=s1".into())
-        );
-        assert_eq!(
-            jar.header_for(&url("https://deep.app.example.fr/a/b/c")),
-            Some("session=s1".into())
-        );
-        assert_eq!(
-            jar.header_for(&url("https://deep.app.example.fr/")),
-            Some("session=s1".into())
-        );
-        // A domain cookie does not reach hosts that merely share a suffix.
-        assert_eq!(jar.header_for(&url("https://notexample.fr/")), None);
-        assert_eq!(
-            jar.header_for(&url("https://example.fr/")),
-            Some("session=s1".into())
-        );
-        // Replacing and deleting.
-        jar.store(&login, "TGC=zz; Path=/; Secure");
-        let replaced = jar.header_for(&url("https://cas.example.fr/")).unwrap();
-        assert!(replaced.contains("TGC=zz") && !replaced.contains("TGC=abc"));
-        jar.store(&login, "TGC=x; Path=/; Secure; Max-Age=0");
-        assert!(!jar
-            .header_for(&url("https://cas.example.fr/"))
-            .unwrap()
-            .contains("TGC"));
-        jar.set(&url("https://app.example.fr/x"), "ielang", "1036");
-        assert!(jar
-            .header_for(&url("https://app.example.fr/any"))
-            .unwrap()
-            .contains("ielang=1036"));
-        jar.clear();
-        assert!(jar.is_empty());
+        server.join().unwrap();
     }
 
     #[test]
-    fn jar_honours_max_age() {
+    fn response_budget_counts_decoded_chunks_before_copying_them() {
+        let mut body = Vec::new();
+        append_chunk(&mut body, b"abc", 5).unwrap();
+        append_chunk(&mut body, b"de", 5).unwrap();
+        assert_eq!(
+            append_chunk(&mut body, b"f", 5),
+            Err(Error::ResponseTooLarge { limit: 5 })
+        );
+        assert_eq!(body, b"abcde");
+        let download = Request::get(url("https://school.example/file")).for_file();
+        assert!(download.response_limit > RESPONSE_LIMIT);
+    }
+
+    #[test]
+    fn redirect_checks_destination_before_reusing_a_request() {
+        let start = url("https://school.example/pronote/");
+        for status in [307, 308] {
+            for target in ["https://other.example/", "http://school.example/"] {
+                let mut request = Request::post(start.clone(), b"payload");
+                assert_eq!(
+                    request.redirect(status, target),
+                    Err(Error::UnsafeDestination)
+                );
+                assert_eq!(request.url, start);
+            }
+        }
+        let mut request = Request::post(start, b"payload")
+            .with_header("Authorization", "private")
+            .with_header("Cookie", "private=1");
+        request.redirect(303, "https://other.example/").unwrap();
+        assert_eq!(request.method, Method::Get);
+        assert!(request.body.is_empty());
+        assert!(request.headers.is_empty());
+    }
+
+    #[tokio::test]
+    async fn http_requires_explicit_instance_opt_in() {
+        let transport = MockTransport::new();
+        let http = url("http://school.example/pronote/");
+        assert!(matches!(
+            transport
+                .request(Request::post(http.clone(), b"payload"))
+                .await,
+            Err(Error::UnsafeDestination)
+        ));
+        assert_eq!(transport.request_count(), 0);
+        transport.push(MockReply::status(200));
+        transport
+            .request(Request::post(http, b"payload").for_instance(true))
+            .await
+            .unwrap();
+        assert_eq!(transport.request_count(), 1);
+    }
+
+    #[test]
+    fn jar_limits_cookies_to_the_origin_and_path() {
+        use reqwest::cookie::CookieStore;
+        let jar = CookieJar::new();
+        let login = url("https://cas.example.fr/login");
+        jar.store(&login, "TGC=abc; Path=/; Secure; HttpOnly");
+        jar.store(&login, "broad=1; Domain=example.fr; Path=/");
+        jar.store(&login, "suffix=1; Domain=fr; Path=/");
+        jar.store(&login, "local=1; Path=/login");
+        assert_eq!(jar.len(), 2);
+        assert_eq!(jar.header_for(&login).as_deref(), Some("local=1"));
+        assert_eq!(
+            jar.cookies(&login).unwrap().to_str().unwrap(),
+            "local=1; TGC=abc"
+        );
+        for other in [
+            "http://cas.example.fr/login",
+            "https://cas.example.fr:444/login",
+            "https://sibling.example.fr/login",
+            "https://deep.cas.example.fr/login",
+            "https://cas.example.fr/logins",
+        ] {
+            assert_eq!(jar.header_for(&url(other)), None);
+        }
+        jar.store(&url("http://cas.example.fr/login"), "a=1; Secure");
+        jar.store(&login, "__Host-a=1; Secure");
+        jar.store(&login, "__Secure-a=1; Path=/");
+        assert_eq!(jar.len(), 2);
+        jar.store(&login, "TGC=deleted; Max-Age=0; Path=/");
+        assert_eq!(jar.cookies(&login).unwrap().to_str().unwrap(), "local=1");
+    }
+
+    #[test]
+    fn jar_honours_expiry_and_limits_storage() {
         let jar = CookieJar::new();
         let u = url("https://example.fr/");
         jar.store_at(&u, "a=1; Max-Age=10", 100);
-        assert!(jar.header_at(&u, 105).is_some());
-        assert!(jar.header_at(&u, 110).is_none());
-        jar.store_at(&u, "b=2; Max-Age=-5", 100);
+        assert!(jar.header_at(&u, 105, true).is_some());
+        assert!(jar.header_at(&u, 110, true).is_none());
+        jar.store_at(&u, "stale=1; Expires=Thu, 01 Jan 1970 00:01:00 GMT", 100);
         assert!(jar.is_empty());
-        jar.store_at(&u, "quoted=\"v w\"", 100);
-        assert_eq!(jar.header_at(&u, 100).as_deref(), Some("quoted=v w"));
-        // Expired cookies are dropped by a later lookup.
-        jar.store_at(&u, "c=3; Max-Age=5", 100);
-        assert_eq!(jar.header_at(&u, 104).as_deref(), Some("quoted=v w; c=3"));
+        jar.store_at(
+            &u,
+            "b=2; Max-Age=10; Expires=Thu, 01 Jan 1970 00:01:00 GMT",
+            100,
+        );
+        assert_eq!(jar.header_at(&u, 109, true).as_deref(), Some("b=2"));
+        assert!(jar.header_at(&u, 110, true).is_none());
+        jar.store(&u, &format!("oversized={}", "x".repeat(MAX_COOKIE_BYTES)));
+        for i in 0..MAX_COOKIES + 2 {
+            jar.store(&u, &format!("cookie{i}=value"));
+        }
+        assert_eq!(jar.len(), MAX_COOKIES);
+        let header = jar.header_for(&u).unwrap();
+        assert!(!header.contains("oversized"));
+        assert!(!header.contains(&format!("cookie{MAX_COOKIES}=")));
     }
 
     #[tokio::test]
