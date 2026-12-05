@@ -116,6 +116,8 @@ struct Snapshot {
     seen_news: Option<Vec<PeriodRecord<NewsItem>>>,
     discussions: Option<Vec<ThreadObservation>>,
     inbox_session: String,
+    #[serde(default)]
+    inbox_observed_on: Option<NaiveDate>,
     reports: BTreeMap<String, bool>,
     reports_observed_on: Option<NaiveDate>,
     evaluations: BTreeMap<String, Vec<PeriodRecord<Evaluation>>>,
@@ -162,6 +164,7 @@ impl Snapshot {
             seen_news: None,
             discussions: None,
             inbox_session: String::new(),
+            inbox_observed_on: None,
             reports: BTreeMap::new(),
             reports_observed_on: None,
             evaluations: BTreeMap::new(),
@@ -443,18 +446,36 @@ impl Repository {
                             .or_else(|| root.possessions.is_empty().then(Vec::new));
                         let fingerprints = match fingerprints {
                             Some(value) => Some(value),
-                            None => refresh!("message details", self.refresh_messages(&root)).map(
-                                |messages| messages.items.iter().map(message_fingerprint).collect(),
-                            ),
+                            None => refresh!("message details", self.refresh_messages(&root))
+                                .and_then(|messages| {
+                                    if messages.items.is_empty() {
+                                        observed_resources.pop();
+                                        failures.push(SyncFailure {
+                                            resource: "message details".into(),
+                                            message: "message possessions have no details".into(),
+                                            kind: SyncFailureKind::Partial,
+                                        });
+                                        None
+                                    } else {
+                                        Some(messages.items.iter().map(message_fingerprint).collect())
+                                    }
+                                }),
                         };
                         threads.push(ThreadObservation { root, fingerprints });
                     }
                     if threads.iter().all(|thread| thread.fingerprints.is_some()) {
                         if let Some(previous) = snapshot.discussions.as_ref() {
-                            discussion_changes(previous, &threads, same_session, &mut changes);
+                            discussion_changes(
+                                previous,
+                                &threads,
+                                same_session,
+                                snapshot.inbox_observed_on,
+                                &mut changes,
+                            );
                         }
                         snapshot.discussions = Some(threads);
                         snapshot.inbox_session.clone_from(&session);
+                        snapshot.inbox_observed_on = Some(today);
                     }
                 }
             }
@@ -802,6 +823,7 @@ fn discussion_changes(
     before: &[ThreadObservation],
     after: &[ThreadObservation],
     same_session: bool,
+    observed_on: Option<NaiveDate>,
     changes: &mut Vec<Change>,
 ) {
     let matching = |left: &ThreadObservation, right: &ThreadObservation| {
@@ -845,18 +867,26 @@ fn discussion_changes(
             if new_possession || arrival_after_relogin {
                 changes.push(Change::NewMessage(Box::new(thread.root.clone())));
             }
-        } else if same_session
-            && !possessions(&thread.root).is_empty()
-            && before.iter().all(|old| {
+        } else if !possessions(&thread.root).is_empty()
+            && before.iter().all(|old| !matching(old, thread))
+            && (same_session && before.iter().all(|old| {
                 !possessions(&old.root).is_empty()
-                    && !matching(old, thread)
                     && (old.root.subject != thread.root.subject
                         || old.root.initiator != thread.root.initiator)
-            })
+            }) || observed_on.is_some_and(|date| thread_started_after(thread, date)))
         {
             changes.push(Change::NewDiscussion(Box::new(thread.root.clone())));
         }
     }
+}
+
+fn thread_started_after(thread: &ThreadObservation, date: NaiveDate) -> bool {
+    let count = thread.root.message_count.and_then(|count| usize::try_from(count).ok());
+    thread.fingerprints.as_ref().is_some_and(|messages| {
+        !messages.is_empty()
+            && Some(messages.len()) == count
+            && messages.iter().all(|message| message.at.is_some_and(|at| at.date() > date))
+    })
 }
 
 fn subject_label(subject: &Option<Subject>) -> Option<String> {
@@ -1253,22 +1283,38 @@ mod tests {
             std::slice::from_ref(&previous),
             &[renamed],
             true,
+            None,
             &mut changes,
         );
         discussion_changes(
             std::slice::from_ref(&previous),
             &[rotated],
             false,
+            None,
             &mut changes,
         );
         discussion_changes(
             std::slice::from_ref(&previous),
             &[edited],
             false,
+            None,
             &mut changes,
         );
         assert!(changes.is_empty());
-        discussion_changes(&[previous], &[replacement], true, &mut changes);
+        discussion_changes(std::slice::from_ref(&previous), &[replacement], true, None, &mut changes);
         assert!(matches!(changes.as_slice(), [Change::NewMessage(_)]));
+
+        let mut new_thread = thread(
+            json!([{"N": "different"}, {"N": "fresh"}]), 2, "Same subject",
+            &["new message", "new reply"],
+        );
+        for message in new_thread.fingerprints.as_mut().unwrap() {
+            message.at = date(3).and_hms_opt(9, 0, 0);
+        }
+        changes.clear();
+        discussion_changes(std::slice::from_ref(&previous), std::slice::from_ref(&new_thread), false, Some(date(3)), &mut changes);
+        assert!(changes.is_empty());
+        discussion_changes(&[previous], &[new_thread], false, Some(date(2)), &mut changes);
+        assert!(matches!(changes.as_slice(), [Change::NewDiscussion(_)]));
     }
 }
