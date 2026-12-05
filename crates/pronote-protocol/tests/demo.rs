@@ -8,8 +8,7 @@
 //! logins. The instance ends a session on a wrong request number, an unknown
 //! object or an unreadable payload. The recording transport refuses a second
 //! identification of a session, so a lost session never costs another login.
-//! The student test also marks one homework item done and puts it back, the
-//! only change the demonstration rules allow.
+//! Page and file checks are read-only.
 
 use std::sync::{Arc, Mutex};
 
@@ -184,6 +183,7 @@ async fn send(
     request: Request,
     member: Option<&Value>,
 ) -> Value {
+    assert!(request.is_consultation(), "{} is not a read-only call", request.function);
     let tab = request.onglet.unwrap_or(0);
     let before = transport.calls().len();
     let answer = match session.call(request.clone()).await {
@@ -315,7 +315,7 @@ async fn read_pages(
     transport: &Recorder,
     student: &Value,
     member: Option<&Value>,
-) -> (Value, Value) {
+) -> Value {
     let space = session.space();
     let user = session.user_params().clone();
     for tab in TABS {
@@ -362,7 +362,7 @@ async fn read_pages(
         member,
     )
     .await;
-    let homework = page(
+    page(
         session,
         transport,
         api::homework(WHOLE_YEAR.0, WHOLE_YEAR.1),
@@ -427,7 +427,7 @@ async fn read_pages(
         member,
     )
     .await;
-    (homework, log)
+    log
 }
 
 /// Keeps the session alive (`Navigation` on tab 7, checked like the pages)
@@ -530,89 +530,6 @@ async fn download_lesson_file(session: &Session, log: &Value) -> bool {
     true
 }
 
-/// An assignment the student can mark done by hand: not done yet, and with
-/// no rendition asked for. Assignments submitted online (`genreRendu` 2 or
-/// 4) keep their state: the server acknowledged the write for one of them
-/// without changing `TAFFait`.
-fn hand_toggleable(homework: &Value) -> Option<String> {
-    typed::list_items(homework.get("ListeTravauxAFaire").unwrap_or(&Value::Null))
-        .iter()
-        .find(|item| {
-            let asked = |key: &str| item.get(key).and_then(Value::as_bool) == Some(true);
-            item.get("N")
-                .and_then(Value::as_str)
-                .is_some_and(|n| !n.is_empty())
-                && !asked("TAFFait")
-                && !asked("avecRendu")
-                && !asked("peuRendre")
-                && item.get("genreRendu").and_then(Value::as_i64).unwrap_or(0) == 0
-        })
-        .and_then(|item| item["N"].as_str().map(str::to_owned))
-}
-
-/// `TAFFait` of the assignment `id` in a homework list.
-fn done_state(homework: &Value, id: &str) -> Option<bool> {
-    typed::list_items(homework.get("ListeTravauxAFaire").unwrap_or(&Value::Null))
-        .iter()
-        .find(|item| item["N"].as_str() == Some(id))
-        .and_then(|item| item["TAFFait"].as_bool())
-}
-
-async fn read_homework(session: &mut Session, transport: &Recorder) -> Value {
-    send(
-        session,
-        transport,
-        api::homework(WHOLE_YEAR.0, WHOLE_YEAR.1),
-        None,
-    )
-    .await
-}
-
-/// Marks one hand-toggled assignment done, reads the state back and puts it
-/// back. When the list holds no such assignment nothing is written: the
-/// demonstration data then offers no assignment the student can mark by hand.
-///
-/// Observed on 2026-12-05: the instance acknowledged both writes for an
-/// assignment with no rendition, and `TAFFait` read back `false` after each,
-/// as it had for an assignment submitted online (docs/api/ecritures.md). No
-/// assignment could be toggled, so nothing was left to put back. Whether any
-/// assignment of this instance can be marked done from the student space is
-/// not established.
-async fn toggle_homework(session: &mut Session, transport: &Recorder, homework: &Value) {
-    let Some(id) = hand_toggleable(homework) else {
-        eprintln!(
-            "homework done state: no assignment without a rendition in the \
-             {WHOLE_YEAR:?} cycle range; nothing was toggled"
-        );
-        return;
-    };
-    send(
-        session,
-        transport,
-        api::set_homework_done_ref(&id, true),
-        None,
-    )
-    .await;
-    let after_done = done_state(&read_homework(session, transport).await, &id);
-    send(
-        session,
-        transport,
-        api::set_homework_done_ref(&id, false),
-        None,
-    )
-    .await;
-    let restored = done_state(&read_homework(session, transport).await, &id);
-    eprintln!(
-        "homework done state: TAFFait read back {after_done:?} after marking done, \
-         {restored:?} after putting it back"
-    );
-    assert_eq!(
-        restored,
-        Some(false),
-        "the assignment is still marked done on the demonstration instance"
-    );
-}
-
 // -------------------------------------------------------------------------
 // The tests
 // -------------------------------------------------------------------------
@@ -625,12 +542,11 @@ async fn student_space_of_the_demonstration_instance() {
     }
     let (mut session, transport) = sign_in(Space::Student).await;
     let user = session.user_params().clone();
-    let (homework, log) = read_pages(&mut session, &transport, &user, None).await;
+    let log = read_pages(&mut session, &transport, &user, None).await;
     assert!(
         download_lesson_file(&session, &log).await,
         "the student's lesson log holds no file attachment"
     );
-    toggle_homework(&mut session, &transport, &homework).await;
     keepalive_and_logout(session, &transport, None).await;
 }
 
@@ -649,7 +565,7 @@ async fn parent_space_of_the_demonstration_instance() {
         .expect("the demonstration parent account has a child");
     session.select_member(child.clone());
     let student = json!({ "ressource": child });
-    let (_homework, log) = read_pages(&mut session, &transport, &student, Some(&child)).await;
+    let log = read_pages(&mut session, &transport, &student, Some(&child)).await;
     // The file URL does not depend on the child, and the student test
     // requires the download: here it is taken when the child's log has a file.
     if !download_lesson_file(&session, &log).await {
