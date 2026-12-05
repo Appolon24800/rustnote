@@ -632,6 +632,71 @@ impl Drop for FixtureCopy {
 }
 
 #[tokio::test]
+async fn unchanged_sync_is_silent_after_references_rotate_and_rows_reorder() {
+    let samples = FixtureCopy::new();
+    let cache = Arc::new(SqliteCache::in_memory().unwrap());
+    let account = sample_account(Space::Student);
+    let date = NaiveDate::from_ymd_opt(2026, 9, 21).unwrap();
+    let open = || {
+        let api = Arc::new(FixtureApi::open(&samples.0, Space::Student).unwrap());
+        Repository::new(account.clone(), cache.clone(), api).unwrap()
+    };
+    let before = open().sync(date).await.unwrap();
+    assert!(before.changes.is_empty());
+
+    fn rotate(value: &mut Value, reorder: bool) {
+        match value {
+            Value::Object(object) => {
+                if let Some(id) = object.get_mut("N") {
+                    if let Some(opaque) = id.as_str().filter(|id| id.contains('#')) {
+                        *id = json!(format!("rotated-{opaque}"));
+                    }
+                }
+                for child in object.values_mut() {
+                    rotate(child, reorder);
+                }
+            }
+            Value::Array(values) => {
+                if reorder {
+                    values.reverse();
+                }
+                for child in values {
+                    rotate(child, reorder);
+                }
+            }
+            _ => {}
+        }
+    }
+
+    for name in [
+        "ParametresUtilisateur_student",
+        "PageEmploiDuTemps_week_student",
+        "PageCahierDeTexte_homework_student",
+        "DernieresNotes_student",
+        "DernieresEvaluations_student",
+        "PagePresence_annee_student",
+        "PageBulletins_student",
+        "PageActualites_student",
+    ] {
+        samples.edit(name, |payload| {
+            rotate(payload, name != "ParametresUtilisateur_student");
+        });
+    }
+    let after = open().sync(date).await.unwrap();
+    let scope = |result: &pronote_core::sync::SyncResult| {
+        result
+            .observed
+            .iter()
+            .fold(std::collections::BTreeMap::new(), |mut scope, name| {
+                *scope.entry(name.clone()).or_insert(0) += 1;
+                scope
+            })
+    };
+    assert_eq!(scope(&before), scope(&after));
+    assert!(after.changes.is_empty());
+}
+
+#[tokio::test]
 async fn sync_keeps_partial_baselines_and_recovers_committed_notifications() {
     let samples = FixtureCopy::new();
     let cache = Arc::new(SqliteCache::in_memory().unwrap());
