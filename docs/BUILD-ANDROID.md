@@ -64,12 +64,17 @@ keytool -genkeypair -v -keystore rustnote.jks -alias rustnote \
 
 | File | Role |
 | --- | --- |
-| `MainActivity.kt` | The `NativeActivity` that loads the library and shows the Slint window. It hands the link of the intent to Rust, reports look changes, asks for the camera and the right to notify, and hosts the QR scanner. |
-| `BrowserActivity.kt` | The in-app browser of the ENT logins. It reports the page under the stop prefix and its cookies to Rust. |
+| File | Role |
+| --- | --- |
+| `RustnoteApp.kt` | The application class. It gives WorkManager its configuration the day the first sync is scheduled, so that the interface starts without it. |
+| `MainActivity.kt` | The `NativeActivity` that loads the library and shows the Slint window. It hands the link of the intent to Rust, reports the window insets and the look changes, asks for the camera and the right to notify, and hosts the QR scanner. |
+| `BrowserActivity.kt` | The in-app browser of the ENT logins. It reports the page under the stop prefix and its cookies to Rust, and keeps its toolbar and page out of the system bars and the keyboard. |
 | `SyncWorker.kt` | The periodic background sync, through WorkManager. |
 | `NativeBridge.kt` | The `external` methods of `librustnote.so`. |
+| `src/debug/` | Only in the debug build type. `DebugHost.kt` starts the service probes and pads the window for the safe area check, `NativeDebug.kt` declares their native methods, and `DebugAccountReceiver.kt` saves an account without the interface. |
+| `src/release/DebugHost.kt` | The empty `DebugHost` of the release build. |
 | `crates/rustnote/src/android.rs` | Their Rust side, and `android_main`. |
-| `crates/rustnote/src/platform/android/` | The `Services` implementation over JNI: Keystore secrets, the shared cache, notifications and channels, links, the look. |
+| `crates/rustnote/src/platform/android/` | The `Services` implementation over JNI: Keystore secrets, the shared cache, notifications and channels, links, the look, the safe area. |
 | `crates/rustnote/src/platform/sync.rs` | The background sync itself: accounts, sessions, budget, change detection and the texts of the notifications. |
 
 The application id is `dev.appolon.rustnote`. The app keeps its data in its
@@ -78,7 +83,81 @@ encrypted with an AES-256-GCM key of the Android Keystore, and
 `rustnote/cache.sqlite3` is the cache. The interface and the background sync
 open the same two.
 
-### Background sync
+## Safe area
+
+Android 15 and newer draw every window edge to edge: the status bar and the
+navigation bar are transparent and cover the top and the bottom of the
+window, and nothing moves the content out of their way. `MainActivity` reads
+the window insets (system bars and display cutout) and reports them to Rust,
+which serves them through `Services`:
+
+```rust
+let services = platform::services();
+services.safe_area_top();    // u32, physical pixels
+services.safe_area_bottom(); // u32, physical pixels
+services.on_safe_area_changed(handler); // SafeAreaChangeHandler, called on the UI thread
+```
+
+Both heights are `0` on other platforms, and until the activity has reported
+the insets for the first time.
+
+The interface applies them. The values are physical pixels and Slint lengths
+are logical pixels, so divide them by the scale factor of the window. In
+`ui/app.slint`, two properties on the root and two bindings on `shell`:
+
+```slint
+export component App inherits Window {
+    // Heights from `Services::safe_area_top()` and `Services::safe_area_bottom()`,
+    // in logical pixels.
+    in-out property <length> safe-top: 0px;
+    in-out property <length> safe-bottom: 0px;
+
+    // ... the other properties
+
+    shell := Rectangle {
+        x: (parent.width - self.width) / 2;
+        y: root.safe-top;
+        height: parent.height - root.safe-top - root.safe-bottom;
+```
+
+Every overlay is inside `shell`, so the app bar, the navigation bar, the
+drawer, the sheets and the snackbar stay clear of the system bars. The
+window background shows behind them; give it the colour of the app bar for a
+status bar of the same tone.
+
+In Rust, at boot and in the handler:
+
+```rust
+use std::sync::Arc;
+use slint::ComponentHandle;
+
+fn apply_safe_area(ui: &App) {
+    let services = platform::services();
+    let scale = ui.window().scale_factor();
+    ui.set_safe_top((services.safe_area_top() as f32 / scale).into());
+    ui.set_safe_bottom((services.safe_area_bottom() as f32 / scale).into());
+}
+
+apply_safe_area(&ui);
+let weak = ui.as_weak();
+services.on_safe_area_changed(Arc::new(move || {
+    if let Some(ui) = weak.upgrade() {
+        apply_safe_area(&ui);
+    }
+}));
+```
+
+Call `apply_safe_area` from the look-change handler too: a change of the
+display density changes the scale factor.
+
+Until the interface applies this, a debug build shows the same layout with
+the probe `padding`. The Rust library draws into the surface of the whole
+window, so a padding of the views would move nothing: the probe makes the
+window smaller than the display instead, and the system draws the bars
+around it in black. The padding follows rotations and stays until the
+process ends.
+
+## Background sync
 
 Rust schedules the worker after a successful login, through
 `Services::schedule_background_sync(interval)`. The interval is at least 15
@@ -94,15 +173,42 @@ did not reach.
 
 WorkManager starts on demand, with the first schedule: a process that only
 shows the interface never opens its database, and nothing schedules work or
-touches the network at start.
+touches the network at start. `RustnoteApp` is what makes that possible:
+WorkManager asks it for its configuration then. A periodic work runs at
+once when it is scheduled, so each new interval also starts with a sync.
 
 To force a run on an emulator or a device:
 
 ```sh
 adb shell dumpsys jobscheduler | grep -A3 dev.appolon.rustnote   # the job id
 adb shell cmd jobscheduler run -f dev.appolon.rustnote <job id>
-adb logcat -s rustnote:R
+adb logcat -s rustnote:R Rustnote:I WM-WorkerWrapper:I
 ```
+
+### Add an account without the interface
+
+A debug build has a receiver that saves an account through the same path as
+a sign-in from the interface: the account manager of the data layer over the
+secret store and the cache of the app. It schedules the periodic sync, whose
+first run follows at once. An account that is saved already is not saved
+twice, so the same command also runs the sync of that account on demand. The
+release build has no such receiver.
+
+```sh
+adb shell am broadcast -n dev.appolon.rustnote/.DebugAccountReceiver \
+  -a dev.appolon.rustnote.DEBUG_ACCOUNT \
+  --es address https://demo.index-education.net/pronote/mobile.eleve.html \
+  --es space student --es identifiant demonstration --es password <password>
+adb logcat -s rustnote:R Rustnote:I WM-WorkerWrapper:I
+```
+
+`space` is `student` or `parent`. Grant the right to notify first, since no
+window is there to ask for it: `adb shell pm grant dev.appolon.rustnote
+android.permission.POST_NOTIFICATIONS`. The first run of an account saves
+what the instance returns and posts nothing: later runs compare with it. To
+see a notification from a change, run the probe `forget-grade` and send the
+command again. Stop the periodic runs with the probe `sync-cancel` when the
+account is on the demonstration instance, which limits the logins.
 
 ### Links
 
@@ -117,16 +223,57 @@ unknown page is ignored.
 adb shell am start -a android.intent.action.VIEW -d rustnote://grades
 ```
 
+## Service probes
+
+A debug build starts a probe of the platform services when its main activity
+is launched with the action `dev.appolon.rustnote.PROBE` and a `probe`
+extra. The probe runs on a native thread and logs what came back under the
+tag `rustnote`. The release build has no probe.
+
+```sh
+adb shell am start -n dev.appolon.rustnote/.MainActivity \
+  -a dev.appolon.rustnote.PROBE --es probe info
+adb logcat -s rustnote:R
+```
+
+| Probe | What the log shows |
+| --- | --- |
+| `info` | System locale, dark mode, accent colour, version, WebView user agent, the safe area |
+| `safe-area` | Registers the handler. Each change of the insets logs both heights. |
+| `padding` | Pads the window out of the system bars, as the section Safe area says |
+| `look` | Registers the look handler. Each look change logs dark mode and the accent colour. |
+| `secret-put`, `secret-check`, `secret-remove` | One entry of the Keystore secret store, written, read back (after a process restart, for example) and deleted |
+| `cache` | Opens the cache, writes and reads an entry |
+| `accounts` | The saved accounts, whether each credential reads back, and whether its comparison is saved |
+| `notify=<page>`, `notify=scoped` | Posts a notification `7101` that opens a page, or `7102` with the typed target the background sync uses |
+| `badge=<count>` | Sends the badge broadcast |
+| `open-url=<url>` | Opens the link in another app |
+| `share=<text>` | Opens the share sheet |
+| `browser=<url>\|<stop prefix>` | Opens the in-app browser. When it closes, the page and its cookies. |
+| `scan` | Starts the QR scanner. When it closes, the text or why not. |
+| `deep-link` | The link that waits for the interface. The launch intent can carry it: `-d rustnote://grades` |
+| `forget-grade` | Takes one grade out of the saved comparison of the first student account. The next sync reports it as new. |
+| `sync-run` | Runs one background sync now and logs its report |
+| `sync-schedule=<minutes>`, `sync-cancel` | Schedules or cancels the periodic sync |
+
 ## Measure the start
 
 The cold start is the `Displayed` line of the activity, from a stopped
-process:
+process. Measure a release build, after one launch that let the system
+optimise the new install, and take the figure of each of three launches:
 
 ```sh
 adb shell am force-stop dev.appolon.rustnote
 adb shell am start -W -n dev.appolon.rustnote/.MainActivity | grep -E "TotalTime|WaitTime"
 adb logcat -d | grep "Displayed dev.appolon.rustnote" | tail -1
 ```
+
+Nothing of the platform runs at start besides loading the library, the
+`attach` call that gives Rust the application context, and the listener for
+the window insets. WorkManager opens with the first schedule, the WebView
+provider with the first ENT login, and the notifications with the first
+notification. A release build compiles the probes out and ships no debug
+class.
 
 ## Continuous integration
 
@@ -137,4 +284,5 @@ secret:
   `cargo clippy --workspace --all-targets -- -D warnings`,
   `cargo test --workspace`.
 - **Android debug APK (x86_64)**: `scripts/build-android.sh --debug --abi
-  x86_64`, with the APK as an artifact.
+  x86_64`, with the APK as an artifact, then the release variant compiled
+  with the same library, which checks the source sets of that build type.
