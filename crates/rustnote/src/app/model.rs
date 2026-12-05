@@ -1,7 +1,11 @@
 //! School records consumed by the UI. Dates are local to the establishment.
 
-use chrono::{NaiveDate, NaiveDateTime};
+use std::collections::HashSet;
+
+use chrono::{NaiveDate, NaiveDateTime, NaiveTime};
 use serde::{Deserialize, Serialize};
+
+use super::provider::WriteKind;
 
 /// A student or parent account and the children it can display.
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -24,6 +28,17 @@ pub struct Student {
     pub email: String,
     pub address: String,
     pub ical_url: String,
+    #[serde(default)]
+    pub access: Capabilities,
+}
+
+/// Tabs and actions enabled for this particular account and student.
+#[derive(Clone, Debug, Default, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Capabilities {
+    pub tabs: HashSet<String>,
+    pub writes: HashSet<WriteKind>,
+    pub files: bool,
 }
 
 /// A taught subject and its timetable colour.
@@ -40,6 +55,9 @@ pub struct Subject {
 pub struct Attachment {
     pub name: String,
     pub url: String,
+    /// Stable authenticated file ID, when the attachment is not an external link.
+    #[serde(default)]
+    pub reference: Option<String>,
 }
 
 /// A timetable entry and its lesson content.
@@ -48,13 +66,31 @@ pub struct Lesson {
     pub id: String,
     pub subject: Subject,
     pub starts: NaiveDateTime,
-    pub ends: NaiveDateTime,
+    pub ends: Option<NaiveDateTime>,
+    #[serde(default)]
+    pub place: Option<usize>,
+    #[serde(default)]
+    pub duration_slots: Option<usize>,
     pub teacher: String,
     pub room: String,
     pub group: String,
     pub status: LessonStatus,
     pub content: String,
     pub attachments: Vec<Attachment>,
+}
+
+/// Clock boundaries for one school slot. Breaks can separate adjacent slots.
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct GridSlot {
+    pub start: NaiveTime,
+    pub end: NaiveTime,
+}
+
+/// Ordered slot boundaries and the raw lessons for the requested date range.
+#[derive(Clone, Debug, Default, Serialize, Deserialize)]
+pub struct Timetable {
+    pub slots: Vec<GridSlot>,
+    pub lessons: Vec<Lesson>,
 }
 
 /// The timetable state reported by the establishment.
@@ -84,6 +120,10 @@ pub struct Period {
     pub starts: NaiveDate,
     pub ends: NaiveDate,
     pub name_key: String,
+    #[serde(default)]
+    pub label: Option<String>,
+    #[serde(default)]
+    pub current: bool,
 }
 
 /// An average and its class statistics, normalised to a scale of 20.
@@ -102,13 +142,23 @@ pub struct Grade {
     pub id: String,
     pub date: NaiveDate,
     pub title: String,
-    pub score: f32,
-    pub out_of: f32,
-    pub class_average: f32,
+    pub mark: GradeMark,
+    pub out_of: Option<f32>,
+    pub class_average: Option<f32>,
     pub min: f32,
     pub max: f32,
     pub coefficient: f32,
     pub comment: String,
+}
+
+/// Numeric and special marks must survive projection without inventing a zero.
+#[derive(Clone, Copy, Debug, Serialize, Deserialize)]
+pub enum GradeMark {
+    Score(f32),
+    Missing,
+    Absent,
+    Excused,
+    Ungraded,
 }
 
 /// Marks and average for one subject in one term.
@@ -293,7 +343,7 @@ pub struct Establishment {
 }
 
 /// Account setup credentials held for the duration of a connection attempt.
-#[derive(Clone, Debug)]
+#[derive(Default)]
 pub struct Credentials {
     pub address: String,
     pub username: String,
@@ -302,13 +352,23 @@ pub struct Credentials {
     pub remember: bool,
 }
 
+impl std::fmt::Debug for Credentials {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Credentials")
+            .field("parent", &self.parent)
+            .field("remember", &self.remember)
+            .finish_non_exhaustive()
+    }
+}
+
 /// All school data displayed by the application.
-#[derive(Debug, Serialize)]
+#[derive(Clone, Debug, Default)]
 pub struct SchoolData {
-    pub accounts: Vec<ClientInfo>,
-    pub timetable: Vec<Lesson>,
+    pub timetable: Timetable,
     pub homework: Vec<Homework>,
-    pub periods: Vec<Period>,
+    pub grade_periods: Vec<Period>,
+    pub skill_periods: Vec<Period>,
+    pub report_periods: Vec<Period>,
     pub grades: Vec<Grades>,
     pub evaluations: Vec<Evaluation>,
     pub reports: Vec<Report>,

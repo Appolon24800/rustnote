@@ -8,9 +8,9 @@ tab-grades = Notas
 tab-more = Más
 tab-skills = Competencias
 tab-reports = Boletines
-tab-attendance = Ausencias
+tab-attendance = Vida escolar
 tab-messages = Mensajes
-tab-news = Noticias
+tab-news = Avisos y encuestas
 tab-menus = Menús
 tab-teachers = Profesorado
 tab-identity = Datos personales
@@ -24,8 +24,16 @@ today-lessons = Clases de hoy
 next-homework = Próximas tareas
 latest-grades = Últimas notas
 school-updates = Vida escolar
-unread-messages = { $count } mensajes sin leer
-unread-news = { $count } noticias sin leer
+unread-messages = { $count ->
+    [0] Ningún mensaje sin leer
+    [one] { $count } mensaje sin leer
+   *[other] { $count } mensajes sin leer
+    }
+unread-news = { $count ->
+    [0] Ningún aviso sin leer
+    [one] { $count } aviso sin leer
+   *[other] { $count } avisos sin leer
+    }
 refresh = Actualizar
 retry = Reintentar
 empty-title = Sin resultados
@@ -74,8 +82,16 @@ all = Todo
 to-do = Pendientes
 done = Hecho
 overdue = Atrasado
-homework-count = { $count } tareas pendientes
-completed-count = { $count } terminadas
+homework-count = { $count ->
+    [0] Ninguna tarea pendiente
+    [one] { $count } tarea pendiente
+   *[other] { $count } tareas pendientes
+    }
+completed-count = { $count ->
+    [0] Ninguna tarea terminada
+    [one] { $count } tarea terminada
+   *[other] { $count } tareas terminadas
+    }
 mark-done = Marcar como hecha
 mark-undone = Marcar como pendiente
 homework-done = Tarea marcada como hecha
@@ -104,7 +120,19 @@ download-hint = Comentarios y resultados por materia
 download-report = Descargar el boletín
 absent-hours = { $count } h de ausencia
 attendance-summary = Resumen de asistencia
-attendance-count = { $absences } ausencias · { $delays } retrasos · { $punishments } sanciones
+attendance-count = { $absences } · { $delays } · { $punishments }
+absence-count = { $count ->
+    [one] { $count } ausencia
+   *[other] { $count } ausencias
+    }
+delay-count = { $count ->
+    [one] { $count } retraso
+   *[other] { $count } retrasos
+    }
+punishment-count = { $count ->
+    [one] { $count } sanción
+   *[other] { $count } sanciones
+    }
 absence = Ausencia
 delay = Retraso
 punishment = Sanción
@@ -113,6 +141,39 @@ punishments = Sanciones
 justified = Justificada
 unjustified = Sin justificar
 minutes = { $count } min
+cached-age = Datos guardados hace { $count } min
+access-denied = Esta cuenta no tiene acceso a estos datos.
+feature-unavailable = Esta función no está disponible para esta cuenta.
+request-timeout = Se agotó el tiempo de espera de la solicitud.
+select-child = Selecciona un estudiante para ver sus datos.
+write-pending = Guardando…
+write-cache-failed = Cambio confirmado. No se pudo actualizar la copia local.
+write-uncertain = No se pudo confirmar el cambio.
+send-uncertain = Envío sin confirmar. Revisa la conversación antes de volver a enviar.
+marked-read = Marcado como leído
+confirm-remove-account = ¿Quitar esta cuenta de la demostración?
+school-distance = { $town } · { $distance } km
+lesson-time-range = { $start } – { $end }
+time-format = { $clock }
+grade-mark = { $score } / { $scale }
+grade-missing = Falta
+grade-absent = Ausente
+grade-excused = Exento
+grade-ungraded = Sin calificar
+grade-comment-weight = { $comment } · Coef. { $weight }
+absences = Ausencias
+empty-homework = No hay tareas en este período.
+empty-grades = No se han publicado calificaciones.
+empty-skills = No se han evaluado competencias.
+empty-attendance = No hay incidencias de asistencia ni de disciplina.
+empty-messages = No hay conversaciones.
+empty-news = No hay avisos ni encuestas.
+empty-menus = No se han publicado menús.
+empty-teachers = No hay docentes en la lista.
+empty-records = No hay datos disponibles.
+refreshing = Actualizando…
+opening-file = Abriendo archivo…
+wallpaper-unavailable = Color predeterminado
 read = Leídos
 unread = Sin leer
 search-discussions = Buscar una conversación

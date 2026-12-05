@@ -1,166 +1,272 @@
-//! Object-safe asynchronous data boundary for the UI.
+//! Scoped, object-safe boundary between the controller and the repository.
 
-use std::{future::Future, pin::Pin};
+use std::{future::Future, path::PathBuf, pin::Pin};
 
-use chrono::NaiveDateTime;
+use chrono::{NaiveDate, NaiveDateTime};
+use serde::{Deserialize, Serialize};
 
 use super::model::*;
 
-/// The age of a resource as reported by its provider.
+/// Durable account and child IDs. A wire reference or child index is not an ID.
+#[derive(Clone, Debug, Eq, Hash, PartialEq, Serialize, Deserialize)]
+pub struct Scope {
+    pub account: String,
+    pub child: String,
+}
+
+/// Whether to read only storage, use the normal repository policy, or force refresh.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum ReadMode {
+    CacheOnly,
+    Normal,
+    Force,
+}
+
+/// When the displayed copy was obtained. Connectivity is reported separately.
 #[derive(Clone, Copy, Debug)]
 pub enum Freshness {
     Fresh,
-    Stale { fetched_at: NaiveDateTime },
+    Cached { fetched_at: NaiveDateTime },
+    Stale { fetched_at: NaiveDateTime, cause: Option<ProviderError> },
 }
 
-/// A resource and the freshness of the version being displayed.
+/// A successful read, which may have fallen back to stored data.
 #[derive(Debug)]
 pub struct Resource<T> {
     pub data: T,
     pub freshness: Freshness,
 }
 
-/// Failure classes that the UI can report or retry.
-#[derive(Clone, Copy, Debug)]
-pub enum ProviderError {
-    Offline,
-    WrongCredentials,
-    Suspended,
-    Unavailable,
+impl<T> Resource<T> {
+    pub(crate) fn fresh(data: T) -> Self {
+        Self { data, freshness: Freshness::Fresh }
+    }
+
 }
 
-impl std::fmt::Display for ProviderError {
-    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        formatter.write_str(match self {
-            Self::Offline => "network unavailable",
-            Self::WrongCredentials => "credentials rejected",
-            Self::Suspended => "establishment suspended",
-            Self::Unavailable => "resource unavailable",
-        })
+/// Failure classes that the controller can distinguish from valid empty data.
+#[derive(Clone, Copy, Debug, Eq, PartialEq, thiserror::Error)]
+pub enum ProviderError {
+    #[error("network unavailable")]
+    Offline,
+    #[error("credentials rejected")]
+    WrongCredentials,
+    #[error("establishment suspended")]
+    Suspended,
+    #[error("resource unavailable")]
+    Unavailable,
+    #[error("access denied")]
+    Forbidden,
+    #[error("operation unsupported")]
+    Unsupported,
+    #[error("no stored copy")]
+    CacheMiss,
+    #[error("request timed out")]
+    Timeout,
+    #[error("request task failed")]
+    TaskFailed,
+}
+
+/// A sendable operation, polled on the application's worker runtime.
+pub type Request<'a, T> = Pin<Box<dyn Future<Output = Result<T, ProviderError>> + Send + 'a>>;
+
+/// The school tabs with independent period metadata.
+#[derive(Clone, Copy, Debug, Eq, Hash, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum PeriodTab {
+    Grades,
+    Skills,
+    Reports,
+}
+
+/// A read key includes the inputs that affect the identity of the response.
+#[derive(Clone, Debug, Eq, Hash, PartialEq)]
+pub enum ReadKey {
+    Timetable { first: NaiveDate, last: NaiveDate },
+    Homework { today: NaiveDate },
+    Periods(PeriodTab),
+    Grades(Option<String>),
+    Skills(Option<String>),
+    Reports(Option<String>),
+    Attendance,
+    Messages,
+    News,
+    Menus(NaiveDate),
+    Teachers,
+}
+
+/// Data returned for one key. A provider must never substitute another scope.
+#[derive(Debug)]
+pub enum SchoolResource {
+    Timetable(Timetable),
+    Homework(Vec<Homework>),
+    Periods(Vec<Period>),
+    Grades(Vec<Grades>),
+    Skills(Vec<Evaluation>),
+    Reports(Vec<Report>),
+    Attendance(Attendance),
+    Messages(Vec<Discussion>),
+    News(Vec<Information>),
+    Menus(Vec<Menu>),
+    Teachers(Vec<TeachingStaff>),
+}
+
+/// Capabilities checked both for display and immediately before submitting a write.
+#[derive(Clone, Copy, Debug, Eq, Hash, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum WriteKind {
+    Homework,
+    ReadThread,
+    ReadNews,
+    Vote,
+    Send,
+}
+
+/// An action uses durable record IDs; the provider resolves current-session handles.
+#[derive(Clone, Debug)]
+pub enum Mutation {
+    Homework { id: String, done: bool },
+    ReadThread { id: String },
+    ReadNews { id: String },
+    Vote { id: String, option: usize },
+    Send { target: MessageTarget, subject: String, body: String },
+}
+
+/// A recipient or thread reference from the current scope.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub enum MessageTarget {
+    Recipient(String),
+    Reply(String),
+}
+
+/// A provider-confirmed result. An uncertain result must never be retried automatically.
+#[derive(Debug)]
+pub enum WriteOutcome {
+    Committed { thread: Option<String> },
+    CommittedCacheFailed { thread: Option<String> },
+    Failed(ProviderError),
+    Uncertain,
+}
+
+/// File actions resolve an authenticated reference separately from external links.
+#[derive(Clone, Debug)]
+pub enum FileRequest {
+    Attachment(String),
+    Report(String),
+}
+
+/// A reference the platform can open or share after resolution on the worker.
+#[derive(Debug)]
+pub enum OpenFile {
+    ContentUri(String),
+    PrivatePath(PathBuf),
+}
+
+/// The account and child can be restored independently of cached school records.
+#[derive(Default, Deserialize, Serialize)]
+#[serde(default)]
+pub struct Startup {
+    pub account: Option<String>,
+    pub child: Option<String>,
+    pub route: Option<SchoolRoute>,
+    pub language: Option<String>,
+    pub periods: std::collections::HashMap<PeriodTab, String>,
+    pub week_offset: i32,
+    pub day: usize,
+    pub day_list: bool,
+    pub filter: usize,
+    pub theme_mode: usize,
+    pub theme_seed: Option<usize>,
+    pub reduced_motion: bool,
+}
+
+/// A stable destination or record link, used by restoration and notification taps.
+#[derive(Clone, Debug, Eq, PartialEq, Deserialize, Serialize)]
+#[serde(tag = "page", content = "record", rename_all = "kebab-case")]
+pub enum SchoolRoute {
+    Home,
+    Timetable(Option<String>),
+    Homework(Option<String>),
+    Grades(Option<String>),
+    Skills(Option<String>),
+    Reports(Option<String>),
+    Attendance(Option<String>),
+    Messages(Option<String>),
+    News(Option<String>),
+    Menus,
+    Teachers,
+    Identity,
+    Settings,
+}
+
+/// A cold or warm tap must be validated against the roster and permitted tab.
+#[derive(Clone, Debug, Deserialize, Serialize)]
+pub struct NotificationTarget {
+    pub scope: Scope,
+    pub route: SchoolRoute,
+}
+
+/// Provides school resources for a validated scope. Synchronous repository and
+/// store calls belong in `spawn_blocking`; reads may be cancelled at any await.
+pub trait DataProvider: Send + Sync {
+    /// Returns remembered accounts and their currently validated student identities.
+    fn accounts(&self) -> Request<'_, Resource<Vec<ClientInfo>>>;
+
+    /// Reads one resource, honoring cache-only and forced-refresh policies.
+    fn read(&self, scope: Scope, key: ReadKey, mode: ReadMode) -> Request<'_, Resource<SchoolResource>>;
+
+    /// Applies a school action, returning success only after server confirmation.
+    fn write(&self, _scope: Scope, _mutation: Mutation) -> Request<'_, WriteOutcome> {
+        Box::pin(async { Ok(WriteOutcome::Failed(ProviderError::Unsupported)) })
+    }
+
+    /// Resolves an authenticated file for the platform opener.
+    fn file(&self, _scope: Scope, _file: FileRequest) -> Request<'_, OpenFile> {
+        Box::pin(async { Err(ProviderError::Unsupported) })
+    }
+
+    /// Reads non-secret preferences and the preferred account/route from storage.
+    fn startup(&self) -> Request<'_, Startup> {
+        Box::pin(async { Ok(Startup::default()) })
+    }
+
+    /// Persists non-secret preferences and the current validated route.
+    fn save_startup(&self, _startup: Startup) -> Request<'_, ()> {
+        Box::pin(async { Ok(()) })
+    }
+
+    /// Supplies a school-local clock, including the demo instance's clock offset.
+    /// This synchronous accessor must not do I/O.
+    fn school_now(&self, _scope: Option<&Scope>) -> NaiveDateTime {
+        chrono::Local::now().naive_local()
+    }
+
+    /// Whether this provider supports adding an account by address.
+    fn can_connect(&self) -> bool { false }
+
+    /// Whether this provider can look up real establishments.
+    fn can_discover(&self) -> bool { false }
+
+    /// Returns establishments ordered by distance.
+    fn establishments(&self) -> Request<'_, Resource<Vec<Establishment>>> {
+        Box::pin(async { Err(ProviderError::Unsupported) })
+    }
+
+    /// Verifies credentials. Persist secrets only through the platform's secret store.
+    fn connect(&self, _credentials: Credentials) -> Request<'_, Resource<ClientInfo>> {
+        Box::pin(async { Err(ProviderError::Unsupported) })
     }
 }
 
-impl std::error::Error for ProviderError {}
+/// A safe startup until the repository/secret-store adapter is installed.
+pub(crate) struct UnconfiguredProvider;
 
-/// A provider operation that can run on the background runtime.
-pub type Request<'a, T> =
-    Pin<Box<dyn Future<Output = Result<Resource<T>, ProviderError>> + Send + 'a>>;
+impl DataProvider for UnconfiguredProvider {
+    fn accounts(&self) -> Request<'_, Resource<Vec<ClientInfo>>> {
+        Box::pin(async { Ok(Resource::fresh(Vec::new())) })
+    }
 
-/// Reads the resources used by each destination and connects new accounts.
-pub trait DataProvider: Send + Sync {
-    /// Returns accounts and their student identities.
-    fn accounts(&self) -> Request<'_, Vec<ClientInfo>>;
-    /// Returns scheduled lessons and their content.
-    fn timetable(&self) -> Request<'_, Vec<Lesson>>;
-    /// Returns assignments and their completion state.
-    fn homework(&self) -> Request<'_, Vec<Homework>>;
-    /// Returns the grading intervals available to the account.
-    fn periods(&self) -> Request<'_, Vec<Period>>;
-    /// Returns marks and class statistics by period.
-    fn grades(&self) -> Request<'_, Vec<Grades>>;
-    /// Returns evaluations and the levels achieved.
-    fn evaluations(&self) -> Request<'_, Vec<Evaluation>>;
-    /// Returns reports, including publication status.
-    fn reports(&self) -> Request<'_, Vec<Report>>;
-    /// Returns absence records.
-    fn absences(&self) -> Request<'_, Vec<Absence>>;
-    /// Returns late arrivals.
-    fn delays(&self) -> Request<'_, Vec<Delay>>;
-    /// Returns disciplinary records.
-    fn punishments(&self) -> Request<'_, Vec<Punishment>>;
-    /// Returns discussions and their messages.
-    fn discussions(&self) -> Request<'_, Vec<Discussion>>;
-    /// Returns announcements and surveys.
-    fn information(&self) -> Request<'_, Vec<Information>>;
-    /// Returns the lunch menus available to the student.
-    fn menus(&self) -> Request<'_, Vec<Menu>>;
-    /// Returns the people teaching the student's classes.
-    fn teachers(&self) -> Request<'_, Vec<TeachingStaff>>;
-    /// Returns establishments ordered by distance.
-    fn establishments(&self) -> Request<'_, Vec<Establishment>>;
-    /// Checks credentials and returns the account.
-    fn connect(&self, credentials: Credentials) -> Request<'_, ClientInfo>;
-}
-
-impl SchoolData {
-    /// Reads independent resources concurrently and keeps the oldest stale timestamp.
-    pub async fn load(provider: &dyn DataProvider) -> Result<Resource<Self>, ProviderError> {
-        let (
-            accounts,
-            timetable,
-            homework,
-            periods,
-            grades,
-            evaluations,
-            reports,
-            absences,
-            delays,
-            punishments,
-            discussions,
-            information,
-            menus,
-            teachers,
-        ) = tokio::try_join!(
-            provider.accounts(),
-            provider.timetable(),
-            provider.homework(),
-            provider.periods(),
-            provider.grades(),
-            provider.evaluations(),
-            provider.reports(),
-            provider.absences(),
-            provider.delays(),
-            provider.punishments(),
-            provider.discussions(),
-            provider.information(),
-            provider.menus(),
-            provider.teachers(),
-        )?;
-        let freshness = [
-            accounts.freshness,
-            timetable.freshness,
-            homework.freshness,
-            periods.freshness,
-            grades.freshness,
-            evaluations.freshness,
-            reports.freshness,
-            absences.freshness,
-            delays.freshness,
-            punishments.freshness,
-            discussions.freshness,
-            information.freshness,
-            menus.freshness,
-            teachers.freshness,
-        ]
-        .into_iter()
-        .filter_map(|value| match value {
-            Freshness::Fresh => None,
-            Freshness::Stale { fetched_at } => Some(fetched_at),
-        })
-        .min()
-        .map_or(Freshness::Fresh, |fetched_at| Freshness::Stale {
-            fetched_at,
-        });
-        Ok(Resource {
-            freshness,
-            data: Self {
-                accounts: accounts.data,
-                timetable: timetable.data,
-                homework: homework.data,
-                periods: periods.data,
-                grades: grades.data,
-                evaluations: evaluations.data,
-                reports: reports.data,
-                attendance: Attendance {
-                    absences: absences.data,
-                    delays: delays.data,
-                    punishments: punishments.data,
-                },
-                discussions: discussions.data,
-                information: information.data,
-                menus: menus.data,
-                teachers: teachers.data,
-            },
-        })
+    fn read(&self, _: Scope, _: ReadKey, _: ReadMode) -> Request<'_, Resource<SchoolResource>> {
+        Box::pin(async { Err(ProviderError::Unsupported) })
     }
 }

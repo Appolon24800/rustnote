@@ -24,8 +24,16 @@ today-lessons = Today's lessons
 next-homework = Coming up
 latest-grades = Recent grades
 school-updates = School updates
-unread-messages = { $count } unread messages
-unread-news = { $count } unread announcements
+unread-messages = { $count ->
+    [0] No unread messages
+    [one] { $count } unread message
+   *[other] { $count } unread messages
+    }
+unread-news = { $count ->
+    [0] No unread announcements
+    [one] { $count } unread announcement
+   *[other] { $count } unread announcements
+    }
 refresh = Refresh
 retry = Try again
 empty-title = Nothing here yet
@@ -74,8 +82,16 @@ all = All
 to-do = To do
 done = Done
 overdue = Overdue
-homework-count = { $count } assignments to do
-completed-count = { $count } completed
+homework-count = { $count ->
+    [0] No assignments to do
+    [one] { $count } assignment to do
+   *[other] { $count } assignments to do
+    }
+completed-count = { $count ->
+    [0] No assignments completed
+    [one] { $count } assignment completed
+   *[other] { $count } assignments completed
+    }
 mark-done = Mark as done
 mark-undone = Mark as to do
 homework-done = Homework marked as done
@@ -104,7 +120,19 @@ download-hint = Teacher comments and subject record
 download-report = Download report
 absent-hours = { $count } h absent
 attendance-summary = Attendance summary
-attendance-count = { $absences } absences · { $delays } late arrivals · { $punishments } sanctions
+attendance-count = { $absences } · { $delays } · { $punishments }
+absence-count = { $count ->
+    [one] { $count } absence
+   *[other] { $count } absences
+    }
+delay-count = { $count ->
+    [one] { $count } late arrival
+   *[other] { $count } late arrivals
+    }
+punishment-count = { $count ->
+    [one] { $count } sanction
+   *[other] { $count } sanctions
+    }
 absence = Absence
 delay = Late arrival
 punishment = Sanction
@@ -113,6 +141,39 @@ punishments = Sanctions
 justified = Excused
 unjustified = Unexcused
 minutes = { $count } min
+cached-age = Data saved { $count } min ago
+access-denied = This account cannot access these records.
+feature-unavailable = This feature is unavailable for this account.
+request-timeout = The request timed out.
+select-child = Select a child to view their records.
+write-pending = Saving…
+write-cache-failed = Change confirmed. The local copy could not be updated.
+write-uncertain = The change could not be confirmed.
+send-uncertain = Delivery was not confirmed. Check the conversation before sending again.
+marked-read = Marked as read
+confirm-remove-account = Remove this account from the demo?
+school-distance = { $town } · { $distance } km
+lesson-time-range = { $start } – { $end }
+time-format = { $clock }
+grade-mark = { $score } / { $scale }
+grade-missing = Missing
+grade-absent = Absent
+grade-excused = Excused
+grade-ungraded = Ungraded
+grade-comment-weight = { $comment } · Weight { $weight }
+absences = Absences
+empty-homework = No assignments in this period.
+empty-grades = No grades have been published.
+empty-skills = No skills have been assessed.
+empty-attendance = No attendance or discipline events.
+empty-messages = No conversations.
+empty-news = No announcements or surveys.
+empty-menus = No menus have been published.
+empty-teachers = No teachers are listed.
+empty-records = No records available.
+refreshing = Refreshing…
+opening-file = Opening file…
+wallpaper-unavailable = Default colour
 read = Read
 unread = Unread
 search-discussions = Search conversations

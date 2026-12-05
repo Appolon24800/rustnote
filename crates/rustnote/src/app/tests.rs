@@ -1,0 +1,286 @@
+use std::{
+    io::{Read, Write},
+    net::TcpListener,
+    sync::atomic::{AtomicBool, AtomicUsize, Ordering},
+    time::Instant,
+};
+
+use slint::{
+    platform::{Key, PointerEventButton, WindowEvent, WindowEventDispatchResult},
+    LogicalPosition, LogicalSize, Model,
+};
+use tokio::sync::Notify;
+
+use crate::preview::Headless;
+
+use super::*;
+
+struct TestProvider {
+    mock: MockProvider,
+    url: String,
+    http_completed: Arc<AtomicBool>,
+    slow_reads: AtomicUsize,
+    ended_reads: AtomicUsize,
+    block_reads: Notify,
+    write_mode: AtomicUsize,
+    writes_started: AtomicUsize,
+    block_write: Notify,
+    fail_news: AtomicBool,
+}
+
+struct EndRead<'a>(&'a AtomicUsize);
+
+impl Drop for EndRead<'_> {
+    fn drop(&mut self) {
+        self.0.fetch_add(1, Ordering::SeqCst);
+    }
+}
+
+impl DataProvider for TestProvider {
+    fn accounts(&self) -> Request<'_, Resource<Vec<ClientInfo>>> {
+        self.mock.accounts()
+    }
+
+    fn startup(&self) -> Request<'_, Startup> {
+        Box::pin(async {
+            Ok(Startup {
+                account: Some("student".into()),
+                child: Some("lea".into()),
+                language: Some("fr".into()),
+                reduced_motion: true,
+                ..Startup::default()
+            })
+        })
+    }
+
+    fn school_now(&self, _: Option<&Scope>) -> NaiveDateTime {
+        mock::now()
+    }
+
+    fn read(&self, scope: Scope, key: ReadKey, mode: ReadMode) -> Request<'_, Resource<SchoolResource>> {
+        Box::pin(async move {
+            if mode != ReadMode::CacheOnly {
+                if key == ReadKey::Messages && !self.http_completed.load(Ordering::SeqCst) {
+                    let result = reqwest::Client::builder().no_proxy().build().unwrap()
+                        .get(&self.url).send().await.map_err(|_| ProviderError::Offline)?
+                        .text().await.map_err(|_| ProviderError::Unavailable)?;
+                    assert_eq!(result, "rustnote");
+                    self.http_completed.store(true, Ordering::SeqCst);
+                }
+                if key == ReadKey::News && self.fail_news.load(Ordering::SeqCst) {
+                    panic!("simulated provider task failure");
+                }
+                if matches!(key, ReadKey::Homework { .. })
+                    && ((mode == ReadMode::Force && scope.account == "student")
+                        || (scope.account == "parent" && scope.child == "lea"))
+                {
+                    let _completion = EndRead(&self.ended_reads);
+                    self.slow_reads.fetch_add(1, Ordering::SeqCst);
+                    self.block_reads.notified().await;
+                }
+            }
+            self.mock.read(scope, key, mode).await
+        })
+    }
+
+    fn write(&self, scope: Scope, mutation: Mutation) -> Request<'_, WriteOutcome> {
+        Box::pin(async move {
+            let mode = self.write_mode.load(Ordering::SeqCst);
+            self.writes_started.fetch_add(1, Ordering::SeqCst);
+            self.block_write.notified().await;
+            match mode {
+                1 => Ok(WriteOutcome::Failed(ProviderError::Offline)),
+                2 => Ok(WriteOutcome::Uncertain),
+                _ => self.mock.write(scope, mutation).await,
+            }
+        })
+    }
+}
+
+fn until(headless: &Headless, condition: impl Fn() -> bool) {
+    let deadline = Instant::now() + Duration::from_secs(5);
+    while !condition() && Instant::now() < deadline {
+        headless.flush_events();
+        std::thread::sleep(Duration::from_millis(2));
+    }
+    assert!(condition(), "UI condition did not settle");
+}
+
+fn loopback() -> (String, std::thread::JoinHandle<()>) {
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let addr = listener.local_addr().unwrap();
+    let server = std::thread::spawn(move || {
+        let (mut client, _) = listener.accept().unwrap();
+        client.set_read_timeout(Some(Duration::from_secs(2))).unwrap();
+        let mut request = Vec::new();
+        while !request.ends_with(b"\r\n\r\n") {
+            let mut byte = [0];
+            client.read_exact(&mut byte).unwrap();
+            request.push(byte[0]);
+        }
+        assert!(request.starts_with(b"GET /injected HTTP/1.1\r\n"));
+        client.write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 8\r\nConnection: close\r\n\r\nrustnote").unwrap();
+    });
+    (format!("http://{addr}/injected"), server)
+}
+
+#[test]
+fn injected_controller_keeps_school_scopes_and_terminal_outcomes_separate() {
+    // Slint installs one process-wide event-loop proxy. All window scenarios
+    // share this controller; the other tests are independent model checks.
+    let (url, server) = loopback();
+    let provider = Arc::new(TestProvider {
+        mock: MockProvider::default(),
+        url,
+        http_completed: Arc::new(AtomicBool::new(false)),
+        slow_reads: AtomicUsize::new(0),
+        ended_reads: AtomicUsize::new(0),
+        block_reads: Notify::new(),
+        write_mode: AtomicUsize::new(0),
+        writes_started: AtomicUsize::new(0),
+        block_write: Notify::new(),
+        fail_news: AtomicBool::new(false),
+    });
+    let headless = Headless::new(1.0).unwrap();
+    let ui = headless.ui();
+    ui.window().set_size(LogicalSize::new(412.0, 915.0));
+    boot_with_provider(ui, provider.clone()).unwrap();
+    let backend = ui.global::<Backend>();
+    let session = ui.global::<Session>();
+    let home = ui.global::<HomeData>();
+    let page = ui.global::<PageData>();
+    let act = |action: &str, id: &str| backend.invoke_action(action.into(), id.into());
+    let loaded = || !session.get_loading() && !session.get_refreshing();
+    let homework_title = || page.get_rows().iter().find(|row| row.id == "h1").map(|row| row.title);
+
+    until(&headless, || loaded() && home.get_lessons().row_count() == 5 && provider.http_completed.load(Ordering::SeqCst));
+    assert_eq!(session.get_name(), "Léa Martin");
+    server.join().unwrap();
+
+    backend.invoke_navigate("homework".into());
+    until(&headless, || loaded() && homework_title().is_some());
+    assert_eq!(homework_title().unwrap(), "Exercices sur les fonctions affines");
+    act("row", "h1");
+    assert!(!session.get_sheet().checked);
+    act("detail-primary", "homework");
+    assert!(session.get_sheet().pending && session.get_sheet().checked);
+    assert!(session.get_snackbar().is_empty());
+    until(&headless, || provider.writes_started.load(Ordering::SeqCst) == 1);
+    provider.block_write.notify_one();
+    until(&headless, || !session.get_sheet().pending);
+    assert!(session.get_sheet().checked);
+    assert_eq!(session.get_snackbar(), t("homework-done"));
+    until(&headless, || provider.slow_reads.load(Ordering::SeqCst) == 1);
+
+    provider.write_mode.store(1, Ordering::SeqCst);
+    act("dismiss", "");
+    act("detail-primary", "homework");
+    assert!(session.get_sheet().pending && !session.get_sheet().checked);
+    until(&headless, || provider.writes_started.load(Ordering::SeqCst) == 2);
+    provider.block_write.notify_one();
+    until(&headless, || !session.get_sheet().pending);
+    assert!(session.get_sheet().checked);
+    assert_eq!(session.get_snackbar(), t("no-network"));
+
+    // Queue another write before changing both account and child. An overlapping
+    // request and a write may finish but must never update the new selection.
+    provider.write_mode.store(0, Ordering::SeqCst);
+    act("detail-primary", "homework");
+    until(&headless, || provider.writes_started.load(Ordering::SeqCst) == 3);
+    act("account", "");
+    act("detail-row", "account/parent");
+    assert!(session.get_name().is_empty());
+    assert!(session.get_child_required());
+    assert!(home.get_lessons().row_count() == 0 && page.get_rows().row_count() == 0);
+    act("detail-row", "child/lea");
+    until(&headless, || provider.slow_reads.load(Ordering::SeqCst) >= 2);
+    assert_eq!(session.get_name(), "Léa Martin");
+    act("account", "");
+    act("detail-row", "child/nina");
+    provider.block_reads.notify_waiters();
+    provider.block_write.notify_one();
+    until(&headless, || loaded() && provider.ended_reads.load(Ordering::SeqCst) >= 2);
+    assert_eq!(session.get_name(), "Nina Martin");
+    assert_eq!(home.get_lessons().row_data(0).unwrap().subtitle, "B204 · M. Diallo");
+    backend.invoke_navigate("homework".into());
+    until(&headless, || loaded() && homework_title().is_some());
+    assert_eq!(homework_title().unwrap(), "Règlement du tournoi");
+    assert!(!page.get_rows().iter().find(|row| row.id == "h1").unwrap().checked);
+    assert!(session.get_snackbar().is_empty());
+
+    // The failed task returns a terminal error even when it panics on the worker.
+    provider.fail_news.store(true, Ordering::SeqCst);
+    backend.invoke_navigate("news".into());
+    until(&headless, || loaded() && !session.get_error().is_empty());
+    assert!(session.get_can_retry());
+    provider.fail_news.store(false, Ordering::SeqCst);
+    backend.invoke_refresh();
+    until(&headless, || loaded() && session.get_error().is_empty());
+
+    backend.invoke_navigate("timetable".into());
+    until(&headless, || loaded() && ui.global::<WeekData>().get_slots().row_count() == 1);
+    act("lesson", "l0-0-0");
+    let original = session.get_sheet().summary;
+    act("detail-row", "language/en");
+    assert_eq!(ui.global::<Tr>().get_lang(), "en");
+    assert_eq!(session.get_sheet().kind, "lesson");
+    assert_ne!(session.get_sheet().summary, original);
+    assert!(session.get_sheet().summary.contains("Thursday"));
+    assert!(backend.invoke_back());
+
+    let target = NotificationTarget {
+        scope: Scope { account: "student".into(), child: "lea".into() },
+        route: SchoolRoute::Messages(Some("thread-0".into())),
+    };
+    deliver_notification(ui, &target).unwrap();
+    until(&headless, || loaded() && session.get_detail_page() == "thread");
+    assert_eq!(session.get_name(), "Léa Martin");
+    assert_eq!(session.get_detail().title, "Préparation du conseil de classe");
+    act("detail-primary", "thread");
+    assert_eq!(session.get_detail_page(), "compose");
+    headless.advance(32);
+    for y in [278.0, 310.0, 340.0, 375.0] {
+        let position = LogicalPosition::new(86.0, y);
+        ui.window().dispatch_event(WindowEvent::PointerPressed { position, button: PointerEventButton::Left });
+        ui.window().dispatch_event(WindowEvent::PointerReleased { position, button: PointerEventButton::Left });
+        ui.window().dispatch_event(WindowEvent::KeyPressed { text: "x".into() });
+        if !session.get_message().is_empty() { break; }
+    }
+    assert_eq!(session.get_message(), "x", "a real pointer and key event must focus and edit the field");
+    let outcome = ui.window().dispatch_event_with_result(WindowEvent::KeyPressed { text: Key::Back.into() }).unwrap();
+    assert_eq!(outcome, WindowEventDispatchResult::Accepted);
+    assert_eq!(session.get_detail_page(), "thread", "Back should reopen the reply's source");
+    assert!(backend.invoke_back());
+    assert!(backend.invoke_back());
+    assert_eq!(session.get_destination(), "home");
+    assert!(!backend.invoke_back());
+}
+
+#[test]
+fn irregular_timetable_resolves_ends_and_separates_overlaps() {
+    let scope = Scope { account: "student".into(), child: "lea".into() };
+    let mut school = mock::snapshot(&scope).timetable;
+    let start = timetable::monday(mock::today());
+    let finish = start + Days::new(6);
+    let grid = timetable::grid(&school, start, finish, mock::now()).unwrap();
+    let first = grid.lessons.iter().find(|row| row.lesson.id == "l0-0-0").unwrap();
+    let parallel = grid.lessons.iter().find(|row| row.lesson.id == "parallel").unwrap();
+    assert_eq!(first.lanes, 2);
+    assert_eq!(parallel.lanes, 2);
+    assert_ne!(first.lane, parallel.lane);
+    assert_eq!(timetable::lesson_end(first.lesson, &school).unwrap().format("%H:%M").to_string(), "09:55");
+    let explicit = school.lessons.iter().find(|row| row.id == "l0-3-1").unwrap();
+    assert_eq!(timetable::lesson_end(explicit, &school), explicit.ends);
+    assert!(grid.ticks[2].1 - grid.ticks[1].1 > grid.ticks[1].1 - grid.ticks[0].1);
+    assert_eq!(grid.now.unwrap().0, 3);
+    school.slots.clear();
+    assert!(timetable::grid(&school, start, finish, mock::now()).is_none());
+    assert!(timetable::lesson_end(&school.lessons[0], &school).is_none());
+}
+
+#[test]
+fn credentials_do_not_format_secrets() {
+    let value = Credentials { password: "my-secret".into(), username: "my-login".into(), ..Credentials::default() };
+    let debug = format!("{value:?}");
+    assert!(!debug.contains("my-secret") && !debug.contains("my-login"));
+}

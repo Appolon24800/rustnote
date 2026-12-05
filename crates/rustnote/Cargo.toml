@@ -26,6 +26,9 @@ log = { workspace = true }
 png = { workspace = true }
 material-colors = { workspace = true }
 chrono = { workspace = true }
+thiserror = { workspace = true }
+url = { workspace = true }
+reqwest = { workspace = true }
 
 # Desktop: winit window with the software renderer, which needs no system
 # headers at build time. Android: android-activity backend with Skia (GL).
