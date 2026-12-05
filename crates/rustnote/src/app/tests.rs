@@ -647,8 +647,9 @@ fn notification_links_round_trip_scoped_opaque_record_ids() {
             date: Some(mock::today()),
         },
     };
-    let link = format!("rustnote://{}", target.page().unwrap());
-    assert_eq!(NotificationTarget::from_link(&link), Some(target));
+    let route = platform::Route::Scoped(target);
+    let link = route.link().unwrap();
+    assert_eq!(platform::Route::from_link(&link), Some(route));
     assert!(NotificationTarget::from_link(&format!("{link}&target=other")).is_none());
     assert!(NotificationTarget::from_link("rustnote://grades").is_none());
 }

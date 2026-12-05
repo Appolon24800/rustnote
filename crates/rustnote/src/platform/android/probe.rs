@@ -107,6 +107,7 @@ fn cache(services: &Arc<dyn Services>) -> Result<String, String> {
 fn notify(services: &Arc<dyn Services>, page: &str) -> Result<String, String> {
     let route =
         crate::platform::Route::from_link(&format!("rustnote://{page}")).ok_or("unknown page")?;
+    let posted = format!("posted id 7101 for {route:?}; open the notification shade");
     services.notify(Notification {
         id: 7101,
         title: "Rustnote probe".to_owned(),
@@ -115,9 +116,7 @@ fn notify(services: &Arc<dyn Services>, page: &str) -> Result<String, String> {
         channel: crate::platform::Channel::News,
         route,
     })?;
-    Ok(format!(
-        "posted id 7101 for {route:?}; open the notification shade"
-    ))
+    Ok(posted)
 }
 
 fn browser(services: &Arc<dyn Services>, argument: &str) -> Result<String, String> {

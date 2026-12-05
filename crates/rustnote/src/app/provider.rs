@@ -319,8 +319,7 @@ pub struct NotificationTarget {
 }
 
 impl NotificationTarget {
-    /// The page payload to pass to `Services::notify`. The platform prepends
-    /// `rustnote://` and sends the full URL back when the notification is tapped.
+    /// Encodes this target as the page payload of a platform link.
     pub fn page(&self) -> Result<String, serde_json::Error> {
         let payload = serde_json::to_string(self)?;
         let query = url::form_urlencoded::Serializer::new(String::new())
