@@ -1,4 +1,7 @@
-use std::sync::Arc;
+use std::sync::{
+    atomic::{AtomicBool, Ordering},
+    Arc,
+};
 
 use chrono::Utc;
 use pronote_core::{
@@ -6,7 +9,7 @@ use pronote_core::{
     parse,
 };
 use pronote_protocol::Space;
-use pronote_store::{Cache, MemorySecretStore, SecretStore, SqliteCache};
+use pronote_store::{Cache, MemorySecretStore, SecretStore, SqliteCache, StoreError};
 use serde_json::json;
 
 #[test]
@@ -84,4 +87,61 @@ fn saves_metadata_and_secrets_separately_and_switches_accounts() {
     assert!(cache.get(&key).is_none());
     assert!(secrets.get(&format!("credential/{}", parent.id)).is_none());
     assert_eq!(manager.selected().unwrap().as_ref(), Some(&student));
+}
+
+#[derive(Default)]
+struct FallibleSecrets {
+    inner: MemorySecretStore,
+    unavailable: AtomicBool,
+}
+
+impl SecretStore for FallibleSecrets {
+    fn get(&self, key: &str) -> Option<String> {
+        self.inner.get(key)
+    }
+
+    fn set(&self, key: &str, value: &str) -> Result<(), StoreError> {
+        self.inner.set(key, value)
+    }
+
+    fn delete(&self, key: &str) {
+        self.inner.delete(key);
+    }
+
+    fn clear(&self) {
+        self.inner.clear();
+    }
+
+    fn try_delete(&self, key: &str) -> Result<(), StoreError> {
+        if self.unavailable.load(Ordering::SeqCst) {
+            return Err(StoreError::Unavailable("locked".into()));
+        }
+        self.inner.try_delete(key)
+    }
+}
+
+#[test]
+fn retries_credential_cleanup_after_reopening_the_account_manager() {
+    let cache = Arc::new(SqliteCache::in_memory().unwrap());
+    let secrets = Arc::new(FallibleSecrets::default());
+    let manager = AccountManager::new(cache.clone(), secrets.clone());
+    let account = Account::new(
+        "School",
+        Space::Student,
+        "https://school.invalid/",
+        "student",
+    );
+    let id = account.id.clone();
+    manager
+        .add(account, &Credential::Password("secret".into()))
+        .unwrap();
+    secrets.unavailable.store(true, Ordering::SeqCst);
+    assert!(matches!(manager.remove(&id), Err(AccountError::Store(_))));
+    assert!(manager.selected().unwrap().is_none());
+    assert!(secrets.get(&format!("credential/{id}")).is_some());
+
+    secrets.unavailable.store(false, Ordering::SeqCst);
+    let restarted = AccountManager::new(cache, secrets.clone());
+    assert!(restarted.selected().unwrap().is_none());
+    assert!(secrets.get(&format!("credential/{id}")).is_none());
 }

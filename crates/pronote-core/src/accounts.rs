@@ -1,6 +1,10 @@
 //! Account metadata, credential storage, and parent child selection.
 
-use std::{collections::BTreeMap, fmt, sync::Arc};
+use std::{
+    collections::{BTreeMap, BTreeSet},
+    fmt,
+    sync::Arc,
+};
 
 use chrono::{DateTime, Utc};
 use pronote_protocol::{Credentials, Space};
@@ -258,6 +262,8 @@ impl Account {
 struct Index {
     accounts: Vec<Account>,
     selected: Option<String>,
+    #[serde(default)]
+    pending_secret_deletions: BTreeSet<String>,
 }
 
 /// Manages the local list of accounts and their selection.
@@ -269,7 +275,15 @@ pub struct AccountManager {
 impl AccountManager {
     /// Uses the provided cache for metadata and secret store for credentials.
     pub fn new(cache: Arc<dyn Cache>, secrets: Arc<dyn SecretStore>) -> Self {
-        Self { cache, secrets }
+        let manager = Self { cache, secrets };
+        if let Ok(index) = manager.read() {
+            for id in index.pending_secret_deletions {
+                if let Err(error) = manager.finish_removal(&id) {
+                    log::warn!("credential cleanup still pending: {error}");
+                }
+            }
+        }
+        manager
     }
 
     fn read(&self) -> Result<Index, AccountError> {
@@ -372,10 +386,18 @@ impl AccountManager {
             } else if tx.get(&removed_key(id))?.is_none() {
                 return Err(AccountError::Unknown(id.into()));
             }
+            index.pending_secret_deletions.insert(id.into());
             Ok(())
         })?;
+        self.finish_removal(id)
+    }
+
+    fn finish_removal(&self, id: &str) -> Result<(), AccountError> {
         self.secrets.try_delete(&account_key(id))?;
-        Ok(())
+        self.update(|index, _| {
+            index.pending_secret_deletions.remove(id);
+            Ok(())
+        })
     }
 
     /// Makes an account the default for new operations.
