@@ -567,6 +567,13 @@ async fn read_homework(session: &mut Session, transport: &Recorder) -> Value {
 /// Marks one hand-toggled assignment done, reads the state back and puts it
 /// back. When the list holds no such assignment nothing is written: the
 /// demonstration data then offers no assignment the student can mark by hand.
+///
+/// Observed on 2026-12-05: the instance acknowledged both writes for an
+/// assignment with no rendition, and `TAFFait` read back `false` after each,
+/// as it had for an assignment submitted online (docs/api/ecritures.md). No
+/// assignment could be toggled, so nothing was left to put back. Whether any
+/// assignment of this instance can be marked done from the student space is
+/// not established.
 async fn toggle_homework(session: &mut Session, transport: &Recorder, homework: &Value) {
     let Some(id) = hand_toggleable(homework) else {
         eprintln!(
