@@ -277,7 +277,10 @@ impl State {
             "messages" => data.discussions.iter().find(|row| row.id == id)
                 .map(|row| view::discussion_detail(row, self.can_write(WriteKind::Send), self.files_allowed())),
             "news" => data.information.iter().find(|row| row.id == id)
-                .map(|row| view::article(row, self.can_write(WriteKind::Vote))),
+                .map(|row| {
+                    let pending = self.writes.contains_key(&(route.scope.clone(), WriteKind::Vote, route.id.clone()));
+                    view::article(row, self.can_write(WriteKind::Vote), pending)
+                }),
             _ => None,
         }?;
         if !self.files_allowed() {
@@ -544,6 +547,15 @@ impl State {
             self.sync_draft(ui);
             return;
         };
+        let valid_target = self.data.as_ref().is_some_and(|data| match &target {
+            MessageTarget::Recipient(id) => data.teachers.iter().any(|row| row.id == *id && row.can_message),
+            MessageTarget::Reply(id) => data.discussions.iter().any(|row| row.id == *id && !row.closed),
+        });
+        if !self.can_write(WriteKind::Send) || !valid_target {
+            self.compose_error = Some("access-denied");
+            self.sync_draft(ui);
+            return;
+        }
         let mutation = Mutation::Send { target, subject: draft.subject.clone(), body: draft.body.clone() };
         self.compose_error = None;
         self.sync_draft(ui);

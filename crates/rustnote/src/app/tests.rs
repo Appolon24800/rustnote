@@ -262,6 +262,23 @@ fn injected_controller_keeps_school_scopes_and_terminal_outcomes_separate() {
     assert!(backend.invoke_back());
     assert_eq!(session.get_destination(), "home");
     assert!(!backend.invoke_back());
+
+    deliver_notification(ui, &target).unwrap();
+    until(&headless, || loaded() && session.get_detail_page() == "thread");
+    act("detail-primary", "thread");
+    backend.invoke_edit("message".into(), "Please confirm the date.".into());
+    provider.write_mode.store(2, Ordering::SeqCst);
+    act("send", "");
+    assert!(session.get_sending());
+    until(&headless, || provider.writes_started.load(Ordering::SeqCst) == 4);
+    provider.block_write.notify_one();
+    until(&headless, || !session.get_sending());
+    assert!(session.get_send_uncertain());
+    assert_eq!(session.get_compose_error(), t("send-uncertain"));
+    assert_eq!(session.get_message(), "Please confirm the date.");
+    act("send", "");
+    assert!(!session.get_sending());
+    assert_eq!(provider.writes_started.load(Ordering::SeqCst), 4);
 }
 
 #[test]

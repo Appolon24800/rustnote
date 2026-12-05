@@ -632,13 +632,13 @@ pub fn discussion_detail(item: &Discussion, can_reply: bool, show_files: bool) -
     }
 }
 
-pub fn article(item: &Information, can_vote: bool) -> Detail {
+pub fn article(item: &Information, can_vote: bool, pending: bool) -> Detail {
     let mut rows = Vec::new();
     if let Some(survey) = &item.survey {
         rows.push(Entry {
             group: t("survey"),
             title: survey.question.as_str().into(),
-            subtitle: if can_vote { t("survey-hint") } else { SharedString::default() },
+            subtitle: if pending { t("write-pending") } else if can_vote { t("survey-hint") } else { SharedString::default() },
             ..glyph("poll")
         });
         rows.extend(survey.options.iter().enumerate().map(|(i, option)| Entry {
@@ -647,7 +647,7 @@ pub fn article(item: &Information, can_vote: bool) -> Detail {
             } else {
                 SharedString::default()
             },
-            ..entry(&if can_vote { format!("vote-{i}") } else { String::new() }, "poll", option, "")
+            ..entry(&if can_vote && !pending { format!("vote-{i}") } else { String::new() }, "poll", option, "")
         }));
     }
     Detail {
