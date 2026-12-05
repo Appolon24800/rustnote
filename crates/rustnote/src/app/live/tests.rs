@@ -1407,6 +1407,41 @@ pub(in crate::app) fn production_student_records_writes_and_routes(headless: &He
             view.destination() == "grades" && session.get_name() == "Fixture text"
         });
         assert!(screen.records().len() >= 5);
+
+        // The parent space takes the same form. Its account names several
+        // children, so the sign-in ends on the child picker.
+        let backend = screen.ui.global::<Backend>();
+        backend.invoke_action("account".into(), "".into());
+        backend.invoke_action("detail-primary".into(), "".into());
+        screen.settle(headless, |view| view.setup() == "welcome");
+        backend.invoke_action("setup".into(), "address".into());
+        backend.invoke_edit("address".into(), ADDRESS.into());
+        backend.invoke_action("submit-address".into(), "".into());
+        screen.settle(headless, |view| view.setup() == "space");
+        backend.invoke_action("space".into(), "parent".into());
+        screen.settle(headless, |view| view.setup() == "credentials");
+        backend.invoke_edit("username".into(), "demo".into());
+        backend.invoke_edit("password".into(), PASSWORD.into());
+        backend.invoke_edit("remember".into(), "yes".into());
+        backend.invoke_action("connect".into(), "".into());
+        screen.settle(headless, |view| {
+            let session = view.ui.global::<UiSession>();
+            session.get_sheet_open() && session.get_sheet().kind == DetailKind::Account
+        });
+        assert!(session.get_setup().is_empty());
+        let child = session
+            .get_sheet()
+            .rows
+            .iter()
+            .find(|row| row.title == "Second student" && row.id.starts_with("child/"))
+            .expect("the picker lists the children of the parent")
+            .id
+            .clone();
+        backend.invoke_action("detail-row".into(), child);
+        screen.settle(headless, |view| {
+            session.get_name() == "Second student"
+                && view.ui.global::<HomeData>().get_lessons().row_count() == 4
+        });
     }
 
     // A published report downloads through the authenticated session.
