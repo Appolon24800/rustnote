@@ -1271,6 +1271,11 @@ pub(in crate::app) fn production_student_records_writes_and_routes(headless: &He
             session.get_sheet_open() && session.get_sheet().kind == DetailKind::Homework
         });
         assert!(!session.get_sheet().body.is_empty());
+        // A page link opens in the active account; an unknown page changes nothing.
+        crate::app::open_page(&screen.ui, "menus");
+        screen.settle(headless, |view| view.destination() == "menus");
+        crate::app::open_page(&screen.ui, "report");
+        screen.settle(headless, |view| view.destination() == "menus");
         // Settings persist for the next start and reach the background sync.
         screen.open(headless, "settings");
         let backend = screen.ui.global::<Backend>();
@@ -1373,6 +1378,30 @@ pub(in crate::app) fn production_student_records_writes_and_routes(headless: &He
         [false, false, true, true],
         "the token signs in directly"
     );
+
+    // The platform can save an account while the interface shows its welcome
+    // screen. A page link then makes the controller read the saved accounts
+    // again and open the page in what the start restores.
+    {
+        let late = isolated_stores();
+        let screen = Screen::boot(provider(transport.clone(), &services, late.clone()), None);
+        screen.settle(headless, |view| view.setup() == "welcome");
+        call(&runtime, async {
+            late.accounts
+                .add(
+                    Account::new("Fixture text", Space::Student, ADDRESS, "demo"),
+                    &Credential::Password(PASSWORD.into()),
+                )
+                .unwrap()
+        });
+        let session = screen.ui.global::<UiSession>();
+        assert_eq!(session.get_name(), "");
+        crate::app::open_page(&screen.ui, "grades");
+        screen.settle(headless, |view| {
+            view.destination() == "grades" && session.get_name() == "Fixture text"
+        });
+        assert!(screen.records().len() >= 5);
+    }
 
     // A published report downloads through the authenticated session.
     let periods = call(

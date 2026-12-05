@@ -857,14 +857,9 @@ impl State {
     }
 
     fn start(&mut self, ui: &App) {
-        let provider = self.provider.clone();
-        let startup = async move {
-            let roster = provider.accounts().await?.data;
-            Ok((provider.startup().await.unwrap_or_default(), roster))
-        };
         if self.provider.primes_cache() {
             self.priming = true;
-            let result = self.worker.local(startup);
+            let result = self.worker.local(Self::startup_read(self.provider.clone()));
             self.restore_startup(ui, result);
             // Period data can enable a second cache read for the restored page.
             self.activate_reads(ui);
@@ -876,8 +871,22 @@ impl State {
             self.render(ui);
             self.reproject_overlays(ui);
         } else {
-            self.startup = Some(self.worker.start(ui, startup, Response::Startup));
+            self.load_startup(ui);
         }
+    }
+
+    /// Reads the saved accounts and the startup record on the worker.
+    async fn startup_read(
+        provider: Arc<dyn DataProvider>,
+    ) -> Result<(Startup, Vec<ClientInfo>), ProviderError> {
+        let roster = provider.accounts().await?.data;
+        Ok((provider.startup().await.unwrap_or_default(), roster))
+    }
+
+    /// Asks the worker for the saved accounts and the startup record.
+    fn load_startup(&mut self, ui: &App) {
+        let read = Self::startup_read(self.provider.clone());
+        self.startup = Some(self.worker.start(ui, read, Response::Startup));
     }
 
     fn needs_roster(&self, account: &str) -> bool {
@@ -1039,35 +1048,69 @@ impl State {
         self.reproject_overlays(ui);
     }
 
-    fn take_platform_link(&mut self) -> Option<NotificationTarget> {
-        match self.services.take_deep_link()? {
-            platform::Route::Scoped(target) => {
+    /// Takes the link the platform holds, if any. A target names its account
+    /// and child; a page opens in the active account and waits for one.
+    fn take_platform_link(&mut self) -> Link {
+        match self.services.take_deep_link() {
+            Some(platform::Route::Scoped(target)) => {
                 self.plain_link = None;
-                Some(target)
+                Link::Target(target)
             }
-            route => {
-                self.plain_link = Some(match route {
-                    platform::Route::Home => SchoolRoute::Home,
-                    platform::Route::Timetable => SchoolRoute::Timetable {
-                        lesson: None,
-                        date: None,
-                    },
-                    platform::Route::Homework => SchoolRoute::Homework(None),
-                    platform::Route::Grades => SchoolRoute::Grades(None),
-                    platform::Route::Skills => SchoolRoute::Skills(None),
-                    platform::Route::Reports => SchoolRoute::Reports(None),
-                    platform::Route::Attendance => SchoolRoute::Attendance(None),
-                    platform::Route::Messages => SchoolRoute::Messages(None),
-                    platform::Route::News => SchoolRoute::News(None),
-                    platform::Route::Menus => SchoolRoute::Menus,
-                    platform::Route::Teachers => SchoolRoute::Teachers,
-                    platform::Route::Identity => SchoolRoute::Identity,
-                    platform::Route::Settings => SchoolRoute::Settings,
-                    platform::Route::Scoped(_) => unreachable!(),
-                });
-                None
-            }
+            Some(route) => match school_route(route) {
+                Some(route) => {
+                    self.plain_link = Some(route);
+                    Link::Page
+                }
+                None => Link::None,
+            },
+            None => Link::None,
         }
+    }
+
+    /// Applies a target the platform holds. Its account may have been saved
+    /// since the start, by the platform or by a sign-in the controller did
+    /// not make: the saved accounts are read again before the target is
+    /// set aside.
+    fn receive_target(&mut self, ui: &App, target: NotificationTarget) {
+        if self.mode != Mode::Production {
+            return;
+        }
+        if self.startup.is_none()
+            && (self.scope.is_none() || self.account_by_id(&target.scope.account).is_none())
+        {
+            self.pending_intent = Some(target);
+            self.reload_roster(ui);
+            return;
+        }
+        self.receive_intent(ui, target);
+    }
+
+    /// Applies a page link. It opens in the active account; without one the
+    /// saved accounts are read again, for one saved since the start, and the
+    /// page then waits for the account the start restores.
+    fn receive_page(&mut self, ui: &App, page: &str) {
+        let Some(route) = page_route(page) else {
+            return;
+        };
+        self.plain_link = Some(route);
+        self.open_page_link(ui);
+    }
+
+    /// Applies the page link that waits.
+    fn open_page_link(&mut self, ui: &App) {
+        self.open_plain_link(ui);
+        if self.mode == Mode::Production && self.scope.is_none() {
+            self.reload_roster(ui);
+        }
+    }
+
+    /// Reads the saved accounts and the startup record again while the
+    /// interface is up. What they restore applies the link that waits.
+    fn reload_roster(&mut self, ui: &App) {
+        if self.startup.is_some() {
+            return;
+        }
+        self.load_startup(ui);
     }
 
     fn open_plain_link(&mut self, ui: &App) {
@@ -1202,6 +1245,47 @@ impl State {
     }
 }
 
+/// The link the platform held when the controller took it.
+enum Link {
+    None,
+    /// A page, which opens in the active account.
+    Page,
+    /// A page or a record of a named account and child.
+    Target(NotificationTarget),
+}
+
+/// The page of a `rustnote://<page>` link, by its identifier.
+fn page_route(page: &str) -> Option<SchoolRoute> {
+    Some(match page {
+        "home" => SchoolRoute::Home,
+        "timetable" => SchoolRoute::Timetable {
+            lesson: None,
+            date: None,
+        },
+        "homework" => SchoolRoute::Homework(None),
+        "grades" => SchoolRoute::Grades(None),
+        "skills" => SchoolRoute::Skills(None),
+        "reports" => SchoolRoute::Reports(None),
+        "attendance" => SchoolRoute::Attendance(None),
+        "messages" => SchoolRoute::Messages(None),
+        "news" => SchoolRoute::News(None),
+        "menus" => SchoolRoute::Menus,
+        "teachers" => SchoolRoute::Teachers,
+        "identity" => SchoolRoute::Identity,
+        "settings" => SchoolRoute::Settings,
+        _ => return None,
+    })
+}
+
+/// The route of a page link as the controller navigates to it. A target
+/// carries its own route.
+fn school_route(route: platform::Route) -> Option<SchoolRoute> {
+    match route {
+        platform::Route::Scoped(_) => None,
+        route => page_route(route.id()),
+    }
+}
+
 /// Moves the interface out of the system bars. The platform reports their
 /// heights in physical pixels; the shell takes them in logical pixels.
 fn apply_safe_area(ui: &App) {
@@ -1284,6 +1368,13 @@ pub fn boot_with_target(
     setup_controller(ui, provider, Mode::Production, target)
 }
 
+/// Opens a page of the active account on the Slint event thread, as a
+/// `rustnote://<page>` link of the platform does. `page` is the identifier of
+/// a page (`grades`, `timetable`, ...); anything else changes nothing.
+pub fn open_page(ui: &App, page: &str) {
+    ui.global::<Backend>().invoke_route(page.into());
+}
+
 /// Delivers a notification tap on the Slint event thread after startup.
 pub fn deliver_notification(ui: &App, target: &NotificationTarget) -> anyhow::Result<()> {
     ui.global::<Backend>()
@@ -1325,36 +1416,31 @@ fn setup_controller(
         let language = state.language.clone();
         state.apply_locale(ui, &language);
         state.apply_appearance(ui);
-        state.pending_intent = target.or_else(|| {
-            if mode == Mode::Production {
-                state.take_platform_link()
-            } else {
-                None
-            }
+        state.pending_intent = target.or_else(|| match state.take_platform_link() {
+            // A page of the link waits for the account the start restores.
+            Link::Target(target) if mode == Mode::Production => Some(target),
+            _ => None,
         });
-    }
-    apply_safe_area(ui);
-    {
-        let weak = ui.as_weak();
-        state
-            .borrow()
-            .services
-            .on_safe_area_changed(Arc::new(move || {
+        apply_safe_area(ui);
+        {
+            let weak = ui.as_weak();
+            state.services.on_safe_area_changed(Arc::new(move || {
                 if let Some(ui) = weak.upgrade() {
                     apply_safe_area(&ui);
                 }
             }));
-    }
-    {
-        // A look change also moves the content: a new display density
-        // changes the scale factor the safe area is divided by.
-        let weak = ui.as_weak();
-        state.borrow().services.on_look_changed(Arc::new(move || {
-            if let Some(ui) = weak.upgrade() {
-                apply_safe_area(&ui);
-                ui.global::<Backend>().invoke_appearance_changed();
-            }
-        }));
+        }
+        {
+            // A look change also moves the content: a new display density
+            // changes the scale factor the safe area is divided by.
+            let weak = ui.as_weak();
+            state.services.on_look_changed(Arc::new(move || {
+                if let Some(ui) = weak.upgrade() {
+                    apply_safe_area(&ui);
+                    ui.global::<Backend>().invoke_appearance_changed();
+                }
+            }));
+        }
     }
     macro_rules! callback {
         ($name:ident, [$($argument:ident),*], $body:expr, $default:expr) => {{
@@ -1414,9 +1500,14 @@ fn setup_controller(
         [value],
         |state: &mut State, ui, value: SharedString| {
             if let Ok(target) = serde_json::from_str(&value) {
-                state.receive_intent(ui, target);
+                state.receive_target(ui, target);
             }
         }
+    );
+    callback!(
+        on_route,
+        [page],
+        |state: &mut State, ui, page: SharedString| { state.receive_page(ui, &page) }
     );
     callback!(on_appearance_changed, [], |state: &mut State, ui| {
         state.apply_appearance(ui);
@@ -1479,10 +1570,10 @@ fn setup_controller(
             .start(TimerMode::Repeated, Duration::from_millis(500), move || {
                 if let (Some(ui), Some(state)) = (weak.upgrade(), controller.upgrade()) {
                     let mut state = state.borrow_mut();
-                    if let Some(target) = state.take_platform_link() {
-                        state.receive_intent(&ui, target);
-                    } else {
-                        state.open_plain_link(&ui);
+                    match state.take_platform_link() {
+                        Link::Target(target) => state.receive_target(&ui, target),
+                        Link::Page => state.open_page_link(&ui),
+                        Link::None => state.open_plain_link(&ui),
                     }
                 }
             });
