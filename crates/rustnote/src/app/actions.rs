@@ -217,7 +217,7 @@ impl State {
         } else {
             self.setup.clear();
             self.setup_ticket = None;
-            self.credentials.password.clear();
+            self.credentials.password = String::new();
         }
         if self.scope.is_some() {
             self.pending_route = Some(target.route);
@@ -609,7 +609,7 @@ impl State {
     }
 
     fn search_schools(&self, ui: &App) {
-        let query = self.query.to_lowercase();
+        let query = self.school_query.to_lowercase();
         ui.global::<Session>().set_establishments(view::list(
             self.establishments.iter().filter(|(_, key)| key.contains(&query)).map(|(school, _)| {
                 view::entry(&school.url, "school", &school.name, strings::args("school-distance", &[
@@ -643,21 +643,29 @@ impl State {
             self.enter_demo(ui);
             return;
         }
+        let supported = match destination {
+            "qr" => self.mode != Mode::Production,
+            "search" => self.provider.can_discover(),
+            "address" | "space" | "credentials" | "success" => self.provider.can_connect() || self.mode == Mode::Preview,
+            "welcome" | "finish" | "" => true,
+            _ => false,
+        };
+        if !supported { return; }
         self.setup_error = None;
         self.setup_ticket = None;
         let session = ui.global::<Session>();
         session.set_searching(false);
         session.set_password(SharedString::default());
-        self.credentials.password.clear();
+        self.credentials.password = String::new();
         self.clear_overlays(ui);
         match destination {
-            "qr" if self.mode != Mode::Production => {
+            "qr" => {
                 self.qr_code.clear();
                 self.push_sheet(ui, Sheet::Scanner);
                 return;
             }
-            "search" if self.provider.can_discover() => {
-                self.query.clear();
+            "search" => {
+                self.school_query.clear();
                 self.establishments.clear();
                 self.search_schools(ui);
                 session.set_searching(true);
@@ -665,9 +673,9 @@ impl State {
                 self.setup_ticket = Some(self.worker.start(ui, async move { provider.establishments().await }, Response::Establishments));
             }
             "welcome" => {
-                self.credentials = Credentials { remember: true, ..Credentials::default() };
+                self.credentials = Credentials::default();
                 self.setup_method.clear();
-                self.query.clear();
+                self.school_query.clear();
             }
             "finish" | "" => {
                 self.setup.clear();
@@ -679,8 +687,7 @@ impl State {
                 return;
             }
             "space" => self.credentials.username.clear(),
-            "address" | "credentials" | "success" if self.provider.can_connect() || self.mode == Mode::Preview => {}
-            _ => return,
+            _ => {}
         }
         self.setup = destination.into();
         self.render(ui);
@@ -688,11 +695,19 @@ impl State {
 
     fn connect(&mut self, ui: &App) {
         if self.setup != "credentials" || !self.provider.can_connect() { return; }
+        if self.credentials.username.trim().is_empty() || self.credentials.password.is_empty() {
+            self.setup_error = Some("wrong-credentials");
+            return;
+        }
+        let Some(address) = school_address(&self.credentials.address) else {
+            self.setup_error = Some("invalid-address");
+            return;
+        };
         let session = ui.global::<Session>();
         self.setup = "connecting".into();
         self.setup_error = None;
         let credentials = Credentials {
-            address: self.credentials.address.clone(),
+            address,
             username: self.credentials.username.clone(),
             password: std::mem::take(&mut self.credentials.password),
             parent: self.credentials.parent,
@@ -727,14 +742,15 @@ impl State {
     pub(super) fn edit(&mut self, ui: &App, key: &str, value: &str) {
         let session = ui.global::<Session>();
         match key {
-            "query" | "school-query" => {
+            "query" if self.destination == "messages" => {
                 self.query = value.into();
                 session.set_query(value.into());
-                if key == "query" {
-                    if let Some(data) = &self.data { view::page(ui, self, data); }
-                } else {
-                    self.search_schools(ui);
-                }
+                if let Some(data) = &self.data { view::page(ui, self, data); }
+            }
+            "school-query" if self.setup == "search" => {
+                self.school_query = value.into();
+                session.set_school_query(value.into());
+                self.search_schools(ui);
             }
             "username" => {
                 self.credentials.username = value.into();

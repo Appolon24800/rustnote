@@ -111,6 +111,7 @@ struct State {
     appearance: Appearance,
     language: String,
     query: String,
+    school_query: String,
     discussion_search: HashMap<String, String>,
     setup: String,
     setup_method: String,
@@ -177,6 +178,7 @@ impl State {
             appearance: Appearance::default(),
             language,
             query: String::new(),
+            school_query: String::new(),
             discussion_search: HashMap::new(),
             setup: "welcome".into(),
             setup_method: String::new(),
@@ -533,6 +535,7 @@ impl State {
         session.set_setup_error(self.setup_error.map(t).unwrap_or_default());
         session.set_compose_error(self.compose_error.map(t).unwrap_or_default());
         session.set_query(self.query.as_str().into());
+        session.set_school_query(self.school_query.as_str().into());
         session.set_address(self.credentials.address.as_str().into());
         session.set_username(self.credentials.username.as_str().into());
         session.set_remember(self.credentials.remember);
@@ -569,7 +572,8 @@ impl State {
         self.day_list = false;
         self.filter = 0;
         self.query.clear();
-        self.credentials.password.clear();
+        self.credentials.password = String::new();
+        self.school_query.clear();
         self.snackbar.stop();
         self.snackbar_id = None;
         let session = ui.global::<Session>();
