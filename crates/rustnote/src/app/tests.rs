@@ -524,6 +524,18 @@ fn injected_controller_keeps_school_scopes_and_terminal_outcomes_separate() {
         provider.details_ended.load(Ordering::SeqCst) == 3
     });
     assert!(!session.get_sheet_open());
+
+    // Reuse Slint's process-wide event proxy for the production controller.
+    live::tests::production_boot_replays_scoped_demo_records(&headless);
+    live::tests::production_student_records_writes_and_routes(&headless);
+}
+
+#[test]
+fn safe_area_heights_follow_the_scale_factor() {
+    assert_eq!(super::safe_lengths(120, 48, 3.0), (40.0, 16.0));
+    assert_eq!(super::safe_lengths(80, 24, 1.5), (80.0 / 1.5, 16.0));
+    assert_eq!(super::safe_lengths(120, 48, 0.0), (0.0, 0.0));
+    assert_eq!(super::safe_lengths(120, 48, f32::NAN), (0.0, 0.0));
 }
 
 #[test]

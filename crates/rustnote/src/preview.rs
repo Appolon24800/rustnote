@@ -12,14 +12,14 @@ use std::io::BufWriter;
 use std::path::Path;
 use std::rc::Rc;
 use std::sync::{Arc, Mutex};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use anyhow::Context as _;
 use slint::platform::software_renderer::{MinimalSoftwareWindow, RepaintBufferType, Rgb565Pixel};
 use slint::platform::{EventLoopProxy, Platform, WindowAdapter, WindowEvent};
 use slint::{ComponentHandle, PhysicalSize};
 
-use crate::ui::App;
+use crate::ui::{App, Backend, Session};
 
 /// One captured frame.
 #[derive(Debug, Clone)]
@@ -142,8 +142,19 @@ impl Headless {
         }
     }
 
+    /// Resizes to a logical size. Call it before the first frame when no
+    /// `Shot` is captured, because a window without size cannot be drawn.
+    pub fn resize(&self, width: u32, height: u32) {
+        let physical = |v: u32| (v as f32 * self.scale_factor).round().max(1.0) as u32;
+        self.window
+            .set_size(PhysicalSize::new(physical(width), physical(height)));
+    }
+
     fn render(&self) -> (PhysicalSize, Vec<u8>) {
         let size = self.window.size();
+        if size.width == 0 || size.height == 0 {
+            return (size, Vec::new());
+        }
         let count = (size.width as usize) * (size.height as usize);
         let mut buffer = vec![Rgb565Pixel::from_rgb(0, 0, 0); count];
         self.window.draw_if_needed(|renderer| {
@@ -164,11 +175,7 @@ impl Headless {
 
     /// Resizes to the shot's logical size, settles, and writes `<dir>/<name>.png`.
     pub fn capture(&self, dir: &Path, shot: &Shot) -> anyhow::Result<()> {
-        let physical = |v: u32| (v as f32 * self.scale_factor).round() as u32;
-        self.window.set_size(PhysicalSize::new(
-            physical(shot.width),
-            physical(shot.height),
-        ));
+        self.resize(shot.width, shot.height);
         self.advance(shot.settle_ms);
         std::thread::sleep(Duration::from_millis(4));
         self.flush_events();
@@ -204,6 +211,111 @@ pub fn screenshot_all(
         log::info!("wrote {}", dir.join(format!("{}.png", shot.name)).display());
     }
     Ok(())
+}
+
+/// Pages of the live capture. The first seven are the pages of the bottom
+/// navigation and its first drawer entries; the others are captured in the
+/// same sign-in once those are on disk.
+const LIVE_PAGES: [&str; 11] = [
+    "home",
+    "timetable",
+    "homework",
+    "grades",
+    "attendance",
+    "messages",
+    "menus",
+    "skills",
+    "reports",
+    "teachers",
+    "identity",
+];
+
+/// Captures public demo data loaded by the production controller. Each page
+/// is written as soon as its data settled, so a page the instance refuses
+/// costs its own capture and not the ones after it.
+pub fn screenshot_live(dir: &Path) -> anyhow::Result<()> {
+    std::fs::create_dir_all(dir)?;
+    let scale = std::env::var("RUSTNOTE_PREVIEW_SCALE")
+        .ok()
+        .and_then(|value| value.parse().ok())
+        .unwrap_or(2.0);
+    let only = std::env::var("RUSTNOTE_PREVIEW_ONLY").ok();
+    let headless = Headless::new(scale)?;
+    let ui = headless.ui();
+    // Size the window before the controller projects restored data, so the
+    // first frames have the geometry of the captures.
+    let frame = Shot::new("home-live");
+    headless.resize(frame.width, frame.height);
+    crate::app::boot(ui)?;
+    let mut failed = Vec::new();
+    for page in LIVE_PAGES {
+        let shot = Shot::new(&format!("{page}-live"));
+        if only
+            .as_deref()
+            .is_some_and(|names| !names.split(',').any(|name| name == shot.name))
+        {
+            continue;
+        }
+        if let Err(error) = capture_live_page(&headless, dir, &shot, page) {
+            log::error!("{}: {error:#}", shot.name);
+            failed.push(shot.name);
+        }
+    }
+    anyhow::ensure!(failed.is_empty(), "not captured: {}", failed.join(", "));
+    Ok(())
+}
+
+/// Waits for the sign-in and for the data of one page, then writes its capture.
+fn capture_live_page(
+    headless: &Headless,
+    dir: &Path,
+    shot: &Shot,
+    page: &str,
+) -> anyhow::Result<()> {
+    let ui = headless.ui();
+    let session = ui.global::<Session>();
+    let deadline = Instant::now() + Duration::from_secs(30);
+    headless.wait_until(deadline, || {
+        anyhow::ensure!(
+            session.get_setup_error().is_empty(),
+            "{}",
+            session.get_setup_error()
+        );
+        Ok(session.get_setup().is_empty() && !session.get_name().is_empty())
+    })?;
+    ui.global::<Backend>().invoke_finish_navigation(page.into());
+    headless.wait_until(deadline, || {
+        if session.get_destination() != page || session.get_loading() || session.get_refreshing() {
+            return Ok(false);
+        }
+        anyhow::ensure!(
+            session.get_error().is_empty(),
+            "{page}: {}",
+            session.get_error()
+        );
+        Ok(true)
+    })?;
+    headless.capture(dir, shot)?;
+    log::info!("wrote {}", dir.join(format!("{}.png", shot.name)).display());
+    Ok(())
+}
+
+impl Headless {
+    /// Pumps event-loop work until the UI reports that its requested data is ready.
+    pub(crate) fn wait_until(
+        &self,
+        deadline: Instant,
+        mut loaded: impl FnMut() -> anyhow::Result<bool>,
+    ) -> anyhow::Result<()> {
+        loop {
+            self.advance(16);
+            if loaded()? {
+                return Ok(());
+            }
+            anyhow::ensure!(Instant::now() < deadline, "timed out waiting for the UI");
+            std::thread::sleep(Duration::from_millis(8));
+        }
+    }
 }
 
 fn write_png(path: &Path, rgb: &[u8], width: u32, height: u32) -> anyhow::Result<()> {

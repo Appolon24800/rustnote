@@ -56,6 +56,8 @@ impl PreparedRead {
 }
 
 pub(super) enum Response {
+    LoginSpaces(u64, Result<Vec<bool>, ProviderError>),
+    Roster(u64, u64, String, Result<Option<ClientInfo>, ProviderError>),
     Startup(u64, Result<(Startup, Vec<ClientInfo>), ProviderError>),
     Read(u64, u64, ReadKey, ReadMode, Box<ReadResult>),
     Establishments(u64, Result<Resource<Vec<Establishment>>, ProviderError>),
@@ -123,6 +125,13 @@ impl Worker {
             generation: 0,
             timeout: Duration::from_secs(20),
         })
+    }
+
+    pub fn local<T>(&self, work: impl Future<Output = T>) -> T {
+        self.runtime
+            .as_ref()
+            .expect("worker running")
+            .block_on(work)
     }
 
     fn spawn<T: Send + 'static>(

@@ -347,7 +347,9 @@ export component RecordRow inherits Rectangle {
         if checkable: CheckBox {
             checked: root.item.checked;
             in-modal: root.in-modal;
-            interactive: !root.item.pending;
+            // A locked record shows its state; the school takes no change for it.
+            interactive: !root.item.pending && !root.item.locked;
+            opacity: root.item.locked ? 0.38 : 1;
             description: Tr.text(root.item.checked ? "mark-undone" : "mark-done") + " " + root.item.title;
             activated => { root.toggled(root.item.id); }
         }

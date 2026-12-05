@@ -95,6 +95,7 @@ export component Records inherits VerticalLayout {
         if PageData.rows.length == 0: EmptyState {
             title: Tr.text("empty-title");
             description: PageData.empty-description;
+            glyph: PageData.empty-icon;
             action-label: PageData.can-reset ? Tr.text("reset-filter") : "";
             activated => { Backend.action("reset-filter", ""); }
         }

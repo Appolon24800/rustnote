@@ -24,12 +24,19 @@ pub struct Student {
     pub id: String,
     pub name: String,
     pub class_name: String,
-    pub birthday: NaiveDate,
+    pub birthday: Option<NaiveDate>,
     pub email: String,
     pub address: String,
     pub ical_url: String,
     #[serde(default)]
     pub access: Capabilities,
+}
+
+/// Contact information published for the student account.
+#[derive(Clone, Debug, Default)]
+pub struct Identity {
+    pub email: String,
+    pub address: String,
 }
 
 /// Tabs and actions enabled for this particular account and student.
@@ -75,6 +82,7 @@ pub struct Lesson {
     pub room: String,
     pub group: String,
     pub status: LessonStatus,
+    pub status_label: Option<String>,
     pub content: String,
     pub attachments: Vec<Attachment>,
 }
@@ -150,6 +158,9 @@ pub struct Homework {
     pub title: String,
     pub description: String,
     pub done: bool,
+    /// The school takes the done state from the student for this assignment.
+    /// False where the work is handed in online, as in the official client.
+    pub manual_switch: bool,
     pub attachments: Vec<Attachment>,
 }
 
@@ -227,7 +238,7 @@ pub struct Evaluation {
     pub date: NaiveDate,
     pub teacher: String,
     pub description: String,
-    pub level: Level,
+    pub level: Option<Level>,
 }
 
 /// The four skill levels shown to students and parents.
@@ -312,7 +323,8 @@ pub struct Attendance {
 pub struct Message {
     pub id: String,
     pub author: String,
-    pub sent_at: NaiveDateTime,
+    pub sent_at: Option<NaiveDateTime>,
+    pub date_label: String,
     pub body: String,
     pub outgoing: bool,
     pub attachments: Vec<Attachment>,
@@ -404,6 +416,8 @@ impl std::fmt::Debug for Credentials {
 /// All school data displayed by the application.
 #[derive(Clone, Debug, Default)]
 pub struct SchoolData {
+    pub home_date: Option<NaiveDate>,
+    pub identity: Identity,
     pub timetable: Timetable,
     pub homework: Vec<Homework>,
     pub grade_periods: Vec<Period>,
