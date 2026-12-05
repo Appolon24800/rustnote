@@ -441,10 +441,18 @@ impl State {
     }
 
     fn refresh(&mut self, ui: &App) {
-        let failed = self.reads.iter().filter_map(|(key, state)| {
+        self.refresh_keys(ui, self.requested());
+    }
+
+    fn retry(&mut self, ui: &App) {
+        let keys = self.reads.iter().filter_map(|(key, state)| {
             state.error.filter(|error| retryable(*error)).map(|_| key.clone())
-        }).collect::<Vec<_>>();
-        for key in if failed.is_empty() { self.requested() } else { failed } {
+        }).collect();
+        self.refresh_keys(ui, keys);
+    }
+
+    fn refresh_keys(&mut self, ui: &App, keys: Vec<ReadKey>) {
+        for key in keys {
             if self.reads.get(&key).is_none_or(|state| state.ticket.is_none()) {
                 self.start_read(ui, key, ReadMode::Force);
             }
@@ -459,14 +467,18 @@ impl State {
         let Some(state) = self.reads.get_mut(&key) else { return };
         if epoch != self.scope_epoch || !worker::matches(&state.ticket, id) { return; }
         state.ticket = None;
+        let previous = state.freshness;
         let mut error = None;
         match result {
             Ok(resource) => {
-                if self.accept_resource(&key, resource.data) {
-                    self.reads.get_mut(&key).expect("active read").freshness = Some(resource.freshness);
-                    if let Freshness::Stale { cause, .. } = resource.freshness { error = cause; }
-                } else {
-                    error = Some(ProviderError::Unavailable);
+                if let Freshness::Stale { cause, .. } = resource.freshness { error = cause; }
+                // A replay of stored data must not replace a more recent response.
+                if resource.freshness.supersedes(previous) {
+                    if self.accept_resource(&key, resource.data) {
+                        self.reads.get_mut(&key).expect("active read").freshness = Some(resource.freshness);
+                    } else {
+                        error = Some(ProviderError::Unavailable);
+                    }
                 }
             }
             Err(error_value) => error = Some(error_value),
@@ -491,23 +503,24 @@ impl State {
         let session = ui.global::<Session>();
         let pending = self.reads.values().any(|status| status.ticket.is_some());
         let available = self.reads.values().any(|status| status.freshness.is_some());
-        let error = self.reads.values().filter_map(|status| status.error)
+        let errors = || self.reads.values().filter_map(|status| status.error);
+        let error = errors()
             .min_by_key(|error| error_key(*error));
-        let age = self.reads.values().filter_map(|status| match status.freshness {
-            Some(Freshness::Stale { fetched_at, .. } | Freshness::Cached { fetched_at }) => Some(fetched_at),
-            _ => None,
-        }).min();
+        let age = self.reads.values().filter_map(|status| status.freshness?.fetched_at()).min();
+        let home = self.destination == "home";
         session.set_loading(pending && !available && self.detail.is_none() && self.draft.is_none());
         session.set_refreshing(pending && available);
         session.set_error(if !pending && !available { error.map(|error| t(error_key(error))).unwrap_or_default() } else { SharedString::default() });
-        session.set_can_retry(error.is_some_and(retryable));
-        session.set_offline(if available {
-            error.map(|error| t(error_key(error))).unwrap_or_default()
-        } else {
-            SharedString::default()
-        });
+        session.set_can_retry(errors().any(retryable));
+        session.set_offline((available && errors().any(|error| error == ProviderError::Offline))
+            .then(|| t("no-network")).unwrap_or_default());
+        session.set_resource_issue(if available || home && pending {
+            errors().filter(|error| *error != ProviderError::Offline)
+                .min_by_key(|error| error_key(*error))
+                .map(|error| t(error_key(error))).unwrap_or_default()
+        } else { SharedString::default() });
         session.set_cache_age(age.map(|fetched_at| {
-            count("cached-age", (self.now() - fetched_at).num_minutes().max(0))
+            count("cached-age", (chrono::Utc::now() - fetched_at).num_minutes().max(0))
         }).unwrap_or_default());
     }
 
@@ -794,6 +807,7 @@ fn setup_controller(ui: &App, provider: Arc<dyn DataProvider>, mode: Mode, targe
     }
     callback!(on_received, [], State::received);
     callback!(on_refresh, [], State::refresh);
+    callback!(on_retry, [], State::retry);
     callback!(on_back, [], State::back, false);
     callback!(on_select, [index], State::select);
     callback!(on_step, [offset], State::step);

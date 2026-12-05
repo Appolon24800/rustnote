@@ -172,24 +172,30 @@ pub fn home(ui: &App, state: &State, data: &SchoolData) {
             )
         },
     )));
+    let update_summary = |key, available: SharedString| {
+        state.reads.get(&key).filter(|status| status.freshness.is_none()).map_or(
+            available,
+            |status| status.error.map_or_else(|| t("refreshing"), |error| t(super::error_key(error))),
+        )
+    };
     home.set_updates(list([
         entry(
             "messages",
             "message",
             title("messages"),
-            count("unread-messages", unread(data, "messages")),
+            update_summary(ReadKey::Messages, count("unread-messages", unread(data, "messages"))),
         ),
         entry(
             "news",
             "news",
             title("news"),
-            count("unread-news", unread(data, "news")),
+            update_summary(ReadKey::News, count("unread-news", unread(data, "news"))),
         ),
         entry(
             "attendance",
             "attendance",
             title("attendance"),
-            attendance_summary(&data.attendance),
+            update_summary(ReadKey::Attendance, attendance_summary(&data.attendance)),
         ),
     ].into_iter().filter(|row| state.allowed(&row.id))));
     home.set_show_timetable(state.allowed("timetable"));

@@ -2,7 +2,7 @@
 
 use std::{future::Future, path::PathBuf, pin::Pin, time::Instant};
 
-use chrono::{NaiveDate, NaiveDateTime};
+use chrono::{DateTime, NaiveDate, NaiveDateTime, Utc};
 use serde::{Deserialize, Serialize};
 
 use super::model::*;
@@ -26,8 +26,25 @@ pub enum ReadMode {
 #[derive(Clone, Copy, Debug)]
 pub enum Freshness {
     Fresh,
-    Cached { fetched_at: NaiveDateTime },
-    Stale { fetched_at: NaiveDateTime, cause: Option<ProviderError> },
+    Cached { fetched_at: DateTime<Utc> },
+    Stale { fetched_at: DateTime<Utc>, cause: Option<ProviderError> },
+}
+
+impl Freshness {
+    pub(crate) fn fetched_at(self) -> Option<DateTime<Utc>> {
+        match self {
+            Self::Fresh => None,
+            Self::Cached { fetched_at } | Self::Stale { fetched_at, .. } => Some(fetched_at),
+        }
+    }
+
+    pub(crate) fn supersedes(self, old: Option<Self>) -> bool {
+        match (self.fetched_at(), old) {
+            (Some(_), Some(Self::Fresh)) => false,
+            (Some(new), Some(old)) => old.fetched_at().is_some_and(|at| new >= at),
+            _ => true,
+        }
+    }
 }
 
 /// A successful read, which may have fallen back to stored data.

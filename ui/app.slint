@@ -136,8 +136,8 @@ export component App inherits Window {
                     }
                 }
             }
-            if Session.setup == "" && (Session.offline != "" || Session.cache-age != "" || Session.refreshing || Session.file-loading): Rectangle {
-                min-height: max(42px, status.min-height + 6px);
+            if Session.setup == "" && (Session.offline != "" || Session.resource-issue != "" || Session.cache-age != "" || Session.refreshing || Session.file-loading): Rectangle {
+                min-height: max(42px, status.min-height);
                 background: Palette.secondary-container;
                 HorizontalLayout {
                     padding-left: 12px; padding-right: 4px; spacing: 8px;
@@ -145,14 +145,27 @@ export component App inherits Window {
                         width: 20px; alignment: center;
                         Symbol { width: 20px; height: 20px; glyph: Session.offline != "" ? @image-url("icons/offline.svg") : @image-url("icons/refresh.svg"); ink: Palette.on-secondary-container; }
                     }
-                    status := Label {
-                        text: Session.file-loading ? Tr.text("opening-file") : Session.offline != "" ? Session.offline + (Session.cache-age == "" ? "" : "\n" + Session.cache-age) : Session.cache-age != "" ? Session.cache-age : Tr.text("refreshing");
-                        font-size: Type.label-medium; horizontal-stretch: 1; wrap: word-wrap; color: Palette.on-secondary-container;
+                    status := VerticalLayout {
+                        horizontal-stretch: 1; alignment: center;
+                        padding-top: 6px; padding-bottom: 6px; spacing: 2px;
+                        if Session.file-loading || Session.refreshing: Label {
+                            text: Tr.text(Session.file-loading ? "opening-file" : "refreshing");
+                            wrap: word-wrap; font-size: Type.label-medium; color: Palette.on-secondary-container;
+                        }
+                        if Session.offline != "": Label {
+                            text: Session.offline; wrap: word-wrap; font-size: Type.label-medium; color: Palette.on-secondary-container;
+                        }
+                        if Session.resource-issue != "": Label {
+                            text: Session.resource-issue; wrap: word-wrap; font-size: Type.label-medium; color: Palette.on-secondary-container;
+                        }
+                        if Session.cache-age != "": Label {
+                            text: Session.cache-age; wrap: word-wrap; font-size: Type.label-medium; color: Palette.on-secondary-container;
+                        }
                     }
-                    if Session.offline != "" && Session.can-retry: IconButton {
+                    if Session.can-retry: IconButton {
                         glyph: @image-url("icons/refresh.svg");
                         description: Tr.text("retry"); ink: Palette.on-secondary-container;
-                        activated => { Backend.refresh(); }
+                        activated => { Backend.retry(); }
                     }
                 }
             }
@@ -164,7 +177,7 @@ export component App inherits Window {
                 if Session.setup == "" && !Session.loading && Session.error != "": EmptyState {
                     title: Tr.text("load-error"); description: Session.error;
                     action-label: Session.can-retry ? Tr.text("retry") : ""; glyph: @image-url("icons/alert.svg");
-                    activated => { Backend.refresh(); }
+                    activated => { Backend.retry(); }
                 }
                 if Session.setup == "" && !Session.loading && Session.error == "" && Session.child-required: EmptyState {
                     title: Tr.text("select-child");

@@ -700,7 +700,7 @@ impl MockProvider {
             let freshness = match condition {
                 MockCondition::Connected => Freshness::Fresh,
                 MockCondition::Stale => Freshness::Stale {
-                    fetched_at: now() - chrono::Duration::minutes(42),
+                    fetched_at: chrono::Utc::now() - chrono::Duration::minutes(42),
                     cause: Some(ProviderError::Offline),
                 },
                 MockCondition::Failed => return Err(ProviderError::Unavailable),

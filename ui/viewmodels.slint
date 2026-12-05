@@ -36,6 +36,7 @@ export global Backend {
     callback step(int);
     callback edit(string, string);
     callback refresh();
+    callback retry();
     callback notification(string);
     callback appearance-changed();
 }
@@ -52,6 +53,7 @@ export global Session {
     in-out property <bool> searching;
     in-out property <string> error;
     in-out property <string> offline;
+    in-out property <string> resource-issue;
     in-out property <string> cache-age;
     in-out property <string> snackbar;
     in-out property <string> name;

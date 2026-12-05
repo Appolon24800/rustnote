@@ -28,6 +28,7 @@ struct TestProvider {
     writes_started: AtomicUsize,
     block_write: Notify,
     fail_news: AtomicBool,
+    offline_news: AtomicBool,
 }
 
 struct EndRead<'a>(&'a AtomicUsize);
@@ -61,6 +62,15 @@ impl DataProvider for TestProvider {
 
     fn read(&self, scope: Scope, key: ReadKey, mode: ReadMode) -> Request<'_, Resource<SchoolResource>> {
         Box::pin(async move {
+            if key == ReadKey::News && self.offline_news.load(Ordering::SeqCst) {
+                if mode != ReadMode::CacheOnly {
+                    return Err(ProviderError::Offline);
+                }
+                return Ok(Resource {
+                    data: SchoolResource::News(mock::snapshot(&scope).information),
+                    freshness: Freshness::Cached { fetched_at: chrono::Utc::now() - chrono::Duration::minutes(12) },
+                });
+            }
             if mode != ReadMode::CacheOnly {
                 if key == ReadKey::Messages && !self.http_completed.load(Ordering::SeqCst) {
                     let result = reqwest::Client::builder().no_proxy().build().unwrap()
@@ -143,6 +153,7 @@ fn injected_controller_keeps_school_scopes_and_terminal_outcomes_separate() {
         writes_started: AtomicUsize::new(0),
         block_write: Notify::new(),
         fail_news: AtomicBool::new(false),
+        offline_news: AtomicBool::new(false),
     });
     let headless = Headless::new(1.0).unwrap();
     let ui = headless.ui();
@@ -225,7 +236,7 @@ fn injected_controller_keeps_school_scopes_and_terminal_outcomes_separate() {
     until(&headless, || loaded() && !session.get_error().is_empty());
     assert!(session.get_can_retry());
     provider.fail_news.store(false, Ordering::SeqCst);
-    backend.invoke_refresh();
+    backend.invoke_retry();
     until(&headless, || loaded() && session.get_error().is_empty());
 
     backend.invoke_navigate("timetable".into());
@@ -282,6 +293,19 @@ fn injected_controller_keeps_school_scopes_and_terminal_outcomes_separate() {
     act("send", "");
     assert!(!session.get_sending());
     assert_eq!(provider.writes_started.load(Ordering::SeqCst), 4);
+
+    provider.offline_news.store(true, Ordering::SeqCst);
+    backend.invoke_navigate("news".into());
+    until(&headless, || loaded() && !session.get_offline().is_empty());
+    assert!(page.get_rows().row_count() > 0);
+    assert!(session.get_cache_age().contains("12"));
+    assert!(session.get_resource_issue().is_empty());
+    provider.offline_news.store(false, Ordering::SeqCst);
+    backend.invoke_retry();
+    assert!(session.get_refreshing());
+    assert!(page.get_rows().row_count() > 0);
+    until(&headless, || loaded() && session.get_offline().is_empty());
+    assert!(session.get_cache_age().is_empty());
 }
 
 #[test]

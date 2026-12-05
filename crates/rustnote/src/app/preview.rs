@@ -50,7 +50,7 @@ impl State {
             "offline" => {
                 self.reads.insert(self.week_key(0), ReadState {
                     error: Some(ProviderError::Offline),
-                    freshness: Some(Freshness::Stale { fetched_at: mock::now() - chrono::Duration::minutes(42), cause: Some(ProviderError::Offline) }),
+                    freshness: Some(Freshness::Stale { fetched_at: chrono::Utc::now() - chrono::Duration::minutes(42), cause: Some(ProviderError::Offline) }),
                     ..ReadState::default()
                 });
             }
