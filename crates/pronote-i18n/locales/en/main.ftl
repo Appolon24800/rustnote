@@ -345,5 +345,4 @@ qr-scan-failed = No QR code was read. Try again or enter the school's address.
 setup-finding-spaces = Looking up sign-in spaces
 setup-hint-finding-spaces = Rustnote is checking which spaces are available at this address.
 notification-categories = Notification categories
-sync-interval = Sync interval
 sync-minutes = { $count } min

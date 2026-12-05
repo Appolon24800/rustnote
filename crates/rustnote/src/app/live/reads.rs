@@ -347,9 +347,7 @@ impl LiveProvider {
                 (*first, *last),
                 |log: core::LessonLog| SchoolResource::LessonLog(mapping::lesson_log(log.entries))
             ),
-            ReadKey::Detail(DetailKey::Discussion(id))
-                if ONE_SHOT_AVAILABLE && mode != ReadMode::CacheOnly =>
-            {
+            ReadKey::Detail(DetailKey::Discussion(id)) if mode != ReadMode::CacheOnly => {
                 let rows = repo
                     .refresh_discussions(false)
                     .await
@@ -364,7 +362,7 @@ impl LiveProvider {
                     SchoolResource::Discussion(discussion)
                 })
             }
-            ReadKey::Detail(DetailKey::Lesson(id)) if ONE_SHOT_AVAILABLE => {
+            ReadKey::Detail(DetailKey::Lesson(id)) => {
                 let (source, date, record) = id
                     .split_once('/')
                     .and_then(|(source, rest)| {

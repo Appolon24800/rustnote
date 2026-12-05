@@ -348,5 +348,4 @@ qr-scan-failed = Aucun code QR n'a été lu. Réessayez ou saisissez l'adresse d
 setup-finding-spaces = Recherche des espaces
 setup-hint-finding-spaces = Rustnote vérifie les espaces proposés à cette adresse.
 notification-categories = Catégories de notifications
-sync-interval = Intervalle de synchronisation
 sync-minutes = { $count } min

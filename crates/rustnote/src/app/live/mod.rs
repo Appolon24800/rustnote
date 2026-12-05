@@ -951,13 +951,8 @@ impl DataProvider for LiveProvider {
         })
     }
 
-    fn reads_detail(&self, resource: DetailResource) -> bool {
-        matches!(resource, DetailResource::Report)
-            || ONE_SHOT_AVAILABLE
-                && matches!(
-                    resource,
-                    DetailResource::Discussion | DetailResource::Lesson
-                )
+    fn reads_detail(&self, _resource: DetailResource) -> bool {
+        true
     }
 
     fn write(&self, scope: Scope, mutation: Mutation) -> Request<'_, WriteOutcome> {

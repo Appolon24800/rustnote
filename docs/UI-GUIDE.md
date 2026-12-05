@@ -68,8 +68,8 @@ category choices are saved for the worker to consume.
 Current-session actions need the repository's one-shot session methods.
 The interface disables homework changes, marking news or messages read,
 poll responses, and sending or replying to messages. Lesson and discussion
-details show the fields supplied in their summaries. Report PDFs can open
-on desktop. Published attachment downloads and Android file opening need
+details use the one-shot adapter when it is present. Older builds can show
+the timetable and discussion summaries. Report PDFs can open on desktop. Published attachment downloads and Android file opening need
 the repository's attachment resolver and a private Android file provider.
 
 ## Add a screen
