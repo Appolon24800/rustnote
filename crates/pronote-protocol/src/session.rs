@@ -1429,13 +1429,18 @@ impl Session {
         let report = answer
             .pointer("/dataSec/RapportSaisie")
             .filter(|value| !value.is_null());
-        let flag = |value: &Value| value.as_bool() == Some(true) || value.as_i64() == Some(1);
-        if answer
-            .pointer("/dataSec/Signature/Erreur")
-            .is_some_and(flag)
-            || report
-                .and_then(|report| report.get("_erreurSaisie_"))
-                .is_some_and(flag)
+        let flag = |value: Option<&Value>| -> Result<bool> {
+            match value {
+                None | Some(Value::Null) => Ok(false),
+                Some(Value::Bool(value)) => Ok(*value),
+                Some(Value::Number(value)) if value.as_u64() == Some(0) => Ok(false),
+                Some(Value::Number(value)) if value.as_u64() == Some(1) => Ok(true),
+                _ if request.is_consultation() => Err(Error::MalformedReply { function: request.function, status: 200 }),
+                _ => Err(Error::WriteOutcomeUnknown { function: request.function }),
+            }
+        };
+        if flag(answer.pointer("/dataSec/Signature/Erreur"))?
+            || flag(report.and_then(|report| report.get("_erreurSaisie_")))?
             || (request.function == "SaisieParametresiCal"
                 && report
                     .and_then(|report| report.get("message"))
@@ -3052,6 +3057,9 @@ mod tests {
         let report = reply.rapport_saisie.unwrap();
         assert_eq!(report.warning.unwrap().message, "Warning");
         assert_eq!(report.raw["record"], true);
+        fake.edit(|state| state.report_next = Some(json!({"_erreurSaisie_": "unknown verdict"})));
+        assert_eq!(session.call_detailed_once(request()).await,
+            Err(Error::WriteOutcomeUnknown { function: "SaisieAgenda" }));
     }
 
     #[tokio::test]
