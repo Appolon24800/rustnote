@@ -66,6 +66,11 @@ fn saves_metadata_and_secrets_separately_and_switches_accounts() {
     let selected = manager.selected().unwrap().unwrap();
     assert_eq!(selected.child_identity, child.child_identity);
     assert_eq!(selected.last_sync(), Some(now));
+    let first_override = manager.account_for_child(&parent.id, &roster, 0).unwrap();
+    let second_override = manager.account_for_child(&parent.id, &roster, 0).unwrap();
+    assert_eq!(first_override.child_identity, second_override.child_identity);
+    assert_ne!(first_override.child_identity, child.child_identity);
+    assert_eq!(manager.selected().unwrap().unwrap().child_identity, child.child_identity);
     assert_eq!(
         manager
             .select_child(&parent.id, &roster, 0)

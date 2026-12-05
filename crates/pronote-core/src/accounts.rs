@@ -430,6 +430,23 @@ impl AccountManager {
         self.edit(id, |account| account.choose_child(user, child))
     }
 
+    /// Returns an account for a one-off child override and saves that child's cache identity.
+    pub fn account_for_child(
+        &self,
+        id: &str,
+        user: &User,
+        child: usize,
+    ) -> Result<Account, AccountError> {
+        self.update(|index, _| {
+            let account = find(index, id)?;
+            let selected = account.child_identity.clone();
+            account.choose_child(user, child)?;
+            let temporary_selection = account.clone();
+            account.child_identity = selected;
+            Ok(temporary_selection)
+        })
+    }
+
     /// Records a successful sync for the selected child or student account.
     pub fn record_sync(
         &self,

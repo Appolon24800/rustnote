@@ -355,7 +355,7 @@ async fn live(cli: &Cli) -> Result<()> {
                 Ok((api, _)) => {
                     if let Some(index) = cli.child {
                         let user = pronote_core::parse::user(&api.user_params().await);
-                        account.choose_child(&user, index)?;
+                        account = manager.account_for_child(&account.id, &user, index)?;
                     }
                     Some(Arc::new(api) as Arc<dyn PronoteApi>)
                 }
