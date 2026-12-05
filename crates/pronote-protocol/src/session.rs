@@ -751,9 +751,9 @@ impl Session {
             .ok_or_else(|| Error::Protocol("Identification returned no challenge".into()))?
             .to_owned();
         let flag = |name: &str| {
-            identified.get(name).map_or(false, |v| {
-                v.as_i64() == Some(1) || v.as_bool() == Some(true)
-            })
+            identified
+                .get(name)
+                .is_some_and(|v| v.as_i64() == Some(1) || v.as_bool() == Some(true))
         };
         let alea = identified
             .get("alea")
@@ -1033,7 +1033,7 @@ impl Session {
         let echoed = answer
             .get("no")
             .and_then(Value::as_str)
-            .and_then(|no| from_hex(no))
+            .and_then(from_hex)
             .and_then(|no| aes_decrypt(&key, &iv, &no))
             .and_then(|no| String::from_utf8(no).ok())
             .and_then(|no| no.trim().parse::<i64>().ok());
@@ -1137,9 +1137,9 @@ impl Session {
             return Err(Error::Refused(message.to_owned()));
         }
         if let Some(report) = answer.get("RapportSaisie") {
-            let failed = report.get("_erreurSaisie_").map_or(false, |v| {
-                v.as_bool() == Some(true) || v.as_i64() == Some(1)
-            });
+            let failed = report
+                .get("_erreurSaisie_")
+                .is_some_and(|v| v.as_bool() == Some(true) || v.as_i64() == Some(1));
             if failed {
                 let messages: Vec<&str> = report
                     .get("_messagesErreur_")

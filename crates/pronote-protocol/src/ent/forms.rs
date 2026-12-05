@@ -145,7 +145,7 @@ pub fn by_class<'a>(
 ) -> Option<&'a HtmlForm> {
     forms
         .iter()
-        .find(|form| form.has_class(class) && input.map_or(true, |input| form.has_input(input)))
+        .find(|form| form.has_class(class) && input.is_none_or(|input| form.has_input(input)))
 }
 
 /// First form with that `id`.
