@@ -2341,6 +2341,44 @@ fn an_answer_names_the_question_and_ranks_the_option_from_one() {
     assert!(mapping::answer(&item(true, None), 0).is_none());
 }
 
+#[test]
+fn report_comments_keep_their_title_and_drop_repeats() {
+    use pronote_core::text::RichText;
+
+    fn comment(title: Option<&str>, text: &str) -> core::Appreciation {
+        core::Appreciation {
+            title: title.map(str::to_owned),
+            text: RichText::from_plain(text),
+            ..Default::default()
+        }
+    }
+    // The demonstration account publishes the same comment twice for a
+    // subject, and its two general comments under different titles.
+    let card = core::ReportCard {
+        rows: vec![core::ReportRow {
+            appreciations: vec![
+                comment(None, "Dans la moyenne."),
+                comment(None, "Dans la moyenne."),
+                comment(None, ""),
+            ],
+            ..Default::default()
+        }],
+        comments: vec![
+            comment(Some("Appréciation CPE"), "Bons résultats."),
+            comment(Some("Appréciation globale"), "Bons résultats."),
+        ],
+        ..Default::default()
+    };
+
+    let report = mapping::report(card, "157".into(), None, true);
+
+    assert_eq!(report.subjects[0].comment, "Dans la moyenne.");
+    assert_eq!(
+        report.comment,
+        "Appréciation CPE : Bons résultats.\nAppréciation globale : Bons résultats."
+    );
+}
+
 /// The transport of a live run, letting one identification through: a lost
 /// session ends the run instead of signing in again.
 struct SingleLogin(ReqwestTransport, AtomicUsize);

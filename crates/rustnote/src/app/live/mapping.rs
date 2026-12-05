@@ -330,12 +330,29 @@ pub(super) fn report(
     date: Option<NaiveDate>,
     files: bool,
 ) -> Report {
+    /// The comments of a row, one under the other. A comment that has a
+    /// title keeps it in front, because a report names who signs each of
+    /// its general comments. A comment that repeats an earlier one is left
+    /// out: the demonstration account publishes the same comment twice
+    /// for every subject.
     fn comments(rows: &[core::Appreciation]) -> String {
-        rows.iter()
-            .map(|row| row.text.plain_text())
-            .filter(|row| !row.is_empty())
-            .collect::<Vec<_>>()
-            .join("\n")
+        let mut lines: Vec<String> = Vec::new();
+        for row in rows {
+            let text = row.text.plain_text();
+            if text.is_empty() {
+                continue;
+            }
+            let title = row.title.as_deref().map(str::trim).unwrap_or("");
+            let line = if title.is_empty() {
+                text
+            } else {
+                format!("{title} : {text}")
+            };
+            if !lines.contains(&line) {
+                lines.push(line);
+            }
+        }
+        lines.join("\n")
     }
     fn add_rows(report: &mut Vec<ReportSubject>, rows: Vec<core::ReportRow>) {
         for row in rows {
