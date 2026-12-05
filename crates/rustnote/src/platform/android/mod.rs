@@ -81,7 +81,7 @@ static LOOK: RwLock<Option<LookChangeHandler>> = RwLock::new(None);
 /// changes wakes the handler once.
 static LOOK_PENDING: AtomicBool = AtomicBool::new(false);
 /// The cache, opened once per process.
-static CACHE: OnceLock<Result<Arc<SqliteCache>, StoreError>> = OnceLock::new();
+static CACHE: OnceLock<Result<Arc<dyn Cache>, StoreError>> = OnceLock::new();
 static USER_AGENT: OnceLock<Option<String>> = OnceLock::new();
 
 /// Gives the services the activity that `android_main` runs for. Called
@@ -263,19 +263,19 @@ fn sdk_int(env: &mut Env<'_>) -> JavaResult<jint> {
 }
 
 /// Opens the cache database of the app, the same for the interface and the
-/// background sync. A failure is kept: the file does not become readable by
-/// trying again.
-fn cache() -> Result<Arc<SqliteCache>, StoreError> {
+/// background sync. The first open result is shared by both callers.
+fn cache() -> Result<Arc<dyn Cache>, StoreError> {
     CACHE
         .get_or_init(|| {
             let dir = java::with_context(|env, _| java::files_dir(env))
                 .map_err(|error| StoreError::Unavailable(error.to_string()))?;
             let dir = Path::new(&dir).join(CACHE_FILE);
             std::fs::create_dir_all(dir.parent().unwrap_or(&dir))?;
-            SqliteCache::open(dir).map(Arc::new)
+            Ok(Arc::new(SqliteCache::open(dir)?))
         })
         .as_ref()
         .cloned()
+        .map_err(|error| StoreError::Unavailable(error.to_string()))
 }
 
 /// Asks for the right to notify, once, when a window can show the question.
@@ -300,7 +300,7 @@ impl Services for AndroidServices {
     }
 
     fn cache(&self) -> Result<Arc<dyn Cache>, StoreError> {
-        cache().map(Arc::from)
+        cache()
     }
 
     fn notify(&self, notification: Notification) -> ServiceResult {

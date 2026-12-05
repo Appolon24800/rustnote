@@ -243,6 +243,7 @@ pub trait Services: Send + Sync {
 
 #[cfg(target_os = "android")]
 pub mod android;
+#[cfg(not(target_os = "android"))]
 pub mod desktop;
 mod sync;
 

@@ -11,7 +11,7 @@ use jni::sys::jint;
 use jni::{jni_sig, jni_str, Env, JValue};
 
 use super::java::{self, call, object, resource_id, static_call, JavaError, JavaResult};
-use super::{Channel, Notification};
+use crate::platform::{Channel, Notification};
 
 /// The channels with the resource naming each, in the order the system
 /// settings list them.
