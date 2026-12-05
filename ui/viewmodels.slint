@@ -3,16 +3,22 @@ export struct Choice { key: string, label: string, icon: image, badge: string }
 export struct Day { label: string, number: string, today: bool }
 export struct Entry {
     id: string, group: string, title: string, subtitle: string, meta: string,
-    value: string, tag: string, icon: image, tint: color, state: int, checked: bool, levels: [int], toggle: bool,
+    value: string, tag: string, icon: image, tint: color, highlighted: bool, critical: bool, checked: bool, levels: [int], toggle: bool, pending: bool,
+    bubble: bool, outgoing: bool,
 }
+export enum LessonDisplayStatus { scheduled, modified, cancelled }
 export struct Slot {
-    id: string, title: string, room: string, column: int, start: float,
-    duration: float, tint: color, state: int,
+    id: string, title: string, room: string, label: string, column: int, start: float,
+    duration: float, tint: color, status: LessonDisplayStatus, lane: int, lanes: int,
 }
+export struct Tick { label: string, offset: float }
 export struct Point { x: float, y: float, label: string }
+export struct Bounds { x: length, y: length, width: length, height: length, radius: length }
+export enum DetailKind { none, compose, account, picker, scanner, remove-account, lesson, homework, grade, skill, report, attendance, thread, article, about, document, agenda, lesson-log, documents }
 export struct Detail {
-    kind: string, title: string, subtitle: string, summary: string, lead: string, body: string,
-    symbol: image, tint: color, action: string, checked: bool, rows: [Entry],
+    kind: DetailKind, title: string, subtitle: string, summary: string, lead: string, body: string,
+    symbol: image, tint: color, action: string, checked: bool, pending: bool, rows: [Entry],
+    loading: bool, status: string, retry: bool,
     points: [Point], attachments: [Entry],
 }
 
@@ -27,12 +33,19 @@ export global Backend {
     callback received();
     callback capture(string);
     callback navigate(string);
-    callback back();
+    callback finish-navigation(string);
+    callback back() -> bool;
     callback action(string, string);
     callback select(int);
     callback step(int);
     callback edit(string, string);
     callback refresh();
+    callback retry();
+    callback notification(string);
+    callback appearance-changed();
+    callback accessibility-changed(bool, int);
+    callback scroll(float);
+    callback save-position();
 }
 
 export global Session {
@@ -42,10 +55,15 @@ export global Session {
     in-out property <bool> drawer;
     in-out property <bool> changing;
     in-out property <bool> loading: true;
+    in-out property <bool> refreshing;
+    in-out property <bool> can-retry;
     in-out property <bool> searching;
     in-out property <string> error;
     in-out property <string> offline;
+    in-out property <string> resource-issue;
+    in-out property <string> cache-age;
     in-out property <string> snackbar;
+    in-out property <bool> snackbar-retry;
     in-out property <string> name;
     in-out property <string> initials;
     in-out property <string> establishment;
@@ -53,16 +71,37 @@ export global Session {
     in-out property <[Choice]> tabs;
     in-out property <[Choice]> destinations;
     in-out property <Detail> sheet;
-    in-out property <string> detail-page;
+    in-out property <bool> sheet-open;
+    in-out property <Bounds> action-origin;
+    in-out property <Bounds> sheet-origin;
+    out property <bool> modal-open: drawer || sheet-open;
+    in-out property <DetailKind> detail-page;
+    in-out property <DetailKind> retained-detail-page;
     in-out property <Detail> detail;
     in-out property <string> setup;
     in-out property <string> setup-error;
+    in-out property <string> compose-error;
     in-out property <string> address;
+    in-out property <string> username;
+    in-out property <string> password;
+    in-out property <bool> remember;
     in-out property <string> query;
+    in-out property <string> school-query;
     in-out property <string> recipient;
     in-out property <bool> replying;
     in-out property <string> subject;
     in-out property <string> message;
+    in-out property <bool> demo;
+    in-out property <bool> can-connect;
+    in-out property <bool> can-discover;
+    in-out property <bool> can-send;
+    in-out property <bool> can-mark-homework;
+    in-out property <bool> child-required;
+    in-out property <bool> sending;
+    in-out property <bool> send-uncertain;
+    in-out property <bool> file-loading;
+    in-out property <float> scroll-offset;
+    in-out property <bool> scrolled;
     in-out property <[Entry]> establishments;
 }
 export global HomeData {
@@ -72,21 +111,30 @@ export global HomeData {
     in-out property <[Entry]> homework;
     in-out property <[Entry]> grades;
     in-out property <[Entry]> updates;
+    in-out property <bool> show-timetable;
+    in-out property <bool> show-homework;
+    in-out property <bool> show-grades;
+    in-out property <string> lessons-hint;
+    in-out property <string> homework-hint;
+    in-out property <string> grades-hint;
 }
 export global WeekData {
     in-out property <string> title;
     in-out property <string> selected-date;
     in-out property <int> selected-day: 3;
     in-out property <bool> list-mode;
+    in-out property <bool> grid-available;
     in-out property <[Day]> days;
     in-out property <[Entry]> lessons;
     in-out property <[Slot]> slots;
-    in-out property <[string]> hours;
+    in-out property <[Tick]> hours;
     in-out property <float> now-at: -1;
+    in-out property <int> now-column;
 }
 export global PageData {
     in-out property <string> eyebrow;
     in-out property <string> description;
+    in-out property <string> week-range;
     in-out property <string> summary;
     in-out property <string> summary-meta;
     in-out property <string> summary-value;
@@ -99,4 +147,6 @@ export global PageData {
     in-out property <[Entry]> rows;
     in-out property <[Day]> days;
     in-out property <int> day;
+    in-out property <string> empty-description;
+    in-out property <bool> can-reset;
 }

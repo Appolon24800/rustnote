@@ -8,9 +8,9 @@ tab-grades = Notas
 tab-more = Más
 tab-skills = Competencias
 tab-reports = Boletines
-tab-attendance = Ausencias
+tab-attendance = Vida escolar
 tab-messages = Mensajes
-tab-news = Noticias
+tab-news = Avisos y encuestas
 tab-menus = Menús
 tab-teachers = Profesorado
 tab-identity = Datos personales
@@ -24,8 +24,16 @@ today-lessons = Clases de hoy
 next-homework = Próximas tareas
 latest-grades = Últimas notas
 school-updates = Vida escolar
-unread-messages = { $count } mensajes sin leer
-unread-news = { $count } noticias sin leer
+unread-messages = { $plural ->
+    [zero] Ningún mensaje sin leer
+    [one] { $count } mensaje sin leer
+   *[other] { $count } mensajes sin leer
+    }
+unread-news = { $plural ->
+    [zero] Ningún aviso sin leer
+    [one] { $count } aviso sin leer
+   *[other] { $count } avisos sin leer
+    }
 refresh = Actualizar
 retry = Reintentar
 empty-title = Sin resultados
@@ -74,8 +82,16 @@ all = Todo
 to-do = Pendientes
 done = Hecho
 overdue = Atrasado
-homework-count = { $count } tareas pendientes
-completed-count = { $count } terminadas
+homework-count = { $plural ->
+    [zero] Ninguna tarea pendiente
+    [one] { $count } tarea pendiente
+   *[other] { $count } tareas pendientes
+    }
+completed-count = { $plural ->
+    [zero] Ninguna tarea terminada
+    [one] { $count } tarea terminada
+   *[other] { $count } tareas terminadas
+    }
 mark-done = Marcar como hecha
 mark-undone = Marcar como pendiente
 homework-done = Tarea marcada como hecha
@@ -84,7 +100,10 @@ term-one = Trimestre 1
 term-two = Trimestre 2
 term-three = Trimestre 3
 overall-average = Media general
-class-average = Clase { $value } / 20
+class-average = Clase { $value }
+mark-minimum = Mín. { $value }
+mark-maximum = Máx. { $value }
+grade-weight = Coef. { $value }
 mark-stats = Mín. { $min } · Máx. { $max } · Coef. { $coef }
 change = { $value } pt
 grade-trend = Evolución de notas
@@ -104,7 +123,19 @@ download-hint = Comentarios y resultados por materia
 download-report = Descargar el boletín
 absent-hours = { $count } h de ausencia
 attendance-summary = Resumen de asistencia
-attendance-count = { $absences } ausencias · { $delays } retrasos · { $punishments } sanciones
+attendance-count = { $absences } · { $delays } · { $punishments }
+absence-count = { $plural ->
+    [one] { $count } ausencia
+   *[other] { $count } ausencias
+    }
+delay-count = { $plural ->
+    [one] { $count } retraso
+   *[other] { $count } retrasos
+    }
+punishment-count = { $plural ->
+    [one] { $count } sanción
+   *[other] { $count } sanciones
+    }
 absence = Ausencia
 delay = Retraso
 punishment = Sanción
@@ -113,6 +144,39 @@ punishments = Sanciones
 justified = Justificada
 unjustified = Sin justificar
 minutes = { $count } min
+cached-age = Datos guardados hace { $count } min
+access-denied = Esta cuenta no tiene acceso a estos datos.
+feature-unavailable = Esta función no está disponible para esta cuenta.
+request-timeout = Se agotó el tiempo de espera de la solicitud.
+select-child = Selecciona un estudiante para ver sus datos.
+write-pending = Guardando…
+write-cache-failed = Cambio confirmado. No se pudo actualizar la copia local.
+write-uncertain = No se pudo confirmar el cambio.
+send-uncertain = Envío sin confirmar. Revisa la conversación antes de volver a enviar.
+marked-read = Marcado como leído
+confirm-remove-account = ¿Quitar esta cuenta de la demostración?
+school-distance = { $town } · { $distance } km
+lesson-time-range = { $start } – { $end }
+time-format = { $clock }
+grade-mark = { $score } / { $scale }
+grade-missing = Falta
+grade-absent = Ausente
+grade-excused = Exento
+grade-ungraded = Sin calificar
+grade-comment-weight = { $comment } · Coef. { $weight }
+absences = Ausencias
+empty-homework = No hay tareas en este período.
+empty-grades = No se han publicado calificaciones.
+empty-skills = No se han evaluado competencias.
+empty-attendance = No hay incidencias de asistencia ni de disciplina.
+empty-messages = No hay conversaciones.
+empty-news = No hay avisos ni encuestas.
+empty-menus = No se han publicado menús.
+empty-teachers = No hay docentes en la lista.
+empty-records = No hay datos disponibles.
+refreshing = Actualizando…
+opening-file = Abriendo archivo…
+wallpaper-unavailable = Color predeterminado
 read = Leídos
 unread = Sin leer
 search-discussions = Buscar una conversación
@@ -214,7 +278,8 @@ setup-hint-space = Selecciona el tipo de cuenta que te dio tu centro.
 student-space-hint = Tus clases, tareas y resultados
 parent-space-hint = Las cuentas de tus hijos
 setup-credentials = Iniciar sesión
-setup-hint-credentials = Para la demostración, elige un usuario y usa la contraseña rustnote.
+setup-hint-credentials = Utiliza las credenciales de PRONOTE que te ha dado tu centro.
+setup-hint-credentials-demo = Para la demostración, elige un usuario y usa la contraseña rustnote.
 username = Usuario
 password = Contraseña
 show-password = Mostrar contraseña
@@ -233,6 +298,7 @@ open-failed = No se pudo abrir el documento.
 mock-document = Archivo adjunto ficticio de la demostración.
 report-saved = Boletín guardado en los archivos temporales.
 date-format = { $day } de { $month }
+date-with-year = { $date } de { $year }
 full-date = { $weekday }, { $date }
 day-1 = Lunes
 day-2 = Martes
@@ -261,3 +327,13 @@ month-10 = octubre
 month-11 = noviembre
 month-12 = diciembre
 searching-schools = Buscando centros…
+
+tab-agenda = Agenda
+tab-lesson-log = Diario de clase
+tab-documents = Documentos
+intro-agenda = Eventos publicados por el centro.
+intro-lesson-log = Contenidos de clase publicados por el profesorado.
+intro-documents = Documentos publicados por el centro.
+empty-agenda = No hay eventos esta semana.
+empty-lesson-log = No hay contenidos de clase esta semana.
+empty-documents = No hay documentos publicados.

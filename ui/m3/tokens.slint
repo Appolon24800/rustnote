@@ -11,6 +11,7 @@
 //   standard:         cubic-bezier(0.2, 0, 0, 1)
 
 export global Scheme {
+    in-out property <bool> configured;
     // True when the dark tonal scheme is active.
     in-out property <bool> dark: false;
     // Colour the active scheme was generated from.
@@ -67,22 +68,23 @@ export global Palette {
 export global Type {
     // Font family embedded in ui/fonts.
     out property <string> family: "Roboto";
+    in-out property <float> scale: 1;
     // Type scale, sp.
-    out property <length> display-large: 57px;
-    out property <length> display-medium: 45px;
-    out property <length> display-small: 36px;
-    out property <length> headline-large: 32px;
-    out property <length> headline-medium: 28px;
-    out property <length> headline-small: 24px;
-    out property <length> title-large: 22px;
-    out property <length> title-medium: 16px;
-    out property <length> title-small: 14px;
-    out property <length> body-large: 16px;
-    out property <length> body-medium: 14px;
-    out property <length> body-small: 12px;
-    out property <length> label-large: 14px;
-    out property <length> label-medium: 12px;
-    out property <length> label-small: 11px;
+    out property <length> display-large: 57px * scale;
+    out property <length> display-medium: 45px * scale;
+    out property <length> display-small: 36px * scale;
+    out property <length> headline-large: 32px * scale;
+    out property <length> headline-medium: 28px * scale;
+    out property <length> headline-small: 24px * scale;
+    out property <length> title-large: 22px * scale;
+    out property <length> title-medium: 16px * scale;
+    out property <length> title-small: 14px * scale;
+    out property <length> body-large: 16px * scale;
+    out property <length> body-medium: 14px * scale;
+    out property <length> body-small: 12px * scale;
+    out property <length> label-large: 14px * scale;
+    out property <length> label-medium: 12px * scale;
+    out property <length> label-small: 11px * scale;
     // Line heights, sp.
     out property <length> title-large-line: 28px;
     out property <length> title-medium-line: 24px;
@@ -91,7 +93,7 @@ export global Type {
     out property <length> body-medium-line: 20px;
     out property <length> body-small-line: 16px;
     out property <length> label-large-line: 20px;
-    out property <length> label-medium-line: 16px;
+    out property <length> label-medium-line: 16px * scale;
     out property <length> label-small-line: 16px;
 }
 
@@ -126,6 +128,12 @@ export global Motion {
     out property <duration> extra-long-4: 1000ms;
 }
 
+export global Easing {
+    out property <easing> standard: cubic-bezier(0.2,0,0,1);
+    out property <easing> enter: cubic-bezier(0.05,0.7,0.1,1);
+    out property <easing> exit: cubic-bezier(0.3,0,0.8,0.15);
+}
+
 export global Spacing {
     // 4 dp baseline grid.
     out property <length> xs: 4px;
@@ -134,10 +142,11 @@ export global Spacing {
     out property <length> l: 16px;
     out property <length> xl: 24px;
     out property <length> xxl: 32px;
+    out property <length> touch-target: 48px;
     // Horizontal margin of a screen.
     out property <length> screen-margin: 16px;
     // Height of the bottom navigation bar.
-    out property <length> nav-bar-height: 80px;
+    out property <length> nav-bar-height: max(80px, 46px + 2 * Type.label-medium-line);
     // Height of the top app bar.
     out property <length> app-bar-height: 64px;
 }

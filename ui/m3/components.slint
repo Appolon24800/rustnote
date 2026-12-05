@@ -1,5 +1,5 @@
 import { Palette, Type, Shape, Motion, Spacing } from "tokens.slint";
-import { Entry, Choice, Tr } from "../viewmodels.slint";
+import { Entry, Choice, Session, Tr } from "../viewmodels.slint";
 
 export component Label inherits Text {
     font-family: Type.family;
@@ -24,44 +24,68 @@ export component ActionArea inherits Rectangle {
     in property <color> ink: Palette.on-surface;
     in property <bool> interactive: true;
     in property <bool> selected;
+    in property <bool> in-modal;
+    in property <bool> tab-stop: true;
+    in property <bool> show-state-layer: true;
+    in property <bool> captures-origin;
+    private property <bool> available: interactive && (in-modal || !Session.modal-open);
     callback activated();
     out property <bool> pressed: input.pressed;
+    out property <bool> hovered: input.has-hover;
+    out property <bool> focused: focus.has-focus;
+    forward-focus: focus;
     accessible-role: button;
     accessible-label: description;
-    accessible-enabled: interactive;
-    accessible-action-default => { if (interactive) { activated(); } }
+    accessible-enabled: available;
+    accessible-item-selected: selected;
+    accessible-action-default => { if (available) { activate(); } }
     clip: true;
+    function activate() {
+        if (root.captures-origin) {
+            Session.action-origin = { x: root.absolute-position.x, y: root.absolute-position.y,
+                width: root.width, height: root.height, radius: root.border-radius };
+        }
+        root.activated();
+        if (root.captures-origin) {
+            Session.action-origin = { };
+        }
+    }
     @children
     Rectangle {
         border-radius: root.border-radius;
         background: root.ink;
-        opacity: !root.interactive ? 0 : input.pressed ? Palette.pressed-opacity :
+        opacity: !root.available || !root.show-state-layer ? 0 : input.pressed ? Palette.pressed-opacity :
             focus.has-focus ? Palette.focus-opacity : input.has-hover ? Palette.hover-opacity : 0;
         animate opacity { duration: Motion.reduced ? 0ms : Motion.short-2; }
     }
-    Rectangle {
-        property <length> diameter: Motion.reduced ? 0px : input.pressed ? max(root.width, root.height) * 2 : 0px;
-        width: diameter;
-        height: diameter;
-        x: input.pressed-x - self.width / 2;
-        y: input.pressed-y - self.height / 2;
-        border-radius: Shape.full;
-        background: root.ink;
-        opacity: root.interactive && input.pressed ? 0.10 : 0;
-        animate diameter { duration: Motion.medium-3; easing: cubic-bezier(0.05, 0.7, 0.1, 1); }
-        animate opacity { duration: Motion.reduced ? 0ms : Motion.short-4; }
-    }
     focus := FocusScope {
-        enabled: root.interactive;
+        enabled: root.available;
+        focus-on-tab-navigation: root.tab-stop;
         key-pressed(event) => {
-            if (event.text == Key.Return || event.text == " ") { root.activated(); return accept; }
+            if (event.text == Key.Return || event.text == " ") { root.activate(); return accept; }
             reject
         }
     }
     input := TouchArea {
-        enabled: root.interactive;
+        enabled: root.available;
         mouse-cursor: pointer;
-        clicked => { focus.focus(); root.activated(); }
+        clicked => { focus.focus(); root.activate(); }
+    }
+}
+
+export component FloatingButton inherits ActionArea {
+    in property <image> glyph;
+    width: 56px;
+    height: 56px;
+    border-radius: Shape.large;
+    background: Palette.primary-container;
+    ink: Palette.on-primary-container;
+    drop-shadow-color: Palette.scrim.with-alpha(0.24);
+    drop-shadow-blur: 6px;
+    drop-shadow-offset-y: 2px;
+    Symbol {
+        glyph: root.glyph; ink: root.ink;
+        x: (parent.width - self.width) / 2; y: (parent.height - self.height) / 2;
     }
 }
 
@@ -70,31 +94,33 @@ export component IconButton inherits ActionArea {
     in property <bool> tonal;
     horizontal-stretch: 0;
     vertical-stretch: 0;
-    width: 48px;
-    height: 48px;
+    width: Spacing.touch-target;
+    height: Spacing.touch-target;
     border-radius: Shape.full;
     background: tonal ? Palette.secondary-container : transparent;
     ink: tonal ? Palette.on-secondary-container : Palette.on-surface-variant;
     Symbol { glyph: root.glyph; ink: root.ink; x: (parent.width - self.width)/2; y: (parent.height - self.height)/2; }
 }
 
+export enum ButtonStyle { filled, tonal, text }
+
 export component Button inherits ActionArea {
     in property <string> label;
     in property <image> glyph;
     in property <bool> has-icon;
-    in property <int> style: 0;
+    in property <ButtonStyle> style: ButtonStyle.filled;
     description: label;
-    height: 48px;
-    min-width: 48px;
+    min-height: max(Spacing.touch-target, label-contents.min-height + 8px);
+    preferred-height: self.min-height;
+    max-height: self.min-height;
+    min-width: Spacing.touch-target;
     preferred-width: label-contents.preferred-width + 16px;
     horizontal-stretch: 0;
     border-radius: Shape.full;
-    background: !self.interactive ? Palette.surface-container-highest : style == 0 ? Palette.primary :
-        style == 1 ? Palette.secondary-container : transparent;
-    border-width: style == 3 ? 1px : 0px;
-    border-color: Palette.outline;
-    ink: !self.interactive ? Palette.on-surface-variant : style == 0 ? Palette.on-primary :
-        style == 1 ? Palette.on-secondary-container : Palette.primary;
+    background: !self.interactive ? Palette.surface-container-highest : style == ButtonStyle.filled ? Palette.primary :
+        style == ButtonStyle.tonal ? Palette.secondary-container : transparent;
+    ink: !self.interactive ? Palette.on-surface-variant : style == ButtonStyle.filled ? Palette.on-primary :
+        style == ButtonStyle.tonal ? Palette.on-secondary-container : Palette.primary;
     label-contents := HorizontalLayout {
         alignment: center;
         spacing: 8px;
@@ -160,13 +186,14 @@ export component Badge inherits Rectangle {
 
 export component CheckBox inherits ActionArea {
     in property <bool> checked;
+    in property <string> label;
     width: 48px;
     height: 48px;
     border-radius: Shape.full;
     accessible-role: checkbox;
     accessible-checked: checked;
     Rectangle {
-        x: (parent.width - self.width)/2;
+        x: root.label == "" ? (parent.width - self.width)/2 : 14px;
         y: (parent.height - self.height)/2;
         width: 20px;
         height: 20px;
@@ -185,6 +212,10 @@ export component CheckBox inherits ActionArea {
             ink: Palette.on-primary;
             animate opacity { duration: Motion.reduced ? 0ms : Motion.short-3; }
         }
+    }
+    if label != "": Label {
+        x: 48px; width: parent.width - 48px; height: parent.height;
+        text: root.label; wrap: word-wrap;
     }
 }
 
@@ -216,13 +247,16 @@ export component Heading inherits HorizontalLayout {
     min-height: action-label == "" ? 36px : 48px;
     Label {
         text: root.title;
+        min-width: 0px;
         font-size: Type.title-large;
         font-weight: 600;
         horizontal-stretch: 1;
+        wrap: word-wrap;
+        overflow: clip;
     }
     if action-label != "": Button {
         label: root.action-label;
-        style: 2;
+        style: ButtonStyle.text;
         activated => { root.activated(); }
     }
 }
@@ -232,16 +266,18 @@ export component Intro inherits VerticalLayout {
     in property <string> title;
     in property <string> description;
     spacing: 6px;
-    if kicker != "": Label { text: root.kicker; color: Palette.primary; font-size: Type.label-medium; font-weight: 700; letter-spacing: 1.15px; }
+    if kicker != "": Label { text: root.kicker; color: Palette.primary; font-size: Type.label-medium; font-weight: 700; letter-spacing: 1.15px; wrap: word-wrap; overflow: clip; }
     Label {
         text: root.title;
         font-size: Type.headline-large;
         font-weight: 700;
         wrap: word-wrap;
+        overflow: clip;
     }
     if description != "": Label {
         text: root.description;
         wrap: word-wrap;
+        overflow: clip;
         color: Palette.on-surface-variant;
         font-size: Type.body-medium;
     }
@@ -259,31 +295,73 @@ export component LevelBar inherits HorizontalLayout {
     }
 }
 
+component SwitchIndicator inherits Rectangle {
+    in property <bool> checked;
+    in property <bool> pressed;
+    in property <bool> hovered;
+    in property <bool> focused;
+    width: 52px;
+    height: 32px;
+    border-width: 2px;
+    border-radius: Shape.full;
+    border-color: checked ? Palette.primary : Palette.outline;
+    background: checked ? Palette.primary : Palette.surface-container-highest;
+    animate background, border-color { duration: Motion.reduced ? 0ms : Motion.short-4; }
+    Rectangle {
+        x: (root.checked ? 36px : 16px) - self.width / 2;
+        y: (parent.height - self.height) / 2;
+        width: 38px; height: 38px; border-radius: Shape.full;
+        background: root.checked ? Palette.on-primary : Palette.on-surface;
+        opacity: root.pressed ? Palette.pressed-opacity :
+            root.focused ? Palette.focus-opacity : root.hovered ? Palette.hover-opacity : 0;
+        animate x, opacity { duration: Motion.reduced ? 0ms : Motion.short-3; }
+    }
+    Rectangle {
+        width: root.pressed ? 28px : root.checked ? 24px : 16px;
+        height: self.width;
+        x: (root.checked ? 36px : 16px) - self.width / 2;
+        y: (parent.height - self.height) / 2;
+        border-radius: Shape.full;
+        background: root.checked ? Palette.on-primary : Palette.outline;
+        animate x, width { duration: Motion.reduced ? 0ms : Motion.short-4; }
+    }
+}
+
 export component RecordRow inherits Rectangle {
     in property <Entry> item;
     in property <bool> boxed: true;
     in property <bool> checkable;
     in property <bool> interactive: true;
     in property <bool> wrap-meta;
+    in property <bool> in-modal;
     callback opened(string);
     callback toggled(string);
-    height: item.meta == "" ? 64px : wrap-meta ? 100px : 88px;
+    min-height: max(item.meta == "" ? 64px : 88px, contents.min-height + 14px);
+    preferred-height: self.min-height;
     border-radius: Shape.medium;
-    background: boxed ? (item.state == 3 ? Palette.primary-container : Palette.surface-container-low) : transparent;
+    background: boxed ? (item.highlighted ? Palette.primary-container : Palette.surface-container-low) : transparent;
     HorizontalLayout {
         padding-left: root.checkable ? 4px : 12px;
         padding-right: 4px;
         spacing: 4px;
         if checkable: CheckBox {
             checked: root.item.checked;
+            in-modal: root.in-modal;
+            interactive: !root.item.pending;
             description: Tr.text(root.item.checked ? "mark-undone" : "mark-done") + " " + root.item.title;
             activated => { root.toggled(root.item.id); }
         }
-        ActionArea {
-            description: root.item.title;
+        row-action := ActionArea {
+            captures-origin: true;
+            description: root.item.title + (root.item.subtitle == "" ? "" : " · " + root.item.subtitle) + (root.item.tag == "" ? "" : " · " + root.item.tag);
             interactive: root.interactive;
+            in-modal: root.in-modal;
             horizontal-stretch: 1;
             border-radius: Shape.medium;
+            accessible-checkable: root.item.toggle;
+            accessible-checked: root.item.checked;
+            show-state-layer: !root.item.toggle;
+            ink: root.boxed && root.item.highlighted ? Palette.on-primary-container : Palette.on-surface;
             activated => { root.opened(root.item.id); }
             HorizontalLayout {
                 padding-left: 4px;
@@ -299,11 +377,11 @@ export component RecordRow inherits Rectangle {
                         background: root.item.tint.with-alpha(0.17);
                         Symbol {
                             width: 20px; height: 20px; x: 9px; y: 9px;
-                            glyph: root.item.icon; ink: root.item.state == 2 ? Palette.error : Palette.primary;
+                            glyph: root.item.icon; ink: root.item.critical ? Palette.error : Palette.on-surface;
                         }
                     }
                 }
-                VerticalLayout {
+                contents := VerticalLayout {
                     horizontal-stretch: 1;
                     alignment: center;
                     spacing: 3px;
@@ -312,18 +390,18 @@ export component RecordRow inherits Rectangle {
                         text: root.item.title;
                         font-size: Type.title-small;
                         font-weight: 700;
-                        color: root.item.checked ? Palette.on-surface-variant : Palette.on-surface;
+                        color: root.boxed && root.item.highlighted ? Palette.on-primary-container : root.item.checked ? Palette.on-surface-variant : Palette.on-surface;
                     }
                     if root.item.subtitle != "": Label {
                         text: root.item.subtitle;
-                        color: root.item.state == 2 ? Palette.error : Palette.on-surface-variant;
+                        color: root.item.critical ? Palette.error : root.boxed && root.item.highlighted ? Palette.on-primary-container : Palette.on-surface-variant;
                         font-size: Type.body-small;
                         wrap: root.wrap-meta ? word-wrap : no-wrap;
                     }
                     if root.item.levels.length > 0: LevelBar { levels: root.item.levels; }
                     if root.item.meta != "": Label {
                         text: root.item.meta;
-                        color: Palette.on-surface-variant;
+                        color: root.boxed && root.item.highlighted ? Palette.on-primary-container : Palette.on-surface-variant;
                         font-size: Type.body-small;
                         wrap: root.wrap-meta ? word-wrap : no-wrap;
                     }
@@ -336,23 +414,16 @@ export component RecordRow inherits Rectangle {
                 }
                 if root.item.value == "" && root.item.tag != "": VerticalLayout {
                     alignment: center;
-                    Badge { label: root.item.tag; critical: root.item.state == 2; }
+                    Badge { label: root.item.tag; critical: root.item.critical; }
                 }
                 if root.item.toggle: Rectangle {
                     width: 52px;
-                    Rectangle {
-                        width: 52px; height: 32px; y: (parent.height - self.height)/2;
-                        border-width: 2px; border-radius: Shape.full;
-                        border-color: root.item.checked ? Palette.primary : Palette.outline;
-                        background: root.item.checked ? Palette.primary : Palette.surface-container-highest;
-                        animate background, border-color { duration: Motion.reduced ? 0ms : Motion.short-4; }
-                        Rectangle {
-                            width: root.item.checked ? 24px : 16px;
-                            height: self.width;
-                            x: root.item.checked ? 24px : 8px; y: (parent.height - self.height)/2;
-                            border-radius: Shape.full; background: root.item.checked ? Palette.on-primary : Palette.outline;
-                            animate x, width { duration: Motion.reduced ? 0ms : Motion.short-4; }
-                        }
+                    SwitchIndicator {
+                        y: (parent.height - self.height) / 2;
+                        checked: root.item.checked;
+                        pressed: row-action.pressed;
+                        hovered: row-action.hovered;
+                        focused: row-action.focused;
                     }
                 }
                 if root.interactive && !root.item.toggle && root.item.tag == "" && root.item.value == "": Rectangle {
@@ -365,14 +436,6 @@ export component RecordRow inherits Rectangle {
 }
 
 export component GroupedRow inherits VerticalLayout {
-    private property <bool> settled: Motion.reduced;
-    opacity: settled ? 1 : 0;
-    animate opacity { duration: Motion.reduced ? 0ms : Motion.short-4; }
-    Timer {
-        interval: Motion.short-1;
-        running: !root.settled;
-        triggered => { root.settled = true; }
-    }
     in property <Entry> item;
     in property <bool> checkable;
     callback opened(string);
@@ -390,6 +453,7 @@ export component GroupedRow inherits VerticalLayout {
         item: root.item;
         interactive: root.item.id != "";
         checkable: root.checkable;
+        wrap-meta: root.item.levels.length > 0 || Type.scale > 1.15;
         opened(id) => { root.opened(id); }
         toggled(id) => { root.toggled(id); }
     }
@@ -419,6 +483,6 @@ export component EmptyState inherits VerticalLayout {
     Label { text: root.description; color: Palette.on-surface-variant; horizontal-alignment: center; wrap: word-wrap; }
     if action-label != "": HorizontalLayout {
         alignment: center;
-        Button { label: root.action-label; style: 1; activated => { root.activated(); } }
+        Button { label: root.action-label; style: ButtonStyle.tonal; activated => { root.activated(); } }
     }
 }

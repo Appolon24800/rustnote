@@ -17,6 +17,13 @@ pub struct Appearance {
     pub mode: usize,
     pub seed: Option<usize>,
     pub reduced: bool,
+    pub system_reduced: bool,
+}
+
+impl Appearance {
+    pub fn reduce_motion(&self) -> bool {
+        self.reduced || self.system_reduced
+    }
 }
 
 fn color(rgb: Rgb) -> Color {
@@ -35,6 +42,12 @@ pub fn apply(ui: &App, services: &dyn Services, settings: &Appearance) {
         2 => true,
         _ => services.is_dark_mode(),
     };
+    let active = ui.global::<Scheme>();
+    let seed_color = color(seed);
+    ui.global::<Motion>().set_reduced(settings.reduce_motion());
+    if active.get_configured() && active.get_dark() == dark && active.get_seed() == seed_color {
+        return;
+    }
     let theme = ThemeBuilder::with_source(seed).build();
     let roles = if dark {
         theme.schemes.dark
@@ -62,9 +75,9 @@ pub fn apply(ui: &App, services: &dyn Services, settings: &Appearance) {
         set_outline => outline, set_outline_variant => outline_variant, set_inverse_surface => inverse_surface,
         set_inverse_on_surface => inverse_on_surface, set_inverse_primary => inverse_primary, set_scrim => scrim,
     );
-    ui.global::<Scheme>().set_dark(dark);
-    ui.global::<Scheme>().set_seed(color(seed));
-    ui.global::<Motion>().set_reduced(settings.reduced);
+    active.set_dark(dark);
+    active.set_seed(seed_color);
+    active.set_configured(true);
 }
 
 pub fn subject_tint(rgb: u32) -> Color {

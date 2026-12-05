@@ -24,8 +24,16 @@ today-lessons = Today's lessons
 next-homework = Coming up
 latest-grades = Recent grades
 school-updates = School updates
-unread-messages = { $count } unread messages
-unread-news = { $count } unread announcements
+unread-messages = { $plural ->
+    [zero] No unread messages
+    [one] { $count } unread message
+   *[other] { $count } unread messages
+    }
+unread-news = { $plural ->
+    [zero] No unread announcements
+    [one] { $count } unread announcement
+   *[other] { $count } unread announcements
+    }
 refresh = Refresh
 retry = Try again
 empty-title = Nothing here yet
@@ -74,8 +82,16 @@ all = All
 to-do = To do
 done = Done
 overdue = Overdue
-homework-count = { $count } assignments to do
-completed-count = { $count } completed
+homework-count = { $plural ->
+    [zero] No assignments to do
+    [one] { $count } assignment to do
+   *[other] { $count } assignments to do
+    }
+completed-count = { $plural ->
+    [zero] No assignments completed
+    [one] { $count } assignment completed
+   *[other] { $count } assignments completed
+    }
 mark-done = Mark as done
 mark-undone = Mark as to do
 homework-done = Homework marked as done
@@ -84,7 +100,10 @@ term-one = Term 1
 term-two = Term 2
 term-three = Term 3
 overall-average = Overall average
-class-average = Class { $value } / 20
+class-average = Class { $value }
+mark-minimum = Min { $value }
+mark-maximum = Max { $value }
+grade-weight = Weight { $value }
 mark-stats = Min { $min } · Max { $max } · Weight { $coef }
 change = { $value } pt
 grade-trend = Grade trend
@@ -104,7 +123,19 @@ download-hint = Teacher comments and subject record
 download-report = Download report
 absent-hours = { $count } h absent
 attendance-summary = Attendance summary
-attendance-count = { $absences } absences · { $delays } late arrivals · { $punishments } sanctions
+attendance-count = { $absences } · { $delays } · { $punishments }
+absence-count = { $plural ->
+    [one] { $count } absence
+   *[other] { $count } absences
+    }
+delay-count = { $plural ->
+    [one] { $count } late arrival
+   *[other] { $count } late arrivals
+    }
+punishment-count = { $plural ->
+    [one] { $count } sanction
+   *[other] { $count } sanctions
+    }
 absence = Absence
 delay = Late arrival
 punishment = Sanction
@@ -113,6 +144,39 @@ punishments = Sanctions
 justified = Excused
 unjustified = Unexcused
 minutes = { $count } min
+cached-age = Data saved { $count } min ago
+access-denied = This account cannot access these records.
+feature-unavailable = This feature is unavailable for this account.
+request-timeout = The request timed out.
+select-child = Select a child to view their records.
+write-pending = Saving…
+write-cache-failed = Change confirmed. The local copy could not be updated.
+write-uncertain = The change could not be confirmed.
+send-uncertain = Delivery was not confirmed. Check the conversation before sending again.
+marked-read = Marked as read
+confirm-remove-account = Remove this account from the demo?
+school-distance = { $town } · { $distance } km
+lesson-time-range = { $start } – { $end }
+time-format = { $clock }
+grade-mark = { $score } / { $scale }
+grade-missing = Missing
+grade-absent = Absent
+grade-excused = Excused
+grade-ungraded = Ungraded
+grade-comment-weight = { $comment } · Weight { $weight }
+absences = Absences
+empty-homework = No assignments in this period.
+empty-grades = No grades have been published.
+empty-skills = No skills have been assessed.
+empty-attendance = No attendance or discipline events.
+empty-messages = No conversations.
+empty-news = No announcements or surveys.
+empty-menus = No menus have been published.
+empty-teachers = No teachers are listed.
+empty-records = No records available.
+refreshing = Refreshing…
+opening-file = Opening file…
+wallpaper-unavailable = Default colour
 read = Read
 unread = Unread
 search-discussions = Search conversations
@@ -214,7 +278,8 @@ setup-hint-space = Select the account type issued by your school.
 student-space-hint = Your lessons, homework and results
 parent-space-hint = Your children's accounts
 setup-credentials = Sign in
-setup-hint-credentials = For the demo, choose a username and use the password rustnote.
+setup-hint-credentials = Use the PRONOTE credentials provided by your school.
+setup-hint-credentials-demo = For the demo, choose a username and use the password rustnote.
 username = Username
 password = Password
 show-password = Show password
@@ -233,6 +298,7 @@ open-failed = Couldn't open the document.
 mock-document = Sample attachment in the demo.
 report-saved = Report saved to temporary files.
 date-format = { $day } { $month }
+date-with-year = { $date } { $year }
 full-date = { $weekday }, { $date }
 day-1 = Monday
 day-2 = Tuesday
@@ -261,3 +327,13 @@ month-10 = October
 month-11 = November
 month-12 = December
 searching-schools = Looking for schools…
+
+tab-agenda = Agenda
+tab-lesson-log = Lesson log
+tab-documents = Documents
+intro-agenda = Events posted by the school.
+intro-lesson-log = Lesson content published by teachers.
+intro-documents = Documents published by the school.
+empty-agenda = No events this week.
+empty-lesson-log = No lesson content this week.
+empty-documents = No published documents.

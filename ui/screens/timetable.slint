@@ -1,21 +1,23 @@
 import { ListView } from "std-widgets.slint";
-import { Backend, Tr, WeekData } from "../viewmodels.slint";
+import { Backend, LessonDisplayStatus, Session, Tr, WeekData } from "../viewmodels.slint";
 import { Palette, Shape, Spacing, Type } from "../m3/tokens.slint";
 import { ActionArea, EmptyState, IconButton, Intro, Label, RecordRow, WeekDay } from "../m3/components.slint";
 
 export component Timetable inherits VerticalLayout {
+    private property <bool> can-show-grid: WeekData.grid-available && self.height >= 500px && self.width >= 345px && Type.scale <= 1.2;
+    private property <bool> day-view: WeekData.list-mode || !can-show-grid;
     padding: Spacing.l;
     padding-top: 6px;
     spacing: 8px;
-    Intro { kicker: Tr.text("agenda"); title: Tr.text("tab-timetable"); }
+    Intro { title: Tr.text("tab-timetable"); }
     HorizontalLayout {
         min-height: 48px; spacing: 4px;
         Label { text: WeekData.title; font-size: Type.title-medium; font-weight: 700; horizontal-stretch: 1; }
         IconButton { glyph: @image-url("../icons/left.svg"); description: Tr.text("previous-week"); activated => { Backend.step(-1); } }
         IconButton { glyph: @image-url("../icons/right.svg"); description: Tr.text("next-week"); activated => { Backend.step(1); } }
-        IconButton {
-            glyph: WeekData.list-mode ? @image-url("../icons/grid.svg") : @image-url("../icons/list.svg");
-            tonal: true; description: Tr.text(WeekData.list-mode ? "week-grid" : "day-list");
+        if root.can-show-grid: IconButton {
+            glyph: root.day-view ? @image-url("../icons/grid.svg") : @image-url("../icons/list.svg");
+            tonal: true; description: Tr.text(root.day-view ? "week-grid" : "day-list");
             activated => { Backend.action("week-mode", ""); }
         }
     }
@@ -29,86 +31,96 @@ export component Timetable inherits VerticalLayout {
                 Backend.step(self.current-position.x < self.pressed-position.x ? 1 : -1);
             }
         }
-        HorizontalLayout {
-            spacing: 2px;
-            for day[index] in WeekData.days: WeekDay {
-                label: day.label; number: day.number; today: day.today;
-                selected: WeekData.selected-day == index;
-                activated => { Backend.select(index); }
+        day-strip := Flickable {
+            mouse-drag-pan-enabled: true;
+            content-width: max(self.width, WeekData.days.length * 52px);
+            content-height: self.height;
+            HorizontalLayout {
+                x: 0; y: 0; width: day-strip.content-width; height: day-strip.height;
+                spacing: 2px;
+                for day[index] in WeekData.days: WeekDay {
+                    label: day.label; number: day.number; today: day.today;
+                    selected: WeekData.selected-day == index;
+                    activated => { Backend.select(index); }
+                }
             }
         }
     }
-    if WeekData.list-mode: Label {
+    if day-view: Label {
         height: 34px;
         text: WeekData.selected-date;
         color: Palette.primary;
         font-size: Type.label-large; font-weight: 700;
     }
-    if WeekData.list-mode && WeekData.lessons.length > 0: ListView {
+    if day-view && WeekData.lessons.length > 0: ListView {
         vertical-stretch: 1;
         vertical-scrollbar-policy: always-off;
+        content-y: -min(Session.scroll-offset * 1px, max(0px, self.content-height - self.height));
+        scrolled => { Backend.scroll(-self.content-y / 1px); }
         for item in WeekData.lessons: VerticalLayout {
             padding-bottom: 8px;
             RecordRow { item: item; opened(id) => { Backend.action("lesson", id); } }
         }
     }
-    if WeekData.slots.length == 0 || (WeekData.list-mode && WeekData.lessons.length == 0): EmptyState {
+    if (!day-view && WeekData.slots.length == 0) || (day-view && WeekData.lessons.length == 0): EmptyState {
         vertical-stretch: 1;
         title: Tr.text("no-lessons");
         description: Tr.text("no-lessons-description");
         action-label: Tr.text("back-today");
         activated => { Backend.action("week-today", ""); }
     }
-    if !WeekData.list-mode && WeekData.slots.length > 0: grid := Rectangle {
+    if !day-view && WeekData.slots.length > 0: grid := Rectangle {
         vertical-stretch: 1;
         min-height: 280px;
         border-radius: Shape.large;
         background: Palette.surface-container-low;
         clip: true;
-        property <length> gutter: self.width < 340px ? 28px : 36px;
-        property <length> column-width: (self.width - gutter - 3px) / 5;
-        property <length> slot-height: (self.height - 20px) / 5;
+        property <length> gutter: 37px;
+        property <length> column-width: (self.width - gutter - 3px) / max(1, WeekData.days.length);
+        property <length> grid-height: self.height - 28px;
         Rectangle {
-            x: parent.gutter + min(WeekData.selected-day, 4) * parent.column-width;
+            x: parent.gutter + WeekData.selected-day * parent.column-width;
             width: parent.column-width;
             background: Palette.primary.with-alpha(0.07);
         }
-        for tick[i] in WeekData.hours: Rectangle {
-            y: 8px + i * parent.slot-height;
+        for tick in WeekData.hours: Rectangle {
+            y: 6px + tick.offset * parent.grid-height;
             height: 16px;
-            Label { x: 3px; width: 31px; height: 16px; text: tick; font-size: Type.label-small; color: Palette.on-surface-variant; }
+            Label { x: 3px; width: 33px; height: 16px; text: tick.label; font-size: Type.label-small; color: Palette.on-surface-variant; }
             Rectangle { x: grid.gutter; y: 8px; width: parent.width - self.x; height: 1px; background: Palette.outline-variant.with-alpha(0.65); }
         }
-        for col in 5: Rectangle {
+        for col in WeekData.days.length: Rectangle {
             x: parent.gutter + col * parent.column-width; width: 1px; background: Palette.outline-variant.with-alpha(0.5);
         }
         for slot in WeekData.slots: ActionArea {
-            x: parent.gutter + slot.column * parent.column-width + 2px;
-            y: 19px + slot.start * parent.slot-height;
-            width: max(48px, parent.column-width - 4px);
-            height: max(48px, slot.duration * parent.slot-height - 7px);
+            captures-origin: true;
+            x: parent.gutter + (slot.column + slot.lane / slot.lanes) * parent.column-width + 1px;
+            y: 14px + slot.start * parent.grid-height;
+            width: parent.column-width / slot.lanes - 2px;
+            height: max(1px, slot.duration * parent.grid-height - 2px);
             border-radius: Shape.small;
-            background: slot.state == 2 ? Palette.surface-container-highest : slot.tint.with-alpha(0.23);
-            description: slot.title + " " + slot.room;
+            background: slot.status == LessonDisplayStatus.cancelled ? Palette.surface-container-highest :
+                Palette.surface-container-low.mix(slot.tint, 12%);
+            description: slot.label;
             activated => { Backend.action("lesson", slot.id); }
             Rectangle {
                 x: 0; width: 3px;
-                background: slot.state == 2 ? Palette.outline : slot.tint;
+                background: slot.status == LessonDisplayStatus.cancelled ? Palette.outline : slot.tint;
             }
             VerticalLayout {
-                padding-left: 6px; padding-right: 2px; padding-top: 7px; alignment: start; spacing: 3px;
+                padding-left: 5px; padding-right: 2px; padding-top: 2px; alignment: start; spacing: 1px;
                 Label { text: slot.title; font-size: Type.label-small; font-weight: 700; }
-                Label { text: slot.room; color: Palette.on-surface-variant; font-size: Type.label-small; }
-                if slot.state != 0: Label {
-                    text: Tr.text(slot.state == 2 ? "cancelled-short" : "modified-short");
-                    color: slot.state == 2 ? Palette.error : Palette.primary;
+                if parent.height >= 27px: Label { text: slot.room; color: Palette.on-surface-variant; font-size: Type.label-small; }
+                if slot.status != LessonDisplayStatus.scheduled && parent.height >= 43px: Label {
+                    text: Tr.text(slot.status == LessonDisplayStatus.cancelled ? "cancelled-short" : "modified-short");
+                    color: slot.status == LessonDisplayStatus.cancelled ? Palette.error : Palette.primary;
                     font-size: Type.label-small; font-weight: 700;
                 }
             }
         }
         if WeekData.now-at >= 0: Rectangle {
-            x: parent.gutter + 3 * parent.column-width; width: parent.column-width;
-            y: 19px + WeekData.now-at * parent.slot-height; height: 2px;
+            x: parent.gutter + WeekData.now-column * parent.column-width; width: parent.column-width;
+            y: 14px + WeekData.now-at * parent.grid-height; height: 2px;
             background: Palette.error;
             Rectangle { width: 7px; height: 7px; x: -3px; y: -2px; border-radius: Shape.full; background: Palette.error; }
         }

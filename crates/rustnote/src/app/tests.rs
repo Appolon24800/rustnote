@@ -1,0 +1,750 @@
+use std::{
+    io::{Read, Write},
+    net::TcpListener,
+    sync::{
+        atomic::{AtomicBool, AtomicUsize, Ordering},
+        Mutex,
+    },
+    time::Instant,
+};
+
+use slint::{
+    platform::{Key, PointerEventButton, WindowEvent, WindowEventDispatchResult},
+    LogicalPosition, LogicalSize, Model,
+};
+use tokio::sync::Notify;
+
+use crate::preview::Headless;
+
+use super::*;
+
+static LOCALE: Mutex<()> = Mutex::new(());
+
+struct TestProvider {
+    mock: MockProvider,
+    url: String,
+    http_completed: Arc<AtomicBool>,
+    slow_reads: AtomicUsize,
+    ended_reads: AtomicUsize,
+    block_reads: Notify,
+    write_mode: AtomicUsize,
+    writes_started: AtomicUsize,
+    block_write: Notify,
+    fail_news: AtomicBool,
+    offline_news: AtomicBool,
+    detail_mode: AtomicUsize,
+    details_started: AtomicUsize,
+    details_ended: AtomicUsize,
+}
+
+struct EndRead<'a>(&'a AtomicUsize);
+
+impl Drop for EndRead<'_> {
+    fn drop(&mut self) {
+        self.0.fetch_add(1, Ordering::SeqCst);
+    }
+}
+
+impl DataProvider for TestProvider {
+    fn accounts(&self) -> Request<'_, Resource<Vec<ClientInfo>>> {
+        Box::pin(async {
+            let mut roster = mock::roster();
+            roster[1].children[0].access.tabs.remove("skills");
+            Ok(Resource::fresh(roster))
+        })
+    }
+
+    fn startup(&self) -> Request<'_, Startup> {
+        Box::pin(async {
+            Ok(Startup {
+                account: Some("parent".into()),
+                child: Some("lea".into()),
+                language: Some("fr".into()),
+                reduced_motion: true,
+                ..Startup::default()
+            })
+        })
+    }
+
+    fn school_now(&self, _: Option<&Scope>) -> NaiveDateTime {
+        mock::now()
+    }
+
+    fn reads_detail(&self, resource: DetailResource) -> bool {
+        resource == DetailResource::Lesson && self.detail_mode.load(Ordering::SeqCst) != 0
+    }
+
+    fn read(
+        &self,
+        scope: Scope,
+        key: ReadKey,
+        mode: ReadMode,
+    ) -> Request<'_, Resource<SchoolResource>> {
+        Box::pin(async move {
+            if let ReadKey::Detail(DetailKey::Lesson(id)) = &key {
+                if mode == ReadMode::CacheOnly {
+                    return Err(ProviderError::CacheMiss);
+                }
+                let _finished = EndRead(&self.details_ended);
+                self.details_started.fetch_add(1, Ordering::SeqCst);
+                if self.detail_mode.load(Ordering::SeqCst) == 3 {
+                    std::future::pending::<()>().await;
+                }
+                let lesson_id = if self.detail_mode.load(Ordering::SeqCst) == 1 {
+                    "unrequested-lesson".into()
+                } else {
+                    id.clone()
+                };
+                return Ok(Resource::fresh(SchoolResource::LessonContent(
+                    LessonContent {
+                        lesson_id,
+                        content: "Loaded separately".into(),
+                        attachments: Vec::new(),
+                    },
+                )));
+            }
+            if key == ReadKey::News && self.offline_news.load(Ordering::SeqCst) {
+                if mode != ReadMode::CacheOnly {
+                    return Err(ProviderError::Offline);
+                }
+                return Ok(Resource {
+                    data: SchoolResource::News(mock::snapshot(&scope).information),
+                    freshness: Freshness::Cached {
+                        fetched_at: chrono::Utc::now() - chrono::Duration::minutes(12),
+                    },
+                });
+            }
+            if mode != ReadMode::CacheOnly {
+                if key == ReadKey::Messages && !self.http_completed.load(Ordering::SeqCst) {
+                    let result = reqwest::Client::builder()
+                        .no_proxy()
+                        .build()
+                        .unwrap()
+                        .get(&self.url)
+                        .send()
+                        .await
+                        .map_err(|_| ProviderError::Offline)?
+                        .text()
+                        .await
+                        .map_err(|_| ProviderError::Unavailable)?;
+                    assert_eq!(result, "rustnote");
+                    self.http_completed.store(true, Ordering::SeqCst);
+                }
+                if key == ReadKey::News && self.fail_news.load(Ordering::SeqCst) {
+                    panic!("simulated provider task failure");
+                }
+                if matches!(key, ReadKey::Homework { .. })
+                    && ((mode == ReadMode::Force && scope.account == "student")
+                        || (scope.account == "parent" && scope.child == "lea"))
+                {
+                    let _completion = EndRead(&self.ended_reads);
+                    self.slow_reads.fetch_add(1, Ordering::SeqCst);
+                    self.block_reads.notified().await;
+                }
+            }
+            self.mock.read(scope, key, mode).await
+        })
+    }
+
+    fn write(&self, scope: Scope, mutation: Mutation) -> Request<'_, WriteOutcome> {
+        Box::pin(async move {
+            let mode = self.write_mode.load(Ordering::SeqCst);
+            self.writes_started.fetch_add(1, Ordering::SeqCst);
+            self.block_write.notified().await;
+            match mode {
+                1 => Ok(WriteOutcome::Failed(ProviderError::Offline)),
+                2 => Ok(WriteOutcome::Uncertain),
+                _ => self.mock.write(scope, mutation).await,
+            }
+        })
+    }
+}
+
+fn until(headless: &Headless, condition: impl Fn() -> bool) {
+    let deadline = Instant::now() + Duration::from_secs(5);
+    while !condition() && Instant::now() < deadline {
+        headless.flush_events();
+        std::thread::sleep(Duration::from_millis(2));
+    }
+    assert!(condition(), "UI condition did not settle");
+}
+
+fn loopback() -> (String, std::thread::JoinHandle<()>) {
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let addr = listener.local_addr().unwrap();
+    let server = std::thread::spawn(move || {
+        let (mut client, _) = listener.accept().unwrap();
+        client
+            .set_read_timeout(Some(Duration::from_secs(2)))
+            .unwrap();
+        let mut request = Vec::new();
+        while !request.ends_with(b"\r\n\r\n") {
+            let mut byte = [0];
+            client.read_exact(&mut byte).unwrap();
+            request.push(byte[0]);
+        }
+        assert!(request.starts_with(b"GET /injected HTTP/1.1\r\n"));
+        client
+            .write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 8\r\nConnection: close\r\n\r\nrustnote")
+            .unwrap();
+    });
+    (format!("http://{addr}/injected"), server)
+}
+
+#[test]
+fn injected_controller_keeps_school_scopes_and_terminal_outcomes_separate() {
+    let _locale = LOCALE.lock().unwrap();
+    // Slint installs one process-wide event-loop proxy. All window scenarios
+    // share this controller; the other tests are independent model checks.
+    let (url, server) = loopback();
+    let provider = Arc::new(TestProvider {
+        mock: MockProvider::default(),
+        url,
+        http_completed: Arc::new(AtomicBool::new(false)),
+        slow_reads: AtomicUsize::new(0),
+        ended_reads: AtomicUsize::new(0),
+        block_reads: Notify::new(),
+        write_mode: AtomicUsize::new(0),
+        writes_started: AtomicUsize::new(0),
+        block_write: Notify::new(),
+        fail_news: AtomicBool::new(false),
+        offline_news: AtomicBool::new(false),
+        detail_mode: AtomicUsize::new(0),
+        details_started: AtomicUsize::new(0),
+        details_ended: AtomicUsize::new(0),
+    });
+    let headless = Headless::new(1.0).unwrap();
+    let ui = headless.ui();
+    ui.window().set_size(LogicalSize::new(412.0, 915.0));
+    boot_with_provider(ui, provider.clone()).unwrap();
+    let backend = ui.global::<Backend>();
+    let cold_target = NotificationTarget {
+        scope: Scope {
+            account: "student".into(),
+            child: "lea".into(),
+        },
+        route: SchoolRoute::Home,
+    };
+    deliver_notification(ui, &cold_target).unwrap();
+    let session = ui.global::<Session>();
+    let home = ui.global::<HomeData>();
+    let page = ui.global::<PageData>();
+    let act = |action: &str, id: &str| backend.invoke_action(action.into(), id.into());
+    let loaded = || !session.get_loading() && !session.get_refreshing();
+    let homework_title = || {
+        page.get_rows()
+            .iter()
+            .find(|row| row.id == "h1")
+            .map(|row| row.title)
+    };
+
+    until(&headless, || {
+        loaded()
+            && home.get_lessons().row_count() == 5
+            && provider.http_completed.load(Ordering::SeqCst)
+    });
+    assert_eq!(session.get_name(), "Léa Martin");
+    server.join().unwrap();
+
+    backend.invoke_navigate("homework".into());
+    until(&headless, || loaded() && homework_title().is_some());
+    assert_eq!(
+        homework_title().unwrap(),
+        "Exercices sur les fonctions affines"
+    );
+    act("row", "h1");
+    assert!(!session.get_sheet().checked);
+    let rows = page.get_rows();
+    act("detail-primary", "homework");
+    assert!(session.get_sheet().pending && session.get_sheet().checked);
+    assert!(page.get_rows() == rows);
+    assert!(rows.iter().find(|row| row.id == "h1").unwrap().pending);
+    assert!(session.get_snackbar().is_empty());
+    until(&headless, || {
+        provider.writes_started.load(Ordering::SeqCst) == 1
+    });
+    provider.block_write.notify_one();
+    until(&headless, || !session.get_sheet().pending);
+    assert!(session.get_sheet().checked);
+    assert_eq!(session.get_snackbar(), t("homework-done"));
+    until(&headless, || {
+        provider.slow_reads.load(Ordering::SeqCst) == 1
+    });
+
+    provider.write_mode.store(1, Ordering::SeqCst);
+    act("dismiss", "");
+    act("detail-primary", "homework");
+    assert!(session.get_sheet().pending && !session.get_sheet().checked);
+    until(&headless, || {
+        provider.writes_started.load(Ordering::SeqCst) == 2
+    });
+    provider.block_write.notify_one();
+    until(&headless, || !session.get_sheet().pending);
+    assert!(session.get_sheet().checked);
+    assert_eq!(session.get_snackbar(), t("no-network"));
+
+    // Queue another write before changing both account and child. An overlapping
+    // request and a write may finish but must never update the new selection.
+    provider.write_mode.store(0, Ordering::SeqCst);
+    act("detail-primary", "homework");
+    until(&headless, || {
+        provider.writes_started.load(Ordering::SeqCst) == 3
+    });
+    act("account", "");
+    act("detail-row", "account/parent");
+    assert!(session.get_name().is_empty());
+    assert!(session.get_child_required());
+    assert!(home.get_lessons().row_count() == 0 && page.get_rows().row_count() == 0);
+    act("detail-row", "child/lea");
+    until(&headless, || {
+        provider.slow_reads.load(Ordering::SeqCst) >= 2
+    });
+    assert_eq!(session.get_name(), "Léa Martin");
+    until(&headless, || home.get_lessons().row_count() == 1);
+    assert_eq!(
+        home.get_lessons().row_data(0).unwrap().subtitle,
+        "B204 · Mme Ortega"
+    );
+    act("account", "");
+    act("detail-row", "child/nina");
+    provider.block_reads.notify_waiters();
+    provider.block_write.notify_one();
+    until(&headless, || {
+        loaded() && provider.ended_reads.load(Ordering::SeqCst) >= 2
+    });
+    assert_eq!(session.get_name(), "Nina Martin");
+    assert_eq!(
+        home.get_lessons().row_data(0).unwrap().subtitle,
+        "B204 · M. Diallo"
+    );
+    backend.invoke_navigate("homework".into());
+    until(&headless, || loaded() && homework_title().is_some());
+    assert_eq!(homework_title().unwrap(), "Règlement du tournoi");
+    assert!(
+        !page
+            .get_rows()
+            .iter()
+            .find(|row| row.id == "h1")
+            .unwrap()
+            .checked
+    );
+    assert!(session.get_snackbar().is_empty());
+    deliver_notification(
+        ui,
+        &NotificationTarget {
+            scope: Scope {
+                account: "student".into(),
+                child: "unknown".into(),
+            },
+            route: SchoolRoute::Homework(Some("h1".into())),
+        },
+    )
+    .unwrap();
+    assert_eq!(session.get_name(), "Nina Martin");
+    assert_eq!(homework_title().unwrap(), "Règlement du tournoi");
+    deliver_notification(
+        ui,
+        &NotificationTarget {
+            scope: Scope {
+                account: "parent".into(),
+                child: "lea".into(),
+            },
+            route: SchoolRoute::Skills(None),
+        },
+    )
+    .unwrap();
+    assert_eq!(session.get_name(), "Nina Martin");
+    assert_eq!(session.get_destination(), "homework");
+
+    // The failed task returns a terminal error even when it panics on the worker.
+    provider.fail_news.store(true, Ordering::SeqCst);
+    backend.invoke_navigate("news".into());
+    until(&headless, || loaded() && !session.get_error().is_empty());
+    assert!(session.get_can_retry());
+    provider.fail_news.store(false, Ordering::SeqCst);
+    backend.invoke_retry();
+    until(&headless, || loaded() && session.get_error().is_empty());
+
+    backend.invoke_navigate("timetable".into());
+    until(&headless, || {
+        loaded() && ui.global::<WeekData>().get_slots().row_count() == 1
+    });
+    act("lesson", "l0-0-0");
+    let original = session.get_sheet().summary;
+    act("detail-row", "language/en");
+    assert_eq!(ui.global::<Tr>().get_lang(), "en");
+    assert_eq!(session.get_sheet().kind, DetailKind::Lesson);
+    assert_ne!(session.get_sheet().summary, original);
+    assert!(session.get_sheet().summary.contains("Thursday"));
+    assert!(backend.invoke_back());
+
+    let target = NotificationTarget {
+        scope: Scope {
+            account: "student".into(),
+            child: "lea".into(),
+        },
+        route: SchoolRoute::Messages(Some("thread-0".into())),
+    };
+    deliver_notification(ui, &target).unwrap();
+    until(&headless, || {
+        loaded() && session.get_detail_page() == DetailKind::Thread
+    });
+    assert_eq!(session.get_name(), "Léa Martin");
+    assert_eq!(
+        session.get_detail().title,
+        "Préparation du conseil de classe"
+    );
+    act("detail-primary", "thread");
+    assert_eq!(session.get_detail_page(), DetailKind::Compose);
+    headless.advance(32);
+    for y in [278.0, 310.0, 340.0, 375.0] {
+        let position = LogicalPosition::new(86.0, y);
+        ui.window().dispatch_event(WindowEvent::PointerPressed {
+            position,
+            button: PointerEventButton::Left,
+        });
+        ui.window().dispatch_event(WindowEvent::PointerReleased {
+            position,
+            button: PointerEventButton::Left,
+        });
+        ui.window()
+            .dispatch_event(WindowEvent::KeyPressed { text: "x".into() });
+        if !session.get_message().is_empty() {
+            break;
+        }
+    }
+    assert_eq!(
+        session.get_message(),
+        "x",
+        "a real pointer and key event must focus and edit the field"
+    );
+    let outcome = ui
+        .window()
+        .dispatch_event_with_result(WindowEvent::KeyPressed {
+            text: Key::Back.into(),
+        })
+        .unwrap();
+    assert_eq!(outcome, WindowEventDispatchResult::Accepted);
+    assert_eq!(
+        session.get_detail_page(),
+        DetailKind::Thread,
+        "Back should reopen the reply's source"
+    );
+    assert!(backend.invoke_back());
+    assert!(backend.invoke_back());
+    assert_eq!(session.get_destination(), "home");
+    let root_back = ui
+        .window()
+        .dispatch_event_with_result(WindowEvent::KeyPressed {
+            text: Key::Back.into(),
+        })
+        .unwrap();
+    assert_eq!(root_back, WindowEventDispatchResult::Rejected);
+
+    deliver_notification(ui, &target).unwrap();
+    until(&headless, || {
+        loaded() && session.get_detail_page() == DetailKind::Thread
+    });
+    act("detail-primary", "thread");
+    backend.invoke_edit("message".into(), "Please confirm the date.".into());
+    provider.write_mode.store(2, Ordering::SeqCst);
+    act("send", "");
+    assert!(session.get_sending());
+    until(&headless, || {
+        provider.writes_started.load(Ordering::SeqCst) == 4
+    });
+    provider.block_write.notify_one();
+    until(&headless, || !session.get_sending());
+    assert!(session.get_send_uncertain());
+    assert_eq!(session.get_compose_error(), t("send-uncertain"));
+    assert_eq!(session.get_message(), "Please confirm the date.");
+    act("send", "");
+    assert!(!session.get_sending());
+    assert_eq!(provider.writes_started.load(Ordering::SeqCst), 4);
+
+    provider.offline_news.store(true, Ordering::SeqCst);
+    backend.invoke_navigate("news".into());
+    until(&headless, || loaded() && !session.get_offline().is_empty());
+    assert!(page.get_rows().row_count() > 0);
+    assert!(session.get_cache_age().contains("12"));
+    assert!(session.get_resource_issue().is_empty());
+    provider.offline_news.store(false, Ordering::SeqCst);
+    backend.invoke_retry();
+    assert!(session.get_refreshing());
+    assert!(page.get_rows().row_count() > 0);
+    until(&headless, || loaded() && session.get_offline().is_empty());
+    assert!(session.get_cache_age().is_empty());
+
+    provider.detail_mode.store(1, Ordering::SeqCst);
+    backend.invoke_navigate("timetable".into());
+    until(&headless, || {
+        loaded() && ui.global::<WeekData>().get_slots().row_count() > 5
+    });
+    act("lesson", "l0-3-1");
+    until(&headless, || session.get_sheet().retry);
+    assert_ne!(session.get_sheet().body, "Loaded separately");
+    assert!(!session.get_sheet().loading);
+    provider.detail_mode.store(2, Ordering::SeqCst);
+    act("retry-detail", "");
+    until(&headless, || {
+        session.get_sheet().body == "Loaded separately"
+    });
+    assert!(!session.get_sheet().retry);
+    assert!(backend.invoke_back());
+
+    provider.detail_mode.store(3, Ordering::SeqCst);
+    act("lesson", "l0-3-1");
+    until(&headless, || {
+        provider.details_started.load(Ordering::SeqCst) == 3
+    });
+    assert!(session.get_sheet().loading);
+    let sheet_back = ui
+        .window()
+        .dispatch_event_with_result(WindowEvent::KeyPressed {
+            text: Key::Back.into(),
+        })
+        .unwrap();
+    assert_eq!(sheet_back, WindowEventDispatchResult::Accepted);
+    until(&headless, || {
+        provider.details_ended.load(Ordering::SeqCst) == 3
+    });
+    assert!(!session.get_sheet_open());
+}
+
+#[test]
+fn generated_text_color_pairs_meet_normal_text_contrast() {
+    use material_colors::{color::Rgb, theme::ThemeBuilder};
+
+    fn luminance(color: Rgb) -> f64 {
+        let channel = |value| {
+            let value = f64::from(value) / 255.0;
+            if value <= 0.04045 {
+                value / 12.92
+            } else {
+                ((value + 0.055) / 1.055).powf(2.4)
+            }
+        };
+        0.2126 * channel(color.red) + 0.7152 * channel(color.green) + 0.0722 * channel(color.blue)
+    }
+
+    for seed in theme::SEEDS
+        .into_iter()
+        .chain([0x000000, 0xFFFFFF, 0xFF0000, 0x00FF00])
+    {
+        let seed = Rgb::new((seed >> 16) as u8, (seed >> 8) as u8, seed as u8);
+        let schemes = ThemeBuilder::with_source(seed).build().schemes;
+        for roles in [schemes.light, schemes.dark] {
+            for (background, foreground) in [
+                (roles.surface, roles.on_surface),
+                (roles.surface, roles.on_surface_variant),
+                (roles.primary, roles.on_primary),
+                (roles.primary_container, roles.on_primary_container),
+                (roles.secondary_container, roles.on_secondary_container),
+                (roles.tertiary_container, roles.on_tertiary_container),
+                (roles.error_container, roles.on_error_container),
+                (roles.inverse_surface, roles.inverse_on_surface),
+            ] {
+                let background = luminance(background);
+                let foreground = luminance(foreground);
+                let ratio =
+                    (background.max(foreground) + 0.05) / (background.min(foreground) + 0.05);
+                assert!(
+                    ratio >= 4.5,
+                    "Text contrast is {ratio:.2} for seed {seed:?}"
+                );
+            }
+        }
+    }
+}
+
+#[test]
+fn school_numbers_format_with_the_selected_locale() {
+    let _locale = LOCALE.lock().unwrap();
+    for (locale, grouped, fractional) in [
+        ("en", "1,234", "12,345.5"),
+        ("es", "1234", "12.345,5"),
+        ("fr", "1\u{202f}234", "12\u{202f}345,5"),
+        ("it", "1.234", "12.345,5"),
+    ] {
+        assert!(pronote_i18n::set_locale(locale));
+        assert_eq!(strings::number(1234.0, 0), grouped);
+        assert_eq!(strings::decimal(12345.5), fractional);
+    }
+    assert!(pronote_i18n::set_locale("fr"));
+}
+
+#[test]
+fn irregular_timetable_resolves_ends_and_separates_overlaps() {
+    let scope = Scope {
+        account: "student".into(),
+        child: "lea".into(),
+    };
+    let mut school = mock::snapshot(&scope).timetable;
+    let start = timetable::monday(mock::today());
+    let finish = start + Days::new(6);
+    let grid = timetable::grid(&school, start, finish, mock::now()).unwrap();
+    let first = grid
+        .lessons
+        .iter()
+        .find(|row| row.lesson.id == "l0-0-0")
+        .unwrap();
+    let parallel = grid
+        .lessons
+        .iter()
+        .find(|row| row.lesson.id == "parallel")
+        .unwrap();
+    assert_eq!(first.lanes, 2);
+    assert_eq!(parallel.lanes, 2);
+    assert_ne!(first.lane, parallel.lane);
+    assert_eq!(
+        timetable::lesson_end(first.lesson, &school)
+            .unwrap()
+            .format("%H:%M")
+            .to_string(),
+        "09:55"
+    );
+    let explicit = school
+        .lessons
+        .iter()
+        .find(|row| row.id == "l0-3-1")
+        .unwrap();
+    assert_eq!(timetable::lesson_end(explicit, &school), explicit.ends);
+    assert!(grid.ticks[2].1 - grid.ticks[1].1 > grid.ticks[1].1 - grid.ticks[0].1);
+    assert_eq!(grid.now.unwrap().0, 3);
+    school.slots.clear();
+    assert!(timetable::grid(&school, start, finish, mock::now()).is_none());
+    assert!(timetable::lesson_end(&school.lessons[0], &school).is_none());
+}
+
+#[test]
+fn clock_advances_the_instances_local_date_through_midnight() {
+    let local = mock::today().and_hms_opt(23, 59, 0).unwrap();
+    let observed_at = Instant::now();
+    let params = pronote_protocol::session::InstanceParams {
+        demo_date: Some(local),
+        server_date: Some(local - Days::new(1)),
+        ..Default::default()
+    };
+    let clock = SchoolClock::from_instance(&params, observed_at).unwrap();
+    assert_eq!(clock.at(observed_at), local);
+    assert_eq!(
+        clock.at(observed_at + Duration::from_secs(60)).date(),
+        local.date().succ_opt().unwrap()
+    );
+}
+
+#[test]
+fn notification_links_round_trip_scoped_opaque_record_ids() {
+    let target = NotificationTarget {
+        scope: Scope {
+            account: "family & school".into(),
+            child: "Élève/19".into(),
+        },
+        route: SchoolRoute::Timetable {
+            lesson: Some("lesson?&=".into()),
+            date: Some(mock::today()),
+        },
+    };
+    let link = format!("rustnote://{}", target.page().unwrap());
+    assert_eq!(NotificationTarget::from_link(&link), Some(target));
+    assert!(NotificationTarget::from_link(&format!("{link}&target=other")).is_none());
+    assert!(NotificationTarget::from_link("rustnote://grades").is_none());
+}
+
+#[test]
+fn grade_details_keep_special_marks_and_omit_unpublished_statistics() {
+    let _locale = LOCALE.lock().unwrap();
+    let scope = Scope {
+        account: "student".into(),
+        child: "lea".into(),
+    };
+    let mut school = mock::snapshot(&scope);
+    let subject = &mut school.grades[1].subjects[0];
+    subject.average = Average::default();
+    let cases = [
+        (GradeMark::Absent, "grade-absent"),
+        (GradeMark::Missing, "grade-missing"),
+        (GradeMark::Excused, "grade-excused"),
+        (GradeMark::Ungraded, "grade-ungraded"),
+    ];
+    for (grade, (mark, _)) in subject.grades.iter_mut().zip(cases) {
+        grade.mark = mark;
+        grade.out_of = None;
+        grade.class_average = None;
+    }
+    let detail = view::grade_detail(subject);
+    assert!(detail.summary.is_empty());
+    assert_eq!(detail.points.row_count(), 0);
+    for (_, key) in cases {
+        assert!(detail.rows.iter().any(|row| row.value == t(key)));
+    }
+    assert!(detail
+        .rows
+        .iter()
+        .any(|row| row.meta.contains(&strings::decimal(1.25).to_string())));
+}
+
+#[test]
+fn credentials_do_not_format_secrets() {
+    let value = Credentials {
+        password: "my-secret".into(),
+        username: "my-login".into(),
+        ..Credentials::default()
+    };
+    let debug = format!("{value:?}");
+    assert!(!debug.contains("my-secret") && !debug.contains("my-login"));
+}
+
+#[test]
+fn fluent_counts_at_zero_one_and_two_in_every_locale() {
+    let _locale = LOCALE.lock().unwrap();
+    let cases = [
+        (
+            "fr",
+            [
+                "Aucun message non lu",
+                "1 message non lu",
+                "2 messages non lus",
+            ],
+            ["0 absence", "1 absence", "2 absences"],
+        ),
+        (
+            "en",
+            [
+                "No unread messages",
+                "1 unread message",
+                "2 unread messages",
+            ],
+            ["0 absences", "1 absence", "2 absences"],
+        ),
+        (
+            "es",
+            [
+                "Ningún mensaje sin leer",
+                "1 mensaje sin leer",
+                "2 mensajes sin leer",
+            ],
+            ["0 ausencias", "1 ausencia", "2 ausencias"],
+        ),
+        (
+            "it",
+            [
+                "Nessun messaggio non letto",
+                "1 messaggio non letto",
+                "2 messaggi non letti",
+            ],
+            ["0 assenze", "1 assenza", "2 assenze"],
+        ),
+    ];
+    let original = pronote_i18n::locale().id;
+    for (language, messages, absences) in cases {
+        assert!(pronote_i18n::set_locale(language));
+        for (i, (message, absence)) in messages.into_iter().zip(absences).enumerate() {
+            assert_eq!(count("unread-messages", i), message);
+            assert_eq!(count("absence-count", i), absence);
+        }
+    }
+    assert_eq!(count("absent-hours", 1), "1 ora di assenza");
+    assert_eq!(count("absent-hours", 2), "2 ore di assenza");
+    assert!(pronote_i18n::set_locale(original));
+}

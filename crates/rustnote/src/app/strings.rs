@@ -1,75 +1,32 @@
 //! Application strings and formatting for school records.
 
-use std::{collections::HashMap, sync::LazyLock};
-
-use chrono::{Datelike, NaiveDate};
+use chrono::{Datelike, NaiveDate, NaiveTime};
 use slint::SharedString;
 
-type Catalogues = HashMap<&'static str, HashMap<&'static str, &'static str>>;
-
-// Until the shared loader is available, this reads the one-line messages used
-// by this UI. Once the loader resolves IDs, it takes precedence.
-static MESSAGES: LazyLock<Catalogues> = LazyLock::new(|| {
-    [
-        (
-            "fr",
-            include_str!("../../../pronote-i18n/locales/fr/main.ftl"),
-        ),
-        (
-            "en",
-            include_str!("../../../pronote-i18n/locales/en/main.ftl"),
-        ),
-        (
-            "es",
-            include_str!("../../../pronote-i18n/locales/es/main.ftl"),
-        ),
-        (
-            "it",
-            include_str!("../../../pronote-i18n/locales/it/main.ftl"),
-        ),
-    ]
-    .into_iter()
-    .map(|(language, file)| {
-        let messages = file
-            .lines()
-            .filter_map(|line| {
-                let (key, value) = line.split_once(" = ")?;
-                (!key.starts_with('#') && !key.starts_with(' ')).then_some((key, value))
-            })
-            .collect();
-        (language, messages)
-    })
-    .collect()
-});
-
-pub fn lookup(language: &str, key: &str, args: &[(&str, &str)]) -> SharedString {
-    let resolved = pronote_i18n::tr_args(key, args);
-    if resolved != key {
-        return resolved.into();
-    }
-    let mut value = MESSAGES
-        .get(language)
-        .and_then(|messages| messages.get(key))
-        .or_else(|| MESSAGES["fr"].get(key))
-        .copied()
-        .unwrap_or(key)
-        .to_owned();
-    for (name, replacement) in args {
-        value = value.replace(&format!("{{ ${name} }}"), replacement);
-    }
-    value.into()
-}
-
 pub fn t(key: &str) -> SharedString {
-    lookup(pronote_i18n::locale().id, key, &[])
+    pronote_i18n::tr(key).into()
 }
 
 pub fn args(key: &str, values: &[(&str, &str)]) -> SharedString {
-    lookup(pronote_i18n::locale().id, key, values)
+    pronote_i18n::tr_args(key, values).into()
 }
 
-pub fn count(key: &str, value: impl ToString) -> SharedString {
-    args(key, &[("count", &value.to_string())])
+pub fn count(key: &str, value: impl TryInto<i64>) -> SharedString {
+    let value = value.try_into().unwrap_or(i64::MAX);
+    // The shared loader currently accepts string arguments. Exact zero and
+    // singular forms are selected by name; the translated text stays in Fluent.
+    let plural = match value {
+        0 => "zero",
+        1 => "one",
+        _ => "other",
+    };
+    args(
+        key,
+        &[
+            ("count", &localized_number(&value.to_string())),
+            ("plural", plural),
+        ],
+    )
 }
 
 pub fn month(date: NaiveDate) -> SharedString {
@@ -95,11 +52,51 @@ pub fn full_date(day: NaiveDate) -> SharedString {
     )
 }
 
+pub fn date_with_year(day: NaiveDate) -> SharedString {
+    args(
+        "date-with-year",
+        &[("date", &date(day)), ("year", &day.year().to_string())],
+    )
+}
+
 pub fn number(value: f32, places: usize) -> SharedString {
-    let value = format!("{value:.places$}");
-    if pronote_i18n::locale().id == "en" {
-        value.into()
-    } else {
-        value.replace('.', ",").into()
+    localized_number(&format!("{value:.places$}")).into()
+}
+
+fn localized_number(value: &str) -> String {
+    let (integer, fraction) = value.split_once('.').unwrap_or((value, ""));
+    let (digits, sign) = integer
+        .strip_prefix('-')
+        .map_or((integer, ""), |digits| (digits, "-"));
+    let (group, decimal, group_from) = match pronote_i18n::locale().id {
+        "fr" => ('\u{202f}', ',', 4),
+        "es" => ('.', ',', 5),
+        "it" => ('.', ',', 4),
+        _ => (',', '.', 4),
+    };
+    let mut formatted = String::from(sign);
+    for (index, digit) in digits.chars().enumerate() {
+        if digits.len() >= group_from && index > 0 && (digits.len() - index).is_multiple_of(3) {
+            formatted.push(group);
+        }
+        formatted.push(digit);
     }
+    if !fraction.is_empty() {
+        formatted.push(decimal);
+        formatted.push_str(fraction);
+    }
+    formatted
+}
+
+pub fn decimal(value: f32) -> SharedString {
+    if value == value.round() {
+        number(value, 0)
+    } else {
+        let formatted = number(value, 2);
+        formatted.trim_end_matches('0').into()
+    }
+}
+
+pub fn time(at: NaiveTime) -> SharedString {
+    args("time-format", &[("clock", &at.format("%H:%M").to_string())])
 }
