@@ -414,6 +414,48 @@ impl Request {
         }
     }
 
+    /// Whether this function and payload are known to be read-only.
+    pub fn is_consultation(&self) -> bool {
+        match self.function {
+            "PageAccueil"
+            | "PageEmploiDuTemps"
+            | "PageEmploiDuTemps_DomainePresence"
+            | "RessourceEDT"
+            | "PageCahierDeTexte"
+            | "DernieresNotes"
+            | "PageReleve"
+            | "ListePeriodes"
+            | "ListeServices"
+            | "MethodeCalculMoyenne"
+            | "ListeAppreciations"
+            | "PageBulletins"
+            | "BulletinCompetences"
+            | "DernieresEvaluations"
+            | "DetailEvaluationsCompetences"
+            | "ListePaliers"
+            | "ListeTousPiliersDeCompetence"
+            | "ListeTousLesThemes"
+            | "PagePresence"
+            | "ListeConvocationsEleve"
+            | "ListeMessagerie"
+            | "ListeRessourcesPourCommunication"
+            | "PreferenceMessagerie"
+            | "PageActualites"
+            | "PageMenus"
+            | "PageEquipePedagogique"
+            | "PageInfosPerso"
+            | "FicheEleve"
+            | "PageAgenda" => true,
+            "ListeMessages" => {
+                self.data.get("marquerCommeLu").and_then(Value::as_bool) == Some(false)
+            }
+            "CentraleNotifications" => {
+                self.data.is_null() || self.data.as_object().is_some_and(|data| data.is_empty())
+            }
+            _ => false,
+        }
+    }
+
     /// Sets the child for parent accounts and returns the request.
     pub fn with_member(mut self, numero: impl Into<Value>, genre: i64) -> Self {
         self.member = Some((numero.into(), genre));
@@ -1114,20 +1156,23 @@ impl Session {
 
     /// Sends a request and returns the `dataSec.data` object.
     ///
-    /// Retries once with a fresh login when the server reports an expired
-    /// session, when the credentials are stored in the session.
+    /// Only known consultations can be retried after a fresh login.
     pub async fn call(&mut self, request: Request) -> Result<Value> {
         self.call_detailed(request).await.map(|reply| reply.data)
     }
 
-    /// Sends a request and returns everything the call returned. Retries
-    /// once with a fresh login when the server reports an expired session.
+    /// Sends a request and returns the detailed reply. Only known
+    /// consultations can be retried after a fresh login.
     pub async fn call_detailed(&mut self, request: Request) -> Result<Reply> {
         if !self.logged_in {
             return Err(Error::AuthFailed("the session is not logged in".into()));
         }
         match self.call_request(&request).await {
-            Err(error) if error.is_session_lost() && self.credentials.is_some() => {
+            Err(error)
+                if request.is_consultation()
+                    && error.is_session_lost()
+                    && self.credentials.is_some() =>
+            {
                 self.relogin().await?;
                 self.call_request(&request).await
             }
@@ -1161,7 +1206,18 @@ impl Session {
             body["data"] = request.data.clone();
         }
         let encoded = self.encode_data_sec(&body)?;
-        let answer = self.exchange(request.function, encoded, None).await?;
+        let answer = self
+            .exchange(request.function, encoded, None)
+            .await
+            .map_err(|error| {
+                if !request.is_consultation() && error.is_delivery_uncertain() {
+                    Error::WriteOutcomeUnknown {
+                        function: request.function,
+                    }
+                } else {
+                    error
+                }
+            })?;
         // A refused consultation fails inside the signature block; a refused
         // saisie is reported at the top level.
         if answer
@@ -1236,22 +1292,15 @@ impl Session {
         Ok(())
     }
 
-    /// `Navigation` on tab 7, which the web client sends after two minutes
-    /// of inactivity to keep the session alive. Logs in again once when the
-    /// session was lost meanwhile.
+    /// Sends `Navigation` on tab 7 to keep the current session alive.
     pub async fn keepalive(&mut self) -> Result<()> {
-        if !self.logged_in {
-            return Err(Error::AuthFailed("the session is not logged in".into()));
-        }
-        let request = Request::new("Navigation", 7, json!({ "onglet": 7, "ongletPrec": 7 }));
-        match self.call_request(&request).await {
-            Ok(_) => Ok(()),
-            Err(error) if error.is_session_lost() && self.credentials.is_some() => {
-                self.relogin().await?;
-                self.call_request(&request).await.map(|_| ())
-            }
-            Err(error) => Err(error),
-        }
+        self.call_detailed_once(Request::new(
+            "Navigation",
+            7,
+            json!({ "onglet": 7, "ongletPrec": 7 }),
+        ))
+        .await
+        .map(|_| ())
     }
 
     /// `SaisieDeconnexion`, then drops the session. A session the server
@@ -1278,7 +1327,11 @@ impl Session {
             .map_err(|e| Error::Protocol(format!("bad file URL `{url}`: {e}")))?;
         let response = self
             .transport
-            .request(HttpRequest::get(url).for_instance(self.options.allow_insecure_http).for_file())
+            .request(
+                HttpRequest::get(url)
+                    .for_instance(self.options.allow_insecure_http)
+                    .for_file(),
+            )
             .await?;
         if response.status != 200 {
             return Err(Error::Http {
@@ -2378,6 +2431,49 @@ mod tests {
         ));
     }
 
+    #[test]
+    fn only_known_consultations_allow_replay() {
+        assert!(Request::general("PageMenus", Value::Null).is_consultation());
+        assert!(!Request::general("PageUnknown", Value::Null).is_consultation());
+        assert!(
+            Request::general("ListeMessages", json!({"marquerCommeLu": false})).is_consultation()
+        );
+        assert!(
+            !Request::general("ListeMessages", json!({"marquerCommeLu": true})).is_consultation()
+        );
+        assert!(!Request::general("ListeMessages", json!({})).is_consultation());
+        assert!(
+            !Request::general("CentraleNotifications", json!({"estSaisie": true}))
+                .is_consultation()
+        );
+    }
+
+    #[tokio::test]
+    async fn unreadable_write_replies_are_uncertain_and_never_replayed() {
+        for function in ["SaisieMessage", "ListeMessages", "CustomWrite"] {
+            let fake = Fake::new("", false, false);
+            let transport = new_transport();
+            let title = function;
+            transport.route(
+                move |request| {
+                    request.method == Method::Post
+                        && serde_json::from_slice::<Value>(&request.body)
+                            .is_ok_and(|body| body["id"] == title)
+                },
+                |_| MockReply::json(&json!({"no": "00"})),
+            );
+            let mut session = logged(&fake, &transport).await;
+            let before = transport.request_count();
+            let request = Request::general(function, json!({"marquerCommeLu": true}));
+            assert_eq!(
+                session.call(request).await,
+                Err(Error::WriteOutcomeUnknown { function })
+            );
+            assert_eq!(transport.request_count(), before + 1);
+            assert_eq!(fake.state(|s| s.logins), 1);
+        }
+    }
+
     #[tokio::test]
     async fn an_expired_session_logs_in_again_once() {
         for code in [22, 10, 8, 13, 20] {
@@ -2416,7 +2512,7 @@ mod tests {
         let mut session = logged(&fake, &transport).await;
         fake.edit(|s| s.always_expire = true);
         let error = session
-            .call(Request::general("X", Value::Null))
+            .call(Request::general("PageMenus", Value::Null))
             .await
             .unwrap_err();
         assert!(error.is_session_expired());
@@ -2425,11 +2521,7 @@ mod tests {
             session.keepalive().await,
             Err(Error::SessionExpired)
         ));
-        assert_eq!(
-            fake.state(|s| s.logins),
-            3,
-            "a keepalive is one more attempt"
-        );
+        assert_eq!(fake.state(|s| s.logins), 2, "keepalive never relogs");
     }
 
     #[tokio::test]
@@ -2448,10 +2540,10 @@ mod tests {
         // The fake ends the session after any Erreur, so the next call meets
         // an expired session and does log in again.
         let data = session
-            .call(Request::general("Y", Value::Null))
+            .call(Request::general("PageMenus", Value::Null))
             .await
             .unwrap();
-        assert_eq!(data["func"], "Y");
+        assert_eq!(data["func"], "PageMenus");
         assert_eq!(fake.state(|s| s.logins), 2);
     }
 
@@ -2708,10 +2800,6 @@ mod tests {
                 json!(7)
             )
         );
-        // A keepalive on a lost session logs in again.
-        fake.edit(|s| s.expire_next = Some(10));
-        session.keepalive().await.unwrap();
-        assert_eq!(fake.state(|s| s.logins), 2);
         // The logout carries neither a tab nor data.
         session.logout().await.unwrap();
         let call = fake.calls().pop().unwrap();

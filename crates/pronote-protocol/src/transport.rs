@@ -625,7 +625,10 @@ impl Transport for ReqwestTransport {
             })
             .collect();
         let limit = request.response_limit;
-        if response.content_length().is_some_and(|len| len > limit as u64) {
+        if response
+            .content_length()
+            .is_some_and(|len| len > limit as u64)
+        {
             return Err(Error::ResponseTooLarge { limit });
         }
         let mut body = Vec::new();
@@ -948,7 +951,9 @@ impl Transport for MockTransport {
             redirects += 1;
         };
         if reply.body.len() > current.response_limit {
-            return Err(Error::ResponseTooLarge { limit: current.response_limit });
+            return Err(Error::ResponseTooLarge {
+                limit: current.response_limit,
+            });
         }
         let final_url = reply
             .final_url
@@ -997,7 +1002,10 @@ mod tests {
         let mut body = Vec::new();
         append_chunk(&mut body, b"abc", 5).unwrap();
         append_chunk(&mut body, b"de", 5).unwrap();
-        assert_eq!(append_chunk(&mut body, b"f", 5), Err(Error::ResponseTooLarge { limit: 5 }));
+        assert_eq!(
+            append_chunk(&mut body, b"f", 5),
+            Err(Error::ResponseTooLarge { limit: 5 })
+        );
         assert_eq!(body, b"abcde");
         let download = Request::get(url("https://school.example/file")).for_file();
         assert!(download.response_limit > RESPONSE_LIMIT);

@@ -68,7 +68,10 @@ POST UTF-8 JSON with `Content-Type: application/json` to
 
 The client sends odd orders `1, 3, 5, …` in sequence. A successful response
 carries the same session and uses the next even order. The official client
-validates both. Serialize calls on each session. The authentication response
+validates both. Serialize calls on each session. Only functions known to be
+read-only can be replayed after signing in again. Custom functions and writes
+go out once. If a write's reply is lost or unreadable, the outcome is unknown.
+Read the affected state before deciding whether to send another write. The authentication response
 uses the pre-login transport key for the envelope and the password-derived
 key for its `cle` field. The next request uses the new transport key.
 

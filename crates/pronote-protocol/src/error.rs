@@ -35,6 +35,11 @@ pub enum Error {
         message: String,
     },
 
+    /// A mutation or unknown function may have reached the server, but its
+    /// reply could not confirm the outcome.
+    #[error("outcome of {function} is unknown")]
+    WriteOutcomeUnknown { function: &'static str },
+
     /// The session or an object created in it is no longer valid.
     #[error("session expired")]
     SessionExpired,
@@ -103,6 +108,19 @@ impl Error {
                 message,
             },
         }
+    }
+
+    pub(crate) fn is_delivery_uncertain(&self) -> bool {
+        matches!(
+            self,
+            Self::Transport(_)
+                | Self::UnsafeDestination
+                | Self::RedirectLimit
+                | Self::ResponseTooLarge { .. }
+                | Self::Http { .. }
+                | Self::Crypto(_)
+                | Self::Protocol(_)
+        )
     }
 
     /// True when the server reported the session as expired.
