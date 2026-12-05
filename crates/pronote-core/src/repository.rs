@@ -1268,6 +1268,12 @@ impl Repository {
             return Err(RepositoryError::StaleSelection);
         }
         required_rows(&value, "listeMessages")?;
+        for reply in &mut result.reply_actions {
+            self.bind(&mut reply.action, 131, context);
+        }
+        if let Some(reply) = &mut result.reply_context {
+            self.bind(&mut reply.action, 131, context);
+        }
         for item in &mut result.items {
             for file in &mut item.attachments {
                 self.bind(&mut file.action, 131, context);

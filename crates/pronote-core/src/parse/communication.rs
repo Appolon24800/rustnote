@@ -131,6 +131,9 @@ fn message(v: &Value) -> Message {
         source: optional(&v["messageSource"], reference),
         possession: optional(&v["possessionMessage"], reference),
         participants: [string(&v["public_gauche"]), string(&v["public_droite"])],
+        participant_hint: string(&v["hint_droite"]),
+        is_aside: boolean(&v["estUnAparte"]),
+        non_owned: boolean(&v["estNonPossede"]),
         read: flag(&v["lu"]),
         attachments: rows(&v["listeDocumentsJoints"], attachment),
     }
@@ -140,11 +143,15 @@ fn message(v: &Value) -> Message {
 pub fn messages(v: &Value) -> Messages {
     Messages {
         items: rows(&v["listeMessages"], message),
-        reply_actions: refs(&v["listeBoutons"]),
+        reply_actions: rows(&v["listeBoutons"], |row| ReplyAction {
+            reference: reference(row),
+            action: Some(crate::repository::ActionHandle::unbound(row)),
+        }),
         possession_count: integer(&v["nbPossessionsMessage"]),
         reply_context: optional(&v["messagePourReponse"], |row| ReplyContext {
             reference: reference(row),
             recipient_count: integer(&row["nbDestinataires"]),
+            action: Some(crate::repository::ActionHandle::unbound(row)),
         }),
         read_count: integer(&v["nbMarquerLu"]),
         refresh_error: string(&v["messageErreurActualisation"]),

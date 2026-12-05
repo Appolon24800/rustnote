@@ -1432,6 +1432,12 @@ pub struct Message {
     pub possession: Option<Reference>,
     /// Participant labels shown by the mobile inbox.
     pub participants: [Option<String>; 2],
+    /// Hint provided for the participant label on the right.
+    pub participant_hint: Option<String>,
+    /// Whether this message is an aside in the thread.
+    pub is_aside: Option<bool>,
+    /// Whether the account lacks its own possession of the message.
+    pub non_owned: Option<bool>,
     /// Read.
     pub read: bool,
     /// Files or links associated with the entry.
@@ -1445,7 +1451,7 @@ pub struct Messages {
     /// Entries in the order returned by the server.
     pub items: Vec<Message>,
     /// Reply actions authorized by the server.
-    pub reply_actions: Vec<Reference>,
+    pub reply_actions: Vec<ReplyAction>,
     /// Total possessions available to the conversation.
     pub possession_count: Option<i64>,
     /// Reply metadata including recipient count.
@@ -1463,6 +1469,18 @@ pub struct ReplyContext {
     pub reference: Reference,
     /// Number of eligible recipients.
     pub recipient_count: Option<i64>,
+    #[serde(skip)]
+    pub(crate) action: Option<crate::repository::ActionHandle>,
+}
+
+/// A reply button described by the server, with live request metadata.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct ReplyAction {
+    /// Display label and action kind.
+    pub reference: Reference,
+    #[serde(skip)]
+    pub(crate) action: Option<crate::repository::ActionHandle>,
 }
 
 /// Contents and recipients for a new message or reply.

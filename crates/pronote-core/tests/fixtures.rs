@@ -165,8 +165,11 @@ fn checks_all_second_pass_captures() {
                 assert!(detail.items.iter().all(|message| message.sent_at.is_some()
                     && message.date_label.is_some()
                     && message.is_html.is_some()
+                    && message.is_aside.is_some()
+                    && message.non_owned.is_some()
                     && message.possession.is_some()));
                 assert!(detail.reply_context.is_some());
+                assert!(detail.reply_actions.iter().all(|reply| reply.reference.kind.is_some()));
                 assert!(detail.possession_count.is_some());
             }
             "FichiersExternes" => assert!(payload.to_string().contains("application/pdf")),
