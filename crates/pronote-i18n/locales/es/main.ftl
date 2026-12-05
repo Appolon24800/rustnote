@@ -337,3 +337,13 @@ intro-documents = Documentos publicados por el centro.
 empty-agenda = No hay eventos esta semana.
 empty-lesson-log = No hay contenidos de clase esta semana.
 empty-documents = No hay documentos publicados.
+
+instance-unavailable = No se ha podido contactar con este centro.
+instance-version = Esta versión de PRONOTE no es compatible.
+delegated-sign-in = Rustnote no permite iniciar sesión a través del portal escolar.
+qr-scan-failed = No se ha leído ningún código QR. Inténtalo de nuevo o introduce la dirección del centro.
+setup-finding-spaces = Buscando espacios de acceso
+setup-hint-finding-spaces = Rustnote comprueba qué espacios están disponibles en esta dirección.
+notification-categories = Categorías de notificaciones
+sync-interval = Intervalo de sincronización
+sync-minutes = { $count } min

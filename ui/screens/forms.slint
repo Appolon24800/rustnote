@@ -133,7 +133,7 @@ export component Setup inherits Flickable {
         if Session.setup-error != "" && Session.setup != "address" && Session.setup != "credentials": FormAlert { text: Session.setup-error; }
         if Session.setup == "welcome": VerticalLayout {
             spacing: 6px;
-            if Session.demo: RecordRow {
+            if Session.can-scan: RecordRow {
                 item: { title: Tr.text("setup-qr"), subtitle: Tr.text("choice-qr"), icon: @image-url("../icons/qr.svg"), tint: Palette.primary };
                 opened(id) => { Backend.action("setup", "qr"); }
             }
@@ -172,16 +172,16 @@ export component Setup inherits Flickable {
         }
         if Session.setup == "space": VerticalLayout {
             spacing: 8px;
-            RecordRow {
+            if Session.student-space: RecordRow {
                 item: { title: Tr.text("student"), subtitle: Tr.text("student-space-hint"), icon: @image-url("../icons/person.svg"), tint: Palette.primary };
                 opened(id) => { Backend.action("space", "student"); }
             }
-            RecordRow {
+            if Session.parent-space: RecordRow {
                 item: { title: Tr.text("parent"), subtitle: Tr.text("parent-space-hint"), icon: @image-url("../icons/people.svg"), tint: Palette.tertiary };
                 opened(id) => { Backend.action("space", "parent"); }
             }
         }
-        if Session.setup == "credentials" || Session.setup == "connecting": VerticalLayout {
+        if Session.setup == "credentials": VerticalLayout {
             spacing: 10px;
             Field { hint: Tr.text("username"); text: Session.username; interactive: Session.setup != "connecting"; changed(text) => { Backend.edit("username", text); } }
             Field {
@@ -209,7 +209,7 @@ export component Setup inherits Flickable {
 
 export component Scanner inherits VerticalLayout {
     spacing: 10px;
-    Rectangle {
+    if Session.demo: Rectangle {
         height: 220px;
         border-radius: Shape.extra-large;
         background: Palette.inverse-surface;
@@ -223,7 +223,11 @@ export component Scanner inherits VerticalLayout {
             }
         }
     }
-    Field { in-modal: true; hint: Tr.text("four-digit-code"); mode: InputType.number; changed(text) => { Backend.edit("qr-code", text); } submitted(text) => { Backend.action("submit-qr", ""); } }
+    Field { in-modal: true; hint: Tr.text("four-digit-code"); error: Session.setup-error; mode: InputType.number; changed(text) => { Backend.edit("qr-code", text); } submitted(text) => { Backend.action("submit-qr", ""); } }
+    if !Session.demo: CheckBox {
+        label: Tr.text("remember"); description: self.label; checked: Session.remember;
+        activated => { Backend.edit("remember", Session.remember ? "no" : "yes"); }
+    }
     Button { in-modal: true; label: Tr.text("continue"); activated => { Backend.action("submit-qr", ""); } }
 }
 

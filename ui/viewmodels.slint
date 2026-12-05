@@ -42,6 +42,7 @@ export global Backend {
     callback refresh();
     callback retry();
     callback notification(string);
+    callback scanned(int, string);
     callback appearance-changed();
     callback accessibility-changed(bool, int);
     callback scroll(float);
@@ -93,6 +94,9 @@ export global Session {
     in-out property <string> message;
     in-out property <bool> demo;
     in-out property <bool> can-connect;
+    in-out property <bool> can-scan;
+    in-out property <bool> student-space: true;
+    in-out property <bool> parent-space: true;
     in-out property <bool> can-discover;
     in-out property <bool> can-send;
     in-out property <bool> can-mark-homework;
