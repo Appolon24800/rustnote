@@ -1,6 +1,7 @@
 //! Route changes, setup forms, and school actions handled on the event thread.
 
 use super::{worker::WriteReceipt, *};
+use slint::Model;
 use url::Url;
 
 impl State {
@@ -321,6 +322,9 @@ impl State {
         let Some(scope) = self.scope.clone() else { return false };
         let route = RecordRoute { scope, kind, id: id.into() };
         let Some(info) = self.record_projection(&route) else { return false };
+        if self.file.take().is_some() {
+            ui.global::<Session>().set_file_loading(false);
+        }
         if matches!(kind, "reports" | "messages" | "news" | "grade") {
             self.detail_exit.stop();
             self.draft = None;
@@ -851,7 +855,17 @@ impl State {
 
     fn open_link(&mut self, ui: &App, link: &str) {
         if let Some(reference) = link.strip_prefix("attachment/") {
-            self.open_file(ui, FileRequest::Attachment(reference.into()));
+            let session = ui.global::<Session>();
+            let info = match self.sheets.last() {
+                Some(Sheet::Record(_)) => session.get_sheet(),
+                None if self.detail.is_some() => session.get_detail(),
+                _ => return,
+            };
+            if !reference.is_empty() && (info.attachments.iter().any(|row| row.id == link)
+                || info.kind == "thread" && info.rows.iter().any(|row| row.id == link))
+            {
+                self.open_file(ui, FileRequest::Attachment(reference.into()));
+            }
         } else if self.mode != Mode::Production && self.data.as_ref().is_some_and(|data| view::document(data, link).is_some()) {
             self.push_sheet(ui, Sheet::Document(link.into()));
         } else if let Some(url) = safe_https(link) {
@@ -883,8 +897,10 @@ impl State {
 
     pub(super) fn finish_file(&mut self, ui: &App, result: Result<String, ProviderError>) {
         ui.global::<Session>().set_file_loading(false);
-        if !result.is_ok_and(|uri| self.services.open_url(&uri).is_ok()) {
-            self.snack(ui, "open-failed");
+        match result {
+            Ok(uri) if self.services.open_url(&uri).is_ok() => {}
+            Ok(_) => self.snack(ui, "open-failed"),
+            Err(error) => self.snack(ui, error_key(error)),
         }
     }
 
@@ -992,7 +1008,9 @@ impl State {
                 "account" => self.setup(ui, "welcome"),
                 "thread" => self.compose(ui, "", true),
                 "report" => {
-                    if let Some(route) = self.detail.clone().filter(|route| route.kind == "reports") {
+                    if let Some(route) = self.detail.clone().filter(|route| {
+                        route.kind == "reports" && !session.get_detail().action.is_empty()
+                    }) {
                         if self.mode == Mode::Production { self.open_file(ui, FileRequest::Report(route.id)); }
                         else { self.snack(ui, "mock-document"); }
                     }
