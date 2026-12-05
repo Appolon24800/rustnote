@@ -606,8 +606,27 @@ pub fn homework_detail(item: &Homework, pending: Option<bool>, can_write: bool) 
     }
 }
 
+fn average_number(value: f32) -> SharedString {
+    number(value, 2)
+}
+
 fn mark(score: f32, scale: Option<f32>) -> SharedString {
     let score = decimal(score);
+    scale
+        .filter(|scale| scale.is_finite() && *scale > 0.0)
+        .map_or_else(
+            || score.clone(),
+            |scale| {
+                args(
+                    "grade-mark",
+                    &[("score", &score), ("scale", &decimal(scale))],
+                )
+            },
+        )
+}
+
+fn average_mark(score: f32, scale: Option<f32>) -> SharedString {
+    let score = average_number(score);
     scale
         .filter(|scale| scale.is_finite() && *scale > 0.0)
         .map_or_else(
@@ -626,7 +645,12 @@ fn grade_mark(grade: &Grade) -> SharedString {
         GradeMark::Score(score) if score.is_finite() => mark(score, grade.out_of),
         GradeMark::Missing => t("grade-missing"),
         GradeMark::Absent => t("grade-absent"),
+        GradeMark::AbsentZero => t("grade-absent-zero"),
         GradeMark::Excused => t("grade-excused"),
+        GradeMark::Unfit => t("grade-unfit"),
+        GradeMark::NotReturned => t("grade-not-returned"),
+        GradeMark::NotReturnedZero => t("grade-not-returned-zero"),
+        GradeMark::Congratulations => t("grade-congratulations"),
         GradeMark::Ungraded | GradeMark::Score(_) => t("grade-ungraded"),
     }
 }
@@ -635,7 +659,7 @@ fn class_mark(value: Option<f32>, scale: Option<f32>) -> SharedString {
     value
         .filter(|value| value.is_finite())
         .map_or_else(SharedString::default, |value| {
-            args("class-average", &[("value", &mark(value, scale))])
+            args("class-average", &[("value", &average_mark(value, scale))])
         })
 }
 
@@ -657,10 +681,18 @@ fn statistic(key: &str, value: Option<f32>) -> SharedString {
         })
 }
 
+fn average_statistic(key: &str, value: Option<f32>) -> SharedString {
+    value
+        .filter(|value| value.is_finite())
+        .map_or_else(SharedString::default, |value| {
+            args(key, &[("value", &average_number(value))])
+        })
+}
+
 fn stats(average: &Average, coefficient: Option<f32>) -> SharedString {
     joined([
-        statistic("mark-minimum", average.min),
-        statistic("mark-maximum", average.max),
+        average_statistic("mark-minimum", average.min),
+        average_statistic("mark-maximum", average.max),
         statistic("grade-weight", coefficient),
     ])
 }
@@ -707,7 +739,7 @@ pub fn grade_detail(item: &SubjectGrades) -> Detail {
             item.average
                 .student
                 .map_or_else(SharedString::default, |score| {
-                    mark(score, item.average.scale)
+                    average_mark(score, item.average.scale)
                 }),
             class_mark(item.average.class, item.average.scale),
         ]),
@@ -957,7 +989,7 @@ pub fn report_detail(item: &Report, period: Option<&Period>, files_allowed: bool
                     .average
                     .student
                     .map_or_else(SharedString::default, |score| {
-                        mark(score, subject.average.scale)
+                        average_mark(score, subject.average.scale)
                     }),
                 ..entry(
                     "",
@@ -1121,7 +1153,7 @@ pub fn page(ui: &App, state: &State, data: &SchoolData) {
                         .average
                         .student
                         .map_or_else(SharedString::default, |score| {
-                            mark(score, grades.average.scale)
+                            average_mark(score, grades.average.scale)
                         }),
                 );
                 scene.set_summary_meta(class_mark(grades.average.class, grades.average.scale));
@@ -1138,7 +1170,7 @@ pub fn page(ui: &App, state: &State, data: &SchoolData) {
                         value: item
                             .average
                             .student
-                            .map_or_else(SharedString::default, decimal),
+                            .map_or_else(SharedString::default, average_number),
                         tag: item
                             .average
                             .change
@@ -1230,7 +1262,7 @@ pub fn page(ui: &App, state: &State, data: &SchoolData) {
                             value: subject
                                 .average
                                 .student
-                                .map_or_else(SharedString::default, decimal),
+                                .map_or_else(SharedString::default, average_number),
                             meta: subject.comment.as_str().into(),
                             ..entry(
                                 period,

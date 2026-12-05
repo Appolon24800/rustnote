@@ -247,10 +247,16 @@ pub(super) fn grades(data: core::Grades, period_id: String) -> Grades {
         ));
         let mark = match row.mark.as_ref().map(|mark| &mark.value) {
             Some(core::GradeMark::Number(value)) => GradeMark::Score(*value as f32),
-            Some(core::GradeMark::Absent | core::GradeMark::AbsentZero) => GradeMark::Absent,
-            Some(core::GradeMark::Exempt | core::GradeMark::Unfit) => GradeMark::Excused,
+            Some(core::GradeMark::Absent) => GradeMark::Absent,
+            Some(core::GradeMark::AbsentZero) => GradeMark::AbsentZero,
+            Some(core::GradeMark::Exempt) => GradeMark::Excused,
+            Some(core::GradeMark::Unfit) => GradeMark::Unfit,
             Some(core::GradeMark::NotGraded) => GradeMark::Ungraded,
-            _ => GradeMark::Missing,
+            Some(core::GradeMark::NotReturned) => GradeMark::NotReturned,
+            Some(core::GradeMark::NotReturnedZero) => GradeMark::NotReturnedZero,
+            Some(core::GradeMark::Congratulations) => GradeMark::Congratulations,
+            Some(core::GradeMark::Code(_) | core::GradeMark::Other) => GradeMark::Ungraded,
+            Some(core::GradeMark::Empty) | None => GradeMark::Missing,
         };
         let index = subjects
             .iter()

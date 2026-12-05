@@ -202,12 +202,17 @@ pub struct Grade {
 }
 
 /// Numeric and special marks must survive projection without inventing a zero.
-#[derive(Clone, Copy, Debug, Serialize, Deserialize)]
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
 pub enum GradeMark {
     Score(f32),
     Missing,
     Absent,
+    AbsentZero,
     Excused,
+    Unfit,
+    NotReturned,
+    NotReturnedZero,
+    Congratulations,
     Ungraded,
 }
 

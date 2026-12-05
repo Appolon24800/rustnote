@@ -695,25 +695,54 @@ fn grade_details_keep_special_marks_and_omit_unpublished_statistics() {
     subject.average = Average::default();
     let cases = [
         (GradeMark::Absent, "grade-absent"),
+        (GradeMark::AbsentZero, "grade-absent-zero"),
         (GradeMark::Missing, "grade-missing"),
         (GradeMark::Excused, "grade-excused"),
+        (GradeMark::Unfit, "grade-unfit"),
+        (GradeMark::NotReturned, "grade-not-returned"),
+        (GradeMark::NotReturnedZero, "grade-not-returned-zero"),
+        (GradeMark::Congratulations, "grade-congratulations"),
         (GradeMark::Ungraded, "grade-ungraded"),
     ];
-    for (grade, (mark, _)) in subject.grades.iter_mut().zip(cases) {
-        grade.mark = mark;
-        grade.out_of = None;
-        grade.class_average = None;
-    }
+    let template = subject.grades[0].clone();
+    subject.grades = cases
+        .iter()
+        .enumerate()
+        .map(|(i, (mark, _))| Grade {
+            id: format!("g-{i}"),
+            mark: *mark,
+            out_of: None,
+            class_average: None,
+            coefficient: if i == 0 { Some(1.25) } else { None },
+            ..template.clone()
+        })
+        .collect();
     let detail = view::grade_detail(subject);
     assert!(detail.summary.is_empty());
     assert_eq!(detail.points.row_count(), 0);
     for (_, key) in cases {
-        assert!(detail.rows.iter().any(|row| row.value == t(key)));
+        let label = t(key);
+        assert!(!label.contains('|'));
+        assert!(detail.rows.iter().any(|row| row.value == label));
     }
     assert!(detail
         .rows
         .iter()
         .any(|row| row.meta.contains(&strings::decimal(1.25).to_string())));
+
+    // Averages format consistently with two decimals in the active locale.
+    let original = pronote_i18n::locale().id;
+    subject.average = Average {
+        student: Some(16.0),
+        class: Some(14.0),
+        scale: Some(20.0),
+        ..Average::default()
+    };
+    assert!(pronote_i18n::set_locale("fr"));
+    assert_eq!(view::grade_detail(subject).summary, "16,00 / 20 · Classe 14,00 / 20");
+    assert!(pronote_i18n::set_locale("en"));
+    assert_eq!(view::grade_detail(subject).summary, "16.00 / 20 · Class 14.00 / 20");
+    assert!(pronote_i18n::set_locale(original));
 }
 
 #[test]
