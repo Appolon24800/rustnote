@@ -78,6 +78,18 @@ impl Space {
         }
     }
 
+    /// Wire number of a supported mobile or desktop space.
+    pub(crate) fn genre(self, mobile: bool) -> Option<i64> {
+        if mobile {
+            return Some(self.mobile_genre());
+        }
+        match self {
+            Space::Student => Some(3),
+            Space::Parent => Some(1),
+            _ => None,
+        }
+    }
+
     /// Guesses the space from a page name such as `mobile.parent.html`.
     pub fn from_page(page: &str) -> Option<Space> {
         Space::ALL

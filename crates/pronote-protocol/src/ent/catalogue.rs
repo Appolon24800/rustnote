@@ -5,8 +5,7 @@
 //! An entry names a public login entry point, its flow kind and variant, the
 //! parameters the exchange needs, and what the research established about
 //! signing in without a browser. `load` turns the entries into
-//! [`EntRoute`]s. A route whose evidence is `source-only` gets its headless
-//! exchange, an [`EntFlowSpec`]; the other routes need a browser.
+//! [`EntRoute`]s. Only supported HTTPS form adapters with source evidence can run headlessly.
 
 use std::sync::OnceLock;
 
@@ -161,8 +160,7 @@ impl EntRoute {
         self.exchange.as_ref()
     }
 
-    /// True when the sign-in needs a browser: the catalogue marks the route
-    /// `required` or `unknown`.
+    /// True when there is no supported headless adapter.
     pub fn needs_browser(&self) -> bool {
         self.exchange.is_none()
     }
@@ -223,7 +221,15 @@ fn load() -> Result<Vec<EntRoute>, String> {
                 // The research behind `required` and `unknown` routes found
                 // page JavaScript, an interactive procedure or no evidence, so
                 // the browser signs in, whatever exchange the variant suggests.
-                exchange: if raw.headless == EntHeadless::SourceOnly {
+                exchange: if raw.headless == EntHeadless::SourceOnly
+                    && raw.start_url.starts_with("https://")
+                    && matches!(
+                        raw.variant,
+                        EntFlowVariant::CasPassword
+                            | EntFlowVariant::OpenEntNg
+                            | EntFlowVariant::LaclasseForm
+                            | EntFlowVariant::OidcKeycloak
+                    ) {
                     exchange
                 } else {
                     None
@@ -400,23 +406,14 @@ mod tests {
     }
 
     #[test]
-    fn source_only_routes_have_an_exchange_and_the_others_need_a_browser() {
+    fn only_supported_https_adapters_get_a_headless_exchange() {
         for route in load().unwrap() {
-            match route.headless {
-                EntHeadless::SourceOnly => {
-                    assert!(
-                        route.headless_flow().is_some(),
-                        "{}: a source-only route needs a headless exchange",
-                        route.id
-                    );
-                    assert!(!route.needs_browser());
-                    assert_ne!(route.flow, EntFlowKind::Browser);
-                    assert_ne!(route.flow, EntFlowKind::CookiesOnly);
-                }
-                EntHeadless::BrowserRequired | EntHeadless::Unknown => {
-                    assert!(route.needs_browser(), "{}", route.id);
-                    assert!(route.headless_flow().is_none(), "{}", route.id);
-                }
+            if route.headless_flow().is_some() {
+                assert_eq!(route.start_url.scheme(), "https");
+                assert_eq!(route.headless, EntHeadless::SourceOnly);
+                assert!(matches!(route.headless_flow(),
+                    Some(EntFlowSpec::Cas { .. } | EntFlowSpec::OpenEntNg { .. }
+                         | EntFlowSpec::Form { .. } | EntFlowSpec::Oidc { .. })));
             }
         }
     }
@@ -428,44 +425,19 @@ mod tests {
         let exchange = |id: &str| route(id).headless_flow().unwrap();
         assert!(matches!(exchange("ent-27"), EntFlowSpec::Cas { .. }));
         assert!(matches!(exchange("arsene-76"), EntFlowSpec::Cas { .. }));
-        assert!(matches!(
-            exchange("laclasse-educonnect"),
-            EntFlowSpec::EduConnect { .. }
-        ));
-        assert!(matches!(
-            exchange("mon-bureau-numerique"),
-            EntFlowSpec::EduConnect { .. }
-        ));
-        assert!(matches!(
-            exchange("academie-reunion"),
-            EntFlowSpec::EduConnect { .. }
-        ));
-        assert!(matches!(exchange("e-lyco"), EntFlowSpec::EduConnect { .. }));
-        assert!(matches!(
-            exchange("hub-educonnect"),
-            EntFlowSpec::HubEduConnect { url }
-                if url.as_str() == "https://hubeduconnect.index-education.net/EduConnect/cas/login"
-        ));
+        for id in ["laclasse-educonnect", "mon-bureau-numerique", "academie-reunion",
+            "e-lyco", "hub-educonnect", "ent-hdf", "toutatice"] {
+            assert!(route(id).needs_browser(), "{id}");
+        }
         assert!(matches!(
             exchange("monlycee-idf"),
             EntFlowSpec::OpenEntNg { .. }
-        ));
-        assert!(matches!(
-            exchange("ent-hdf"),
-            EntFlowSpec::OpenEntNgEduConnect { ref provider_id, ref login_url, .. }
-                if provider_id == "https://enthdf.fr/auth/saml/metadata/idp.xml"
-                    && login_url.as_str() == "https://enthdf.fr/auth/login"
         ));
         assert!(matches!(
             exchange("laclasse-lyon"),
             EntFlowSpec::Form { ref user_field, ref password_field, .. }
                 if user_field == "username" && password_field == "password"
         ));
-        assert!(matches!(
-            exchange("toutatice"),
-            EntFlowSpec::Toutatice { .. }
-        ));
-
         // The oZe and OpenID Connect variants describe an exchange too; the
         // evidence of their routes keeps the browser in charge.
         let entries: Vec<RawRoute> = serde_json::from_str(CATALOGUE)
