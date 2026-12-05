@@ -40,6 +40,10 @@ pub enum Error {
     #[error("outcome of {function} is unknown")]
     WriteOutcomeUnknown { function: &'static str },
 
+    /// The instance reported a cancelled write without a failure flag.
+    #[error("{function} was cancelled by the server")]
+    WriteCancelled { function: &'static str },
+
     /// The request uses references without a current session and member.
     #[error("request references must be rebuilt from the current session")]
     StaleReference,

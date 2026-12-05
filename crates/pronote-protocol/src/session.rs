@@ -370,6 +370,22 @@ pub struct LoginOptions {
     pub device_platform: Option<String>,
 }
 
+/// Successful write metadata from the decoded `RapportSaisie` block.
+#[derive(Clone, PartialEq)]
+pub struct WriteReport {
+    /// Function-specific fields, such as a created object or a notice.
+    pub raw: Value,
+    /// Optional warning text for the caller to handle.
+    pub warning: Option<WriteWarning>,
+}
+
+/// A non-fatal notice accompanying a write response.
+#[derive(Clone, PartialEq, Eq)]
+pub struct WriteWarning {
+    pub title: Option<String>,
+    pub message: String,
+}
+
 /// Everything a call returned: `dataSec.data`, the `Signature` block (unread
 /// counts, notifications) and the files the server sent beside the data.
 #[derive(Clone, Default, PartialEq)]
@@ -377,6 +393,7 @@ pub struct Reply {
     pub data: Value,
     pub signature: Value,
     pub files: Vec<String>,
+    pub rapport_saisie: Option<WriteReport>,
 }
 
 /// A request to a PRONOTE function.
@@ -1292,29 +1309,37 @@ impl Session {
                     error
                 }
             })?;
-        // A refused consultation fails inside the signature block; a refused
-        // saisie is reported at the top level.
-        if answer
-            .pointer("/dataSec/Signature/Erreur")
-            .and_then(Value::as_bool)
-            == Some(true)
+        let report = answer.pointer("/dataSec/RapportSaisie").filter(|value| !value.is_null());
+        let flag = |value: &Value| value.as_bool() == Some(true) || value.as_i64() == Some(1);
+        if answer.pointer("/dataSec/Signature/Erreur").is_some_and(flag)
+            || report.and_then(|report| report.get("_erreurSaisie_")).is_some_and(flag)
+            || (request.function == "SaisieParametresiCal"
+                && report.and_then(|report| report.get("message")).and_then(Value::as_str).is_some_and(|text| !text.is_empty()))
         {
-            return Err(Error::Refused(format!(
-                "{} refused (HTTP 200)",
-                request.function
-            )));
+            return Err(Error::Refused(format!("{} refused (HTTP 200)", request.function)));
         }
-        if let Some(report) = answer.get("RapportSaisie") {
-            let failed = report
-                .get("_erreurSaisie_")
-                .is_some_and(|v| v.as_bool() == Some(true) || v.as_i64() == Some(1));
-            if failed {
-                return Err(Error::Refused(format!(
-                    "{} refused (HTTP 200)",
-                    request.function
-                )));
+        let rapport_saisie = if let Some(report) = report {
+            if !report.is_object() {
+                return Err(Error::WriteOutcomeUnknown { function: request.function });
             }
-        }
+            if let Some(messages) = report.get("_messagesErreur_").filter(|value| !value.is_null()) {
+                return if messages.as_array().is_some_and(|items| items.iter().all(Value::is_string)) {
+                    Err(Error::WriteCancelled { function: request.function })
+                } else {
+                    Err(Error::WriteOutcomeUnknown { function: request.function })
+                };
+            }
+            let warning = report.get("messageCorps").or_else(|| report.get("messageToast"))
+                .and_then(Value::as_str)
+                .filter(|message| !message.is_empty())
+                .map(|message| WriteWarning {
+                    title: report.get("messageTitre").and_then(Value::as_str).map(str::to_owned),
+                    message: message.to_owned(),
+                });
+            Some(WriteReport { raw: report.clone(), warning })
+        } else {
+            None
+        };
         let signature = answer
             .pointer("/dataSec/Signature")
             .cloned()
@@ -1326,6 +1351,7 @@ impl Session {
                 .cloned()
                 .unwrap_or(Value::Null),
             signature,
+            rapport_saisie,
             files: answer
                 .pointer("/dataNonSec/fichiers")
                 .and_then(Value::as_array)
@@ -1555,6 +1581,7 @@ mod tests {
         /// Authentification is refused with this `Acces` code.
         refuse_access: Option<i64>,
         refuse_next: bool,
+        report_next: Option<Value>,
         user_params: Value,
         handshakes: usize,
         logins: usize,
@@ -1834,11 +1861,11 @@ mod tests {
                         if let Some(member) = signature.get("membre") {
                             sig["membre"] = member.clone();
                         }
-                        let mut reply = Self::data_answer(
-                            &mut state,
-                            &function,
-                            json!({"data": {"func": function, "request": data}, "nom": function, "Signature": sig}),
-                        );
+                        let mut data_sec = json!({"data": {"func": function, "request": data}, "nom": function, "Signature": sig});
+                        if let Some(report) = state.report_next.take() {
+                            data_sec["RapportSaisie"] = report;
+                        }
+                        let mut reply = Self::data_answer(&mut state, &function, data_sec);
                         reply["dataNonSec"] = json!({"fichiers": ["QUJD"]});
                         reply
                     }
@@ -2681,6 +2708,28 @@ mod tests {
             .unwrap();
         assert_eq!(data["func"], "PageMenus");
         assert_eq!(fake.state(|s| s.logins), 2);
+    }
+
+    #[tokio::test]
+    async fn write_report_distinguishes_failure_cancellation_and_warning() {
+        let fake = Fake::new("", false, false);
+        let transport = new_transport();
+        let mut session = logged(&fake, &transport).await;
+        let request = || Request::general("SaisieAgenda", json!({}));
+        fake.edit(|state| state.report_next = Some(json!({"_erreurSaisie_": true, "_messagesErreur_": ["private"]})));
+        let failure = session.call_detailed_once(request()).await.unwrap_err();
+        assert!(matches!(failure, Error::Refused(_)));
+        assert!(!format!("{failure:?} {failure}").contains("private"));
+        for messages in [json!([]), json!(["private"])] {
+            fake.edit(|state| state.report_next = Some(json!({"_messagesErreur_": messages})));
+            assert_eq!(session.call_detailed_once(request()).await,
+                Err(Error::WriteCancelled { function: "SaisieAgenda" }));
+        }
+        fake.edit(|state| state.report_next = Some(json!({"messageTitre": "Notice", "messageCorps": "Warning", "record": true})));
+        let reply = session.call_detailed_once(request()).await.unwrap();
+        let report = reply.rapport_saisie.unwrap();
+        assert_eq!(report.warning.unwrap().message, "Warning");
+        assert_eq!(report.raw["record"], true);
     }
 
     #[tokio::test]
