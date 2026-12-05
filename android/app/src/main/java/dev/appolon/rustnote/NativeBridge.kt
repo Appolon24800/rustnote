@@ -6,7 +6,8 @@ import android.content.Context
  * The native methods of `librustnote.so`.
  *
  * Kotlin reaches the app through this object, and the app reports back
- * through its methods. Nothing here keeps state.
+ * through its methods. Nothing here keeps state. A debug build has the
+ * probes and the account entry in `NativeDebug`.
  */
 object NativeBridge {
     init {
@@ -49,6 +50,10 @@ object NativeBridge {
     /** Reports that the system switched dark mode or its wallpaper colours. */
     external fun onConfigurationChanged()
 
-    /** Debug builds only: runs a service probe and logs what came back. */
-    external fun probe(spec: String): String
+    /**
+     * Reports what the window insets cover: [top] pixels of status bar and
+     * [bottom] pixels of navigation bar. The app keeps its content out of
+     * them.
+     */
+    external fun onSafeAreaChanged(top: Int, bottom: Int)
 }

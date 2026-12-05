@@ -14,6 +14,8 @@ import android.widget.ProgressBar
 import android.widget.Toolbar
 import androidx.activity.ComponentActivity
 import androidx.activity.OnBackPressedCallback
+import androidx.core.view.ViewCompat
+import androidx.core.view.WindowInsetsCompat
 
 /**
  * In-app browser for the ENT logins.
@@ -43,9 +45,9 @@ class BrowserActivity : ComponentActivity() {
             finish()
             return
         }
-
         toolbar = findViewById(R.id.toolbar)
         toolbar.setNavigationOnClickListener { finish() }
+        keepOutOfSystemBars()
         progress = findViewById(R.id.progress)
         webView = findViewById(R.id.web_view)
         with(webView.settings) {
@@ -102,6 +104,25 @@ class BrowserActivity : ComponentActivity() {
 
     private fun isStopPage(url: String): Boolean =
         stopPrefix.isNotEmpty() && url.startsWith(stopPrefix)
+
+    /**
+     * Android 15 and newer draw the window edge to edge: the toolbar stays
+     * below the status bar and display cutout, and the page ends above the
+     * navigation bar or the keyboard, whichever covers more. Older systems
+     * fit the window between the bars and report nothing to pad.
+     */
+    private fun keepOutOfSystemBars() {
+        val root = findViewById<View>(android.R.id.content) ?: return
+        // The bars show the window background: the colour of the toolbar.
+        root.background = toolbar.background
+        ViewCompat.setOnApplyWindowInsetsListener(root) { view, insets ->
+            val covered = WindowInsetsCompat.Type.displayCutout()
+            val bars = insets.getInsets(WindowInsetsCompat.Type.systemBars() or covered)
+            val keyboard = insets.getInsets(WindowInsetsCompat.Type.ime()).bottom
+            view.setPadding(bars.left, bars.top, bars.right, maxOf(bars.bottom, keyboard))
+            insets
+        }
+    }
 
     /**
      * Hands `url` and its cookies to Rust and closes the browser. A null

@@ -1,15 +1,20 @@
 //! Exercises the services from a native thread and records what came back.
 //!
-//! Debug builds only. Kotlin starts it from the main activity when the launch
-//! intent carries the action `dev.appolon.rustnote.PROBE` and a `probe`
-//! string extra with the name of a probe and its argument: `secrets`,
-//! `cache`, `notify=<page>`, `badge=<count>`, `open-url=<url>`,
+//! Debug builds only. Kotlin starts a probe from the main activity when the
+//! launch intent carries the action `dev.appolon.rustnote.PROBE` and a
+//! `probe` string extra with the name of a probe and its argument:
+//! `secret-put`, `secret-check`, `secret-remove`, `cache`, `accounts`,
+//! `notify=<page|scoped>`, `badge=<count>`, `open-url=<url>`,
 //! `share=<text>`, `browser=<url>|<stop prefix>`, `scan`, `info`, `look`,
-//! `deep-link`, `login=<space>|<url>|<identifiant>|<password>`,
-//! `sync-run`, `sync-schedule=<minutes>`, `sync-cancel`.
+//! `safe-area`, `deep-link`, `forget-grade`, `sync-run`,
+//! `sync-schedule=<minutes>`, `sync-cancel`. `docs/BUILD-ANDROID.md` says
+//! what each one shows.
 //!
 //! The services run on a fresh native thread, as the app's runtime threads
-//! will call them, and log their outcome under the tag `rustnote`.
+//! call them, and log their outcome under the tag `rustnote`.
+//!
+//! [`add_account`] serves the debug receiver of the Android project, which
+//! saves an account without the interface.
 
 use std::sync::Arc;
 use std::time::{Duration, Instant};
@@ -18,13 +23,19 @@ use pronote_core::accounts::{Account, AccountManager, Credential};
 use pronote_protocol::Space;
 
 use super::{BrowserSession, Services};
-use crate::platform::Notification;
+use crate::app::provider::{NotificationTarget, SchoolRoute, Scope};
+use crate::platform::{Channel, Notification, Route};
 
-/// Starts the probe named by `spec`. Returns at once.
-pub(crate) fn start(spec: String) -> String {
-    let started = format!("probe {spec:?} started on a native thread");
+/// Entry of the secret store that the three secret probes share.
+const SECRET_KEY: &str = "probe/secret";
+const SECRET_VALUE: &str = "démo: pronotevs 💥";
+/// Identifiers of the two notifications the probe posts.
+const NOTIFICATION_PAGE: i32 = 7101;
+const NOTIFICATION_SCOPED: i32 = 7102;
+
+/// Starts the probe named by `spec` on a native thread. Returns at once.
+pub(crate) fn start(spec: String) {
     std::thread::spawn(move || run(&spec));
-    started
 }
 
 fn run(spec: &str) {
@@ -32,8 +43,11 @@ fn run(spec: &str) {
     let (name, argument) = spec.split_once('=').unwrap_or((spec, ""));
     let started = Instant::now();
     let outcome = match name {
-        "secrets" => secrets(&services),
+        "secret-put" => secret_put(&services),
+        "secret-check" => secret_check(&services),
+        "secret-remove" => secret_remove(&services),
         "cache" => cache(&services),
+        "accounts" => accounts(&services),
         "notify" => notify(&services, argument),
         "badge" => services
             .set_badge(argument.parse().unwrap_or(1))
@@ -46,8 +60,9 @@ fn run(spec: &str) {
         "scan" => scan(&services),
         "info" => info(&services),
         "look" => look(&services),
+        "safe-area" => safe_area(&services),
         "deep-link" => Ok(format!("pending link: {:?}", services.take_deep_link())),
-        "login" => login(&services, argument),
+        "forget-grade" => forget_grade(&services),
         "sync-run" => sync_run(&services),
         "sync-schedule" => services
             .schedule_background_sync(Duration::from_secs(
@@ -73,20 +88,34 @@ fn report(outcome: Result<String, String>) -> String {
     }
 }
 
-fn secrets(services: &Arc<dyn Services>) -> Result<String, String> {
-    const KEY: &str = "probe/secret";
-    const VALUE: &str = "démo: pronotevs 💥";
-    let store = services.secret_store();
-    store.set(KEY, VALUE).map_err(|e| e.to_string())?;
-    let read = store.get(KEY).ok_or("the entry did not come back")?;
-    if read != VALUE {
-        return Err(format!("read back {read:?}"));
+fn secret_put(services: &Arc<dyn Services>) -> Result<String, String> {
+    services
+        .secret_store()
+        .set(SECRET_KEY, SECRET_VALUE)
+        .map_err(|e| e.to_string())?;
+    Ok(format!(
+        "stored {SECRET_KEY:?} with non-ASCII text; check it after a process restart"
+    ))
+}
+
+fn secret_check(services: &Arc<dyn Services>) -> Result<String, String> {
+    match services.secret_store().try_get(SECRET_KEY) {
+        Ok(Some(value)) if value == SECRET_VALUE => {
+            Ok(format!("read {SECRET_KEY:?} back unchanged: {value}"))
+        }
+        Ok(Some(value)) => Err(format!("read back {value:?}")),
+        Ok(None) => Err("the entry is gone".to_owned()),
+        Err(error) => Err(error.to_string()),
     }
-    store.delete(KEY);
-    if store.get(KEY).is_some() {
+}
+
+fn secret_remove(services: &Arc<dyn Services>) -> Result<String, String> {
+    let store = services.secret_store();
+    store.try_delete(SECRET_KEY).map_err(|e| e.to_string())?;
+    if store.get(SECRET_KEY).is_some() {
         return Err("the entry survived its deletion".to_owned());
     }
-    Ok("stored, read back and deleted an entry with non-ASCII text".to_owned())
+    Ok(format!("deleted {SECRET_KEY:?}; reading it gives nothing"))
 }
 
 fn cache(services: &Arc<dyn Services>) -> Result<String, String> {
@@ -104,19 +133,69 @@ fn cache(services: &Arc<dyn Services>) -> Result<String, String> {
     }
 }
 
-fn notify(services: &Arc<dyn Services>, page: &str) -> Result<String, String> {
-    let route =
-        crate::platform::Route::from_link(&format!("rustnote://{page}")).ok_or("unknown page")?;
-    let posted = format!("posted id 7101 for {route:?}; open the notification shade");
+fn accounts(services: &Arc<dyn Services>) -> Result<String, String> {
+    let cache = services.cache().map_err(|e| e.to_string())?;
+    let manager = AccountManager::new(cache.clone(), services.secret_store());
+    let accounts = manager.list().map_err(|e| e.to_string())?;
+    if accounts.is_empty() {
+        return Ok("no account is saved".to_owned());
+    }
+    let listed = accounts
+        .iter()
+        .map(|account| {
+            let credential = manager.credential(&account.id).is_ok();
+            let snapshot = cache
+                .get(&format!("account/{}/sync/v3", account.id))
+                .is_some();
+            format!(
+                "{} ({}), id {}, credential {}, snapshot {}",
+                account.display_name,
+                account.space,
+                account.id,
+                if credential { "readable" } else { "unreadable" },
+                if snapshot { "saved" } else { "none" },
+            )
+        })
+        .collect::<Vec<_>>();
+    Ok(format!(
+        "{} account(s): {}",
+        listed.len(),
+        listed.join("; ")
+    ))
+}
+
+fn notify(services: &Arc<dyn Services>, target: &str) -> Result<String, String> {
+    // `scoped` is what the background sync posts: the notification names an
+    // account, a child and a page in its link.
+    let (id, route) = if target == "scoped" {
+        (
+            NOTIFICATION_SCOPED,
+            Route::Scoped(NotificationTarget {
+                scope: Scope {
+                    account: "probe-account".into(),
+                    child: "probe-child".into(),
+                },
+                route: SchoolRoute::Grades(None),
+            }),
+        )
+    } else {
+        (
+            NOTIFICATION_PAGE,
+            Route::from_link(&format!("rustnote://{target}")).ok_or("unknown page")?,
+        )
+    };
+    let link = route.link().map_err(|error| error.to_string())?;
     services.notify(Notification {
-        id: 7101,
+        id,
         title: "Rustnote probe".to_owned(),
         body: "Notification service check. Tap to open the page.".to_owned(),
-        subtext: Some("Subtext".to_owned()),
-        channel: crate::platform::Channel::News,
+        subtext: (id == NOTIFICATION_SCOPED).then(|| "Subtext".to_owned()),
+        channel: Channel::News,
         route,
     })?;
-    Ok(posted)
+    Ok(format!(
+        "posted notification {id} for {link}; open the notification shade"
+    ))
 }
 
 fn browser(services: &Arc<dyn Services>, argument: &str) -> Result<String, String> {
@@ -153,12 +232,14 @@ fn info(services: &Arc<dyn Services>) -> Result<String, String> {
         .accent_color_argb()
         .map_or_else(|| "none".to_owned(), |argb| format!("#{argb:08X}"));
     Ok(format!(
-        "locale {} dark {} accent {} version {} user agent {:?}",
+        "locale {} dark {} accent {} version {} user agent {:?}, safe area top {} bottom {} px",
         services.system_locale(),
         services.is_dark_mode(),
         accent,
         services.app_version(),
-        services.web_user_agent()
+        services.web_user_agent(),
+        services.safe_area_top(),
+        services.safe_area_bottom()
     ))
 }
 
@@ -176,36 +257,58 @@ fn look(services: &Arc<dyn Services>) -> Result<String, String> {
     Ok("handler registered; change dark mode or the wallpaper".to_owned())
 }
 
-fn login(services: &Arc<dyn Services>, argument: &str) -> Result<String, String> {
-    let mut parts = argument.splitn(4, '|');
-    let space = match parts.next() {
-        Some("student") => Space::Student,
-        Some("parent") => Space::Parent,
-        _ => {
-            return Err(
-                "the login probe wants <student|parent>|<url>|<identifiant>|<password>".to_owned(),
-            )
-        }
-    };
-    let (url, identifiant, password) = (
-        parts.next().unwrap_or_default(),
-        parts.next().unwrap_or_default(),
-        parts.next().unwrap_or_default(),
-    );
-    let cache = services.cache().map_err(|e| e.to_string())?;
-    let manager = AccountManager::new(cache, services.secret_store());
-    let mut account = Account::new(identifiant, space, url, identifiant);
-    account.instance_url = account.root_url().map_err(|e| e.to_string())?.to_string();
-    let credential = Credential::Password(password.to_owned());
-    let saved = manager
-        .add(account, &credential)
-        .map_err(|e| e.to_string())?;
-    let list = manager.list().map_err(|e| e.to_string())?;
+fn safe_area(services: &Arc<dyn Services>) -> Result<String, String> {
+    let current = Arc::clone(services);
+    services.on_safe_area_changed(Arc::new(move || {
+        log::info!(
+            "probe safe area changed: top {} px, bottom {} px",
+            current.safe_area_top(),
+            current.safe_area_bottom()
+        );
+    }));
     Ok(format!(
-        "saved {} ({}), {} account(s) now",
-        saved.display_name,
-        saved.id,
-        list.len()
+        "handler registered; the safe area is now top {} px, bottom {} px. Hide or show the system bars.",
+        services.safe_area_top(),
+        services.safe_area_bottom()
+    ))
+}
+
+/// Takes one grade out of the saved comparison of the first student account.
+/// The next sync then sees that grade as new and posts a notification for
+/// it. Nothing goes to the network.
+fn forget_grade(services: &Arc<dyn Services>) -> Result<String, String> {
+    let cache = services.cache().map_err(|e| e.to_string())?;
+    let manager = AccountManager::new(cache.clone(), services.secret_store());
+    let account = manager
+        .list()
+        .map_err(|e| e.to_string())?
+        .into_iter()
+        .find(|account| account.space == Space::Student)
+        .ok_or("no student account is saved")?;
+    let key = format!("account/{}/sync/v3", account.id);
+    let (raw, at) = cache
+        .get(&key)
+        .ok_or("no saved comparison: run a sync first")?;
+    let mut snapshot: serde_json::Value = serde_json::from_str(&raw).map_err(|e| e.to_string())?;
+    let removed = snapshot["grades"]
+        .as_object_mut()
+        .and_then(|periods| {
+            periods
+                .values_mut()
+                .find_map(|grades| grades.as_array_mut()?.pop())
+        })
+        .ok_or("the saved comparison has no grade")?;
+    let subject = removed
+        .pointer("/item/subject/reference/label")
+        .and_then(serde_json::Value::as_str)
+        .unwrap_or("?")
+        .to_owned();
+    cache
+        .put(&key, &snapshot.to_string(), at)
+        .map_err(|e| e.to_string())?;
+    Ok(format!(
+        "forgot the grade {subject} of {}; the next sync reports it as new",
+        account.display_name
     ))
 }
 
@@ -217,4 +320,54 @@ fn sync_run(services: &Arc<dyn Services>) -> Result<String, String> {
     Ok(runtime
         .block_on(crate::platform::sync::run(services))
         .to_string())
+}
+
+/// Saves an account the way the interface does once the user signed in:
+/// through the account manager of the data layer, over the stores of the
+/// services. The periodic sync is scheduled with it, and its first run
+/// follows at once. Says what was saved, or why nothing was.
+pub(crate) fn add_account(address: &str, space: &str, login: &str, password: &str) -> String {
+    let services = crate::platform::services();
+    report(save(&services, address, space, login, password))
+}
+
+fn save(
+    services: &Arc<dyn Services>,
+    address: &str,
+    space: &str,
+    login: &str,
+    password: &str,
+) -> Result<String, String> {
+    let space = match space {
+        "student" => Space::Student,
+        "parent" => Space::Parent,
+        other => return Err(format!("unknown space {other:?}: student or parent")),
+    };
+    let cache = services.cache().map_err(|e| e.to_string())?;
+    let manager = AccountManager::new(cache, services.secret_store());
+    let account = Account::new(login, space, address, login);
+    let root = account.root_url().map_err(|e| e.to_string())?.to_string();
+    // The same account is saved once, so that the entry also serves to run
+    // the sync of an account that is saved already.
+    let existing = manager
+        .list()
+        .map_err(|e| e.to_string())?
+        .into_iter()
+        .find(|saved| saved.login == login && saved.space == space && saved.instance_url == root);
+    let (saved, state) = match existing {
+        Some(saved) => (saved, "is saved already"),
+        None => (
+            manager
+                .add(account, &Credential::Password(password.to_owned()))
+                .map_err(|e| e.to_string())?,
+            "saved",
+        ),
+    };
+    services
+        .schedule_background_sync(crate::platform::MIN_SYNC_INTERVAL)
+        .map_err(|e| e)?;
+    Ok(format!(
+        "{state}: {} ({}, id {}) on {}",
+        saved.display_name, saved.space, saved.id, saved.instance_url
+    ))
 }
