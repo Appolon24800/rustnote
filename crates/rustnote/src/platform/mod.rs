@@ -196,6 +196,10 @@ pub type MotionChangeHandler = Arc<dyn Fn() + Send + Sync>;
 /// project: the two must name the same directory.
 const DOWNLOADS_DIR: &str = "downloads";
 
+/// Start of the message of [`Services::open_file`] when no installed app
+/// opens the file. The interface shows its own message for that case.
+pub const NO_APP_FOR_FILE: &str = "no app can open";
+
 /// Snackbar duration of Material Design when the system recommends none:
 /// long enough to read a line and reach its action.
 const DEFAULT_SNACKBAR_TIMEOUT_MS: u64 = 4_000;

@@ -1923,7 +1923,7 @@ pub(super) fn open_resolved(
         OpenFile::ContentUri(_) => Err(OpenFailure::Refused),
         OpenFile::PrivatePath(path) if hand_off => {
             services.open_file(path, mime_type(path)).map_err(|error| {
-                match error.starts_with("no app can open") {
+                match error.starts_with(crate::platform::NO_APP_FOR_FILE) {
                     // How the platform says that no application takes the file.
                     true => OpenFailure::NoApplication,
                     false => OpenFailure::Refused,

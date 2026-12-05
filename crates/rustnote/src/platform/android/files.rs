@@ -14,7 +14,7 @@ use jni::{jni_sig, jni_str, Env, JValue};
 
 use super::java::{self, call, object, static_call, JavaError, JavaResult};
 use super::GRANT_READ;
-use crate::platform::{download_name, DOWNLOADS_DIR};
+use crate::platform::{download_name, DOWNLOADS_DIR, NO_APP_FOR_FILE};
 
 /// The provider the manifest declares, a class of AndroidX.
 const FILE_PROVIDER: &str = "androidx.core.content.FileProvider";
@@ -244,9 +244,9 @@ fn explain(error: JavaError, path: &Path, mime_type: &str) -> String {
         // throwing when it is started.
         Some((NO_ACTIVITY, _)) => {
             if mime_type.is_empty() {
-                "no app can open this kind of file".to_owned()
+                format!("{NO_APP_FOR_FILE} this kind of file")
             } else {
-                format!("no app can open a {mime_type} file")
+                format!("{NO_APP_FOR_FILE} a {mime_type} file")
             }
         }
         Some(("java.lang.IllegalArgumentException", msg))
