@@ -171,18 +171,18 @@ fn checks_all_second_pass_captures() {
             }
             "FichiersExternes" => assert!(payload.to_string().contains("application/pdf")),
             "GenerationPDF" => assert!(parse::typed(&payload["url"]).as_str().is_some()),
-            "ForumPedagogique" => assert_eq!(parse::list(&payload["listeSujets"]).count(), 1),
-            "ListeRechercheDeStage" => assert!(parse::list(&payload["listeSessionsStages"])
-                .next()
-                .is_some()),
-            "ListeOffresStages" => {
-                assert!(parse::list(&payload["listeEntreprises"]).next().is_some())
+            "MediaCentre" => assert_eq!(payload, json!({})),
+            "ForumPedagogique"
+            | "ListeRechercheDeStage"
+            | "ListeOffresStages"
+            | "ManuelsNumeriques"
+            | "listeRessourceKiosque"
+            | "listeManuelsRessourcesGranulaires"
+            | "Casier" => {
+                let capture: Capture = serde_json::from_value(record).unwrap();
+                let parsed = parse_capture(&capture.function, capture.onglet, &payload).unwrap();
+                spot(&capture, &parsed);
             }
-            "ManuelsNumeriques" => assert!(!parse::kiosk(&payload).is_empty()),
-            "MediaCentre" | "listeRessourceKiosque" | "listeManuelsRessourcesGranulaires" => {
-                assert_eq!(payload, json!({}))
-            }
-            "Casier" => assert_eq!(payload["genreRequeteCasier"], 0),
             other => panic!("missing second-pass fixture check for {other}"),
         }
         count += 1;
@@ -203,20 +203,25 @@ struct Capture {
 fn function(name: &str) -> &'static str {
     match name {
         "BulletinCompetences" => "BulletinCompetences",
+        "Casier" => "Casier",
         "CentraleNotifications" => "CentraleNotifications",
         "DernieresEvaluations" => "DernieresEvaluations",
         "DernieresNotes" => "DernieresNotes",
         "DetailEvaluationsCompetences" => "DetailEvaluationsCompetences",
         "FicheEleve" => "FicheEleve",
+        "ForumPedagogique" => "ForumPedagogique",
         "ListeAppreciations" => "ListeAppreciations",
         "ListeConvocationsEleve" => "ListeConvocationsEleve",
         "ListeMessagerie" => "ListeMessagerie",
         "ListeMessages" => "ListeMessages",
+        "ListeOffresStages" => "ListeOffresStages",
         "ListePaliers" => "ListePaliers",
         "ListePeriodes" => "ListePeriodes",
+        "ListeRechercheDeStage" => "ListeRechercheDeStage",
         "ListeServices" => "ListeServices",
         "ListeTousLesThemes" => "ListeTousLesThemes",
         "ListeTousPiliersDeCompetence" => "ListeTousPiliersDeCompetence",
+        "ManuelsNumeriques" => "ManuelsNumeriques",
         "MethodeCalculMoyenne" => "MethodeCalculMoyenne",
         "Navigation" => "Navigation",
         "PageAccueil" => "PageAccueil",
@@ -236,6 +241,8 @@ fn function(name: &str) -> &'static str {
         "RDV" => "RDV",
         "RessourceEDT" => "RessourceEDT",
         "donneesContenusCDT" => "donneesContenusCDT",
+        "listeManuelsRessourcesGranulaires" => "listeManuelsRessourcesGranulaires",
+        "listeRessourceKiosque" => "listeRessourceKiosque",
         other => panic!("missing fixture function {other}"),
     }
 }
@@ -251,6 +258,17 @@ fn spot(capture: &Capture, parsed: &Value) {
             count(&parsed["rows"], 5);
             count(&parsed["columns"], 5);
             count(&parsed["report"]["pillars"], 5);
+        }
+        "Casier" => {
+            assert_eq!(parsed["kind"], 0);
+            count(&parsed["categories"], 4);
+            assert_eq!(parsed["reports"][0]["kind"], 2);
+            assert_eq!(parsed["reports"][0]["period"]["kind"], 2);
+            assert_eq!(parsed["competencies"][0]["kind"], 3);
+            assert_eq!(parsed["diploma"]["is_cfg"], false);
+            assert_eq!(parsed["requested"][0]["deposit_open"], true);
+            assert_eq!(parsed["requested"][0]["required"], true);
+            count(&parsed["inbox"], 0);
         }
         "CentraleNotifications" => {
             assert_eq!(parsed["count"], if parent { 1 } else { 0 });
@@ -281,6 +299,15 @@ fn spot(capture: &Capture, parsed: &Value) {
             assert_eq!(&parsed["identity"], &Value::Null);
             count(&parsed["guardians"], 0);
         }
+        "ForumPedagogique" => {
+            count(parsed, 1);
+            assert_eq!(parsed[0]["before"], "19:00:00");
+            assert_eq!(parsed[0]["after"], "12:00:00");
+            assert_eq!(parsed[0]["moderation"], "GMF_APriori");
+            assert_eq!(parsed[0]["publication_state"], "EP_Ferme");
+            assert_eq!(parsed[0]["members"], 28);
+            count(&parsed[0]["themes"], 1);
+        }
         "ListeAppreciations"
         | "ListeConvocationsEleve"
         | "ListePaliers"
@@ -310,6 +337,26 @@ fn spot(capture: &Capture, parsed: &Value) {
             assert!(parsed["refresh_error"]
                 .as_str()
                 .is_some_and(|text| !text.is_empty()));
+        }
+        "ListeOffresStages" => {
+            count(parsed, 4);
+            assert_eq!(parsed[0]["head_office"], true);
+            assert_eq!(parsed[0]["activity"]["kind"], 63);
+            count(&parsed[0]["address"]["lines"], 1);
+            assert_eq!(parsed[0]["offers"][0]["days"], 5);
+            assert_eq!(parsed[0]["offers"][0]["filled"], 0);
+            assert_eq!(parsed[0]["offers"][0]["date"], "2026-08-31");
+        }
+        "ListeRechercheDeStage" => {
+            count(parsed, 1);
+            assert_eq!(parsed[0]["can_edit"], false);
+            count(&parsed[0]["step_kinds"], 0);
+        }
+        "ManuelsNumeriques" => {
+            count(parsed, 1);
+            assert_eq!(parsed[0]["title"], "Fixture text");
+            assert_eq!(parsed[0]["has_link"], false);
+            assert_eq!(parsed[0]["supported_actions"], "[0]");
         }
         "MethodeCalculMoyenne" => {
             count(&parsed["formula"]["blocks"], 1);
@@ -433,6 +480,7 @@ fn spot(capture: &Capture, parsed: &Value) {
             assert_eq!(parsed["entries"][0]["starts_at"], "2026-09-21T11:00:00");
             count(&parsed["entries"][0]["entries"][0]["attachments"], 1);
         }
+        "listeRessourceKiosque" | "listeManuelsRessourcesGranulaires" => assert!(parsed.is_null()),
         other => panic!("missing spot assertion for {other}"),
     }
 }
@@ -444,14 +492,7 @@ const PENDING_PARSERS: &[&str] = &[
     "SaisieTAFFaitEleve",
     "GenerationPDF",
     "FichiersExternes",
-    "ManuelsNumeriques",
     "MediaCentre",
-    "listeRessourceKiosque",
-    "listeManuelsRessourcesGranulaires",
-    "ForumPedagogique",
-    "ListeRechercheDeStage",
-    "ListeOffresStages",
-    "Casier",
 ];
 
 #[tokio::test]
@@ -629,6 +670,8 @@ async fn sync_keeps_partial_baselines_and_recovers_committed_notifications() {
         grades.reverse();
         grades.push(grade);
     });
+    let api = Arc::new(FixtureApi::open(&samples.0, Space::Student).unwrap());
+    let repository = Repository::new(account.clone(), cache.clone(), api).unwrap();
     let updated = repository.sync(day).await.unwrap();
     assert!(!updated.changes.is_empty());
     assert!(updated.changes.iter().all(

@@ -8,6 +8,9 @@ use serde_json::Value;
 
 use crate::text::RichText;
 
+mod catalogue;
+pub use catalogue::*;
+
 /// An element named by the server, with an opaque session-scoped ID.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 #[serde(default)]

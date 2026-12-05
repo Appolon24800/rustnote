@@ -1,11 +1,13 @@
 //! Pure conversions from PRONOTE payloads to domain data.
 
 mod account;
+mod catalogue;
 mod communication;
 mod learning;
 mod school;
 
 pub use account::*;
+pub use catalogue::*;
 pub use communication::*;
 pub use learning::*;
 pub use school::*;
