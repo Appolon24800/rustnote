@@ -524,6 +524,9 @@ pub struct Session {
     /// IV of the current stage: zeros until `FonctionParametres` answered.
     iv: [u8; 16],
     order: i64,
+    // Set before an await that can consume an order. Only a verified reply
+    // permits another numbered request on this session.
+    wire_usable: bool,
     credentials: Option<Credentials>,
     login_options: LoginOptions,
     member: Option<Value>,
@@ -564,6 +567,7 @@ impl Session {
             key: md5(b""),
             iv: [0u8; 16],
             order: 1,
+            wire_usable: true,
             credentials: None,
             login_options: LoginOptions::default(),
             member: None,
@@ -666,7 +670,7 @@ impl Session {
 
     /// True once [`Session::login`] succeeded and until [`Session::logout`].
     pub fn is_logged_in(&self) -> bool {
-        self.logged_in
+        self.logged_in && self.wire_usable
     }
 
     /// `identifiantNav` the instance assigned to this session, to pass back
@@ -720,6 +724,17 @@ impl Session {
         credentials: &Credentials,
         options: &LoginOptions,
     ) -> Result<AuthInfo> {
+        if self.order != 3 || !self.wire_usable {
+            self.wire_usable = false;
+            let mut replacement = Self::open_with(self.config.clone(), &self.options).await?;
+            let info = replacement.finish_login(credentials, options).await?;
+            *self = replacement;
+            return Ok(info);
+        }
+        self.finish_login(credentials, options).await
+    }
+
+    async fn finish_login(&mut self, credentials: &Credentials, options: &LoginOptions) -> Result<AuthInfo> {
         let info = self.authenticate(credentials, options).await?;
         self.credentials = Some(credentials.with_mobile_token(info.mobile_token.as_deref()));
         self.login_options = options.clone();
@@ -1048,10 +1063,10 @@ impl Session {
         .with_header("Content-Type", "application/json")
         .for_instance(self.options.allow_insecure_http)
         .following_redirects(false);
+        self.order = order.checked_add(2)
+            .ok_or_else(|| Error::Protocol("request order exhausted".into()))?;
+        self.wire_usable = false;
         let response = self.transport.request(request).await?;
-        // The number is spent whatever the server answered: a retry would
-        // reuse it and end the session.
-        self.order += 2;
         if response.status != 200 {
             return Err(Error::Http {
                 status: response.status,
@@ -1070,7 +1085,9 @@ impl Session {
                     function,
                     status: response.status,
                 })?;
-            return Err(Error::from_server_error(code, "", ""));
+            let error = Error::from_server_error(code, "", "");
+            self.wire_usable = !error.is_session_lost();
+            return Err(error);
         }
         let session = answer.get("session").and_then(Value::as_i64).unwrap_or(0);
         if session != 0 && session != self.attributes.session_id {
@@ -1094,6 +1111,7 @@ impl Session {
         let data_sec = answer.get("dataSec").cloned().unwrap_or(Value::Null);
         let decoded = self.decode_data_sec(&data_sec, cipher)?;
         answer["dataSec"] = decoded;
+        self.wire_usable = true;
         Ok(answer)
     }
 
@@ -1155,6 +1173,13 @@ impl Session {
         if !self.logged_in {
             return Err(Error::AuthFailed("the session is not logged in".into()));
         }
+        if !self.wire_usable {
+            if !request.is_consultation() || self.credentials.is_none() {
+                return Err(Error::SessionExpired);
+            }
+            self.relogin().await?;
+            return self.call_request(&request).await;
+        }
         match self.call_request(&request).await {
             Err(error)
                 if request.is_consultation()
@@ -1184,6 +1209,9 @@ impl Session {
     pub async fn call_detailed_once(&mut self, request: Request) -> Result<Reply> {
         if !self.logged_in {
             return Err(Error::AuthFailed("the session is not logged in".into()));
+        }
+        if !self.wire_usable {
+            return Err(Error::SessionExpired);
         }
         self.call_request(&request).await
     }
@@ -1265,11 +1293,12 @@ impl Session {
     /// Starts over with the stored credentials: new espace page, new
     /// `FonctionParametres`, new authentication.
     async fn relogin(&mut self) -> Result<()> {
-        let credentials = self.credentials.clone().ok_or(Error::SessionExpired)?;
-        let options = self.login_options.clone();
-        self.handshake().await?;
-        self.authenticate(&credentials, &options).await?;
-        self.logged_in = true;
+        self.wire_usable = false;
+        let credentials = self.credentials.as_ref().ok_or(Error::SessionExpired)?;
+        let mut replacement = Self::open_with(self.config.clone(), &self.options).await?;
+        replacement.member = self.member.clone();
+        replacement.finish_login(credentials, &self.login_options).await?;
+        *self = replacement;
         Ok(())
     }
 
@@ -1290,7 +1319,7 @@ impl Session {
     /// neither a signature nor data, as both mobile clients send it. A
     /// session the server already forgot counts as logged out.
     pub async fn logout(mut self) -> Result<()> {
-        if !self.logged_in {
+        if !self.is_logged_in() {
             return Ok(());
         }
         match self.call_raw("SaisieDeconnexion", None).await {
@@ -2304,6 +2333,7 @@ mod tests {
             key,
             iv,
             order: 1,
+            wire_usable: true,
             credentials: None,
             login_options: LoginOptions::default(),
             member: None,
@@ -2414,6 +2444,54 @@ mod tests {
             only_encrypt.decode_data_sec(&json!(5), None),
             Err(Error::Protocol(_))
         ));
+    }
+
+    struct DelayedWrite(Arc<MockTransport>);
+
+    #[async_trait::async_trait]
+    impl Transport for DelayedWrite {
+        async fn request(&self, request: HttpRequest) -> Result<crate::transport::Response> {
+            let write = serde_json::from_slice::<Value>(&request.body)
+                .is_ok_and(|value| value["id"] == "SaisieMessage");
+            let reply = self.0.request(request).await?;
+            if write {
+                std::future::pending::<()>().await;
+            }
+            Ok(reply)
+        }
+
+        fn cookie_header(&self, url: &Url) -> Option<String> { self.0.cookie_header(url) }
+        fn set_cookie(&self, url: &Url, name: &str, value: &str) { self.0.set_cookie(url, name, value); }
+        fn clear_cookies(&self) { self.0.clear_cookies(); }
+    }
+
+    #[tokio::test]
+    async fn cancellation_spends_the_order_and_failed_relogin_keeps_old_state_invalid() {
+        let fake = Fake::new("", false, false);
+        let transport = new_transport();
+        let mut session = logged(&fake, &transport).await;
+        session.transport = Arc::new(DelayedWrite(transport.clone()));
+        let order = session.order;
+        let old_id = session.attributes().session_id;
+        {
+            let pending = session.call_detailed_once(Request::general("SaisieMessage", json!({})));
+            tokio::pin!(pending);
+            tokio::select! {
+                biased;
+                _ = &mut pending => panic!("write should be waiting for its reply"),
+                _ = std::future::ready(()) => {}
+            }
+        }
+        assert_eq!(fake.functions().last().unwrap(), "SaisieMessage");
+        assert_eq!(session.order, order + 2);
+        assert!(!session.is_logged_in());
+        let count = transport.request_count();
+        assert_eq!(session.call_once(Request::general("SaisieMessage", json!({}))).await, Err(Error::SessionExpired));
+        assert_eq!(transport.request_count(), count);
+        fake.edit(|state| state.refuse_access = Some(5));
+        assert!(session.call(Request::general("PageMenus", json!({}))).await.is_err());
+        assert_eq!(session.attributes().session_id, old_id);
+        assert!(!session.is_logged_in());
     }
 
     #[test]
