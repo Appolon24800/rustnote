@@ -349,6 +349,9 @@ pub struct SessionOptions {
     /// token logins on such instances, and for password logins that do not
     /// come from an ENT.
     pub bypass_cas: bool,
+    /// Allow cleartext requests to this instance. This is unsafe: a network
+    /// observer can read or change credentials and session data. Defaults to false.
+    pub allow_insecure_http: bool,
 }
 
 /// Options of [`Session::login_with`].
@@ -507,6 +510,7 @@ impl Session {
     /// Opens a session with the settings of [`Session::open`] plus
     /// `options` (client identifier, ENT bypass).
     pub async fn open_with(config: SessionConfig, options: &SessionOptions) -> Result<Session> {
+        crate::transport::validate_http_url(&config.url, options.allow_insecure_http)?;
         let root = instance_root(&config.url)?;
         let mut session = Session {
             attributes: SessionAttributes::default(),
@@ -547,9 +551,8 @@ impl Session {
             .map_err(|e| Error::Protocol(format!("bad espace page URL: {e}")))?;
         let response = self
             .transport
-            .request(HttpRequest::get(url))
-            .await
-            .map_err(|e| Error::Transport(format!("loading the espace page: {e}")))?;
+            .request(HttpRequest::get(url).for_instance(self.options.allow_insecure_http))
+            .await?;
         if response.status != 200 {
             return Err(Error::Http {
                 status: response.status,
@@ -1004,7 +1007,9 @@ impl Session {
             serde_json::to_vec(&body)
                 .map_err(|e| Error::Protocol(format!("cannot serialise the request: {e}")))?,
         )
-        .with_header("Content-Type", "application/json");
+        .with_header("Content-Type", "application/json")
+        .for_instance(self.options.allow_insecure_http)
+        .following_redirects(false);
         let response = self.transport.request(request).await?;
         // The number is spent whatever the server answered: a retry would
         // reuse it and end the session.
@@ -1271,7 +1276,10 @@ impl Session {
             .root
             .join(url)
             .map_err(|e| Error::Protocol(format!("bad file URL `{url}`: {e}")))?;
-        let response = self.transport.request(HttpRequest::get(url)).await?;
+        let response = self
+            .transport
+            .request(HttpRequest::get(url).for_instance(self.options.allow_insecure_http))
+            .await?;
         if response.status != 200 {
             return Err(Error::Http {
                 status: response.status,
@@ -1845,6 +1853,7 @@ mod tests {
             &SessionOptions {
                 client_identifier: Some("IDNAV-7".into()),
                 bypass_cas: true,
+                ..SessionOptions::default()
             },
         )
         .await

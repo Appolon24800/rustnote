@@ -1,5 +1,17 @@
 # Transport
 
+## HTTP policy
+
+The transport defaults to HTTPS and validates every redirect target. Protocol
+POSTs do not follow redirects. The espace page follows redirects within its
+origin. Automatic referrers and HTTP retries are disabled. The default connect
+deadline is 20 seconds, and the 60-second request deadline covers all redirect
+hops and the response body. The default redirect limit is 10.
+
+`SessionOptions::allow_insecure_http` is an unsafe opt-in for a specific
+cleartext instance. It allows a network observer to read or change credentials
+and session data. HTTPS redirects cannot downgrade to HTTP.
+
 ## Open a session
 
 1. Keep one HTTP cookie jar per session. The official shell discovers spaces

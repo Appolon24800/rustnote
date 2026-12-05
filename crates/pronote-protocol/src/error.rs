@@ -10,6 +10,14 @@ pub enum Error {
     #[error("network error: {0}")]
     Transport(String),
 
+    /// The request would go to a destination forbidden by its transport policy.
+    #[error("request destination is not allowed")]
+    UnsafeDestination,
+
+    /// The server exceeded the request's redirect limit.
+    #[error("too many HTTP redirects")]
+    RedirectLimit,
+
     /// The server answered HTTP with a non-success status.
     #[error("http {status}: {body}")]
     Http { status: u16, body: String },

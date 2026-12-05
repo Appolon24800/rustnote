@@ -4,16 +4,15 @@
 //! ENT login are sent with the session's first request. Tests use a transport
 //! that replays canned responses.
 //!
-//! * [`ReqwestTransport`] talks to real instances over rustls. It holds two
-//!   clients that share one cookie jar: one follows redirects, one does not, so
-//!   the redirect policy can be chosen per request.
+//! * [`ReqwestTransport`] talks to real instances over rustls. It checks
+//!   each redirect before making the next request.
 //! * [`MockTransport`] answers from a queue of canned replies or from closures
 //!   matched on the request, stores cookies, and can replay redirect chains.
 
 use std::collections::VecDeque;
 use std::fmt;
 use std::sync::{Arc, Mutex};
-use std::time::{Duration, SystemTime, UNIX_EPOCH};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use async_trait::async_trait;
 use url::Url;
@@ -52,6 +51,8 @@ pub struct Request {
     /// Follow 3xx redirects automatically. Disable to observe a redirect
     /// target, which the CAS flows need.
     pub follow_redirects: bool,
+    allow_http: bool,
+    same_origin_only: bool,
 }
 
 impl Request {
@@ -62,6 +63,8 @@ impl Request {
             headers: Vec::new(),
             body: Vec::new(),
             follow_redirects: true,
+            allow_http: false,
+            same_origin_only: false,
         }
     }
 
@@ -72,6 +75,8 @@ impl Request {
             headers: Vec::new(),
             body: body.into(),
             follow_redirects: true,
+            allow_http: false,
+            same_origin_only: false,
         }
     }
 
@@ -87,12 +92,59 @@ impl Request {
         self
     }
 
+    pub(crate) fn for_instance(mut self, allow_http: bool) -> Self {
+        self.allow_http = allow_http;
+        self.same_origin_only = true;
+        self
+    }
+
+    fn redirect(&mut self, status: u16, location: &str) -> Result<()> {
+        let target = self
+            .url
+            .join(location)
+            .map_err(|_| Error::UnsafeDestination)?;
+        validate_http_url(&target, self.allow_http && self.url.scheme() == "http")?;
+        let same_origin = self.url.origin() == target.origin();
+        if !same_origin && (self.same_origin_only || matches!(status, 307 | 308)) {
+            return Err(Error::UnsafeDestination);
+        }
+        let drop_body = !same_origin
+            || status == 303
+            || (matches!(status, 301 | 302) && self.method == Method::Post);
+        if drop_body {
+            self.method = Method::Get;
+            self.body.clear();
+            self.headers.retain(|(name, _)| {
+                !name.to_ascii_lowercase().starts_with("content-")
+                    && !name.eq_ignore_ascii_case("transfer-encoding")
+            });
+        }
+        if !same_origin {
+            // Caller-provided headers may carry application credentials.
+            self.headers.clear();
+        }
+        self.url = target;
+        Ok(())
+    }
+
     /// Value of the first header with that name, if any.
     pub fn header(&self, name: &str) -> Option<&str> {
         self.headers
             .iter()
             .find(|(k, _)| k.eq_ignore_ascii_case(name))
             .map(|(_, v)| v.as_str())
+    }
+}
+
+pub(crate) fn validate_http_url(url: &Url, allow_http: bool) -> Result<()> {
+    if (url.scheme() == "https" || (allow_http && url.scheme() == "http"))
+        && url.has_host()
+        && url.username().is_empty()
+        && url.password().is_none()
+    {
+        Ok(())
+    } else {
+        Err(Error::UnsafeDestination)
     }
 }
 
@@ -386,8 +438,9 @@ impl reqwest::cookie::CookieStore for CookieJar {
 /// request, stores cookies in its jar and applies the timeout given to the
 /// builder (60 seconds by default).
 pub struct ReqwestTransport {
-    following: reqwest::Client,
-    manual: reqwest::Client,
+    client: reqwest::Client,
+    timeout: Duration,
+    max_redirects: usize,
     jar: Arc<CookieJar>,
     user_agent: String,
     accept_language: Option<String>,
@@ -434,13 +487,13 @@ impl ReqwestTransportBuilder {
         self
     }
 
-    /// Limits the whole request, redirects included. `None` removes the limit.
+    /// Limits the whole request, redirects included. `None` restores the default.
     pub fn timeout(mut self, timeout: Option<Duration>) -> Self {
         self.timeout = timeout;
         self
     }
 
-    /// Limits the connection establishment.
+    /// Limits connection establishment. `None` restores the default.
     pub fn connect_timeout(mut self, timeout: Option<Duration>) -> Self {
         self.connect_timeout = timeout;
         self
@@ -455,25 +508,18 @@ impl ReqwestTransportBuilder {
     /// Builds the transport. Fails when the TLS backend cannot start.
     pub fn build(self) -> Result<ReqwestTransport> {
         let jar = Arc::new(CookieJar::new());
-        let base = |redirect: reqwest::redirect::Policy| {
-            let mut builder = reqwest::Client::builder()
-                .cookie_provider(jar.clone())
-                .redirect(redirect);
-            if let Some(timeout) = self.timeout {
-                builder = builder.timeout(timeout);
-            }
-            if let Some(timeout) = self.connect_timeout {
-                builder = builder.connect_timeout(timeout);
-            }
-            builder.build()
-        };
-        let following = base(reqwest::redirect::Policy::limited(self.max_redirects))
-            .map_err(|e| Error::Transport(format!("cannot build the HTTP client: {e}")))?;
-        let manual = base(reqwest::redirect::Policy::none())
-            .map_err(|e| Error::Transport(format!("cannot build the HTTP client: {e}")))?;
+        let client = reqwest::Client::builder()
+            .cookie_provider(jar.clone())
+            .redirect(reqwest::redirect::Policy::none())
+            .referer(false)
+            .retry(reqwest::retry::never())
+            .connect_timeout(self.connect_timeout.unwrap_or(Duration::from_secs(20)))
+            .build()
+            .map_err(|_| Error::Transport("cannot build the HTTP client".into()))?;
         Ok(ReqwestTransport {
-            following,
-            manual,
+            client,
+            timeout: self.timeout.unwrap_or(Duration::from_secs(60)),
+            max_redirects: self.max_redirects,
             jar,
             user_agent: self.user_agent,
             accept_language: self.accept_language,
@@ -507,32 +553,54 @@ impl ReqwestTransport {
 
 #[async_trait]
 impl Transport for ReqwestTransport {
-    async fn request(&self, request: Request) -> Result<Response> {
-        let client = if request.follow_redirects {
-            &self.following
-        } else {
-            &self.manual
+    async fn request(&self, mut request: Request) -> Result<Response> {
+        validate_http_url(&request.url, request.allow_http)?;
+        let start = Instant::now();
+        let mut redirects = 0;
+        let response = loop {
+            let time_left = self
+                .timeout
+                .checked_sub(start.elapsed())
+                .filter(|time| !time.is_zero())
+                .ok_or_else(|| Error::Transport("request timed out".into()))?;
+            let method = match request.method {
+                Method::Get => reqwest::Method::GET,
+                Method::Post => reqwest::Method::POST,
+            };
+            let mut builder = self
+                .client
+                .request(method, request.url.clone())
+                .timeout(time_left)
+                .header(reqwest::header::USER_AGENT, &self.user_agent);
+            if let Some(language) = &self.accept_language {
+                builder = builder.header(reqwest::header::ACCEPT_LANGUAGE, language);
+            }
+            for (name, value) in &request.headers {
+                builder = builder.header(name.as_str(), value.as_str());
+            }
+            if !request.body.is_empty() {
+                builder = builder.body(request.body.clone());
+            }
+            let response = builder.send().await.map_err(network_error)?;
+            let status = response.status().as_u16();
+            if !request.follow_redirects || !is_redirect(status) {
+                break response;
+            }
+            let mut locations = response.headers().get_all(reqwest::header::LOCATION).iter();
+            let location = locations
+                .next()
+                .and_then(|value| value.to_str().ok())
+                .filter(|value| !value.trim().is_empty())
+                .ok_or(Error::UnsafeDestination)?;
+            if locations.next().is_some() {
+                return Err(Error::UnsafeDestination);
+            }
+            if redirects >= self.max_redirects {
+                return Err(Error::RedirectLimit);
+            }
+            request.redirect(status, location)?;
+            redirects += 1;
         };
-        let method = match request.method {
-            Method::Get => reqwest::Method::GET,
-            Method::Post => reqwest::Method::POST,
-        };
-        let line = format!("{method} {}", request.url);
-        let mut builder = client.request(method, request.url.clone());
-        builder = builder.header(reqwest::header::USER_AGENT, &self.user_agent);
-        if let Some(language) = &self.accept_language {
-            builder = builder.header(reqwest::header::ACCEPT_LANGUAGE, language);
-        }
-        for (name, value) in &request.headers {
-            builder = builder.header(name.as_str(), value.as_str());
-        }
-        if !request.body.is_empty() {
-            builder = builder.body(request.body.clone());
-        }
-        let response = builder
-            .send()
-            .await
-            .map_err(|e| Error::Transport(format!("{line}: {e}")))?;
         let status = response.status().as_u16();
         let final_url = response.url().clone();
         let headers = response
@@ -545,10 +613,7 @@ impl Transport for ReqwestTransport {
                 )
             })
             .collect();
-        let body = response
-            .bytes()
-            .await
-            .map_err(|e| Error::Transport(format!("reading {}: {e}", request.url)))?;
+        let body = response.bytes().await.map_err(network_error)?;
         Ok(Response {
             status,
             headers,
@@ -568,6 +633,19 @@ impl Transport for ReqwestTransport {
     fn clear_cookies(&self) {
         self.jar.clear();
     }
+}
+
+fn network_error(error: reqwest::Error) -> Error {
+    let reason = if error.is_timeout() {
+        "request timed out"
+    } else if error.is_connect() {
+        "connection failed"
+    } else if error.is_body() || error.is_decode() {
+        "response body could not be read"
+    } else {
+        "request failed"
+    };
+    Error::Transport(reason.into())
 }
 
 /// One canned answer of a [`MockTransport`].
@@ -813,61 +891,35 @@ fn is_redirect(status: u16) -> bool {
 impl Transport for MockTransport {
     async fn request(&self, request: Request) -> Result<Response> {
         const MAX_HOPS: usize = 10;
-        let mut current = request.clone();
+        validate_http_url(&request.url, request.allow_http)?;
+        let mut current = request;
         let mut redirects = 0;
-        let mut is_top_level = true;
         let reply = loop {
-            // Cookies known for this hop are added to what the caller set.
-            let extra = self.cookie_header(&current.url);
-            if let Some(extra) = extra {
-                let mut merged = current.headers.clone();
-                if let Some(existing) = merged
-                    .iter_mut()
-                    .find(|(k, _)| k.eq_ignore_ascii_case("Cookie"))
-                {
-                    existing.1 = format!("{}; {extra}", existing.1);
-                } else {
-                    merged.push(("Cookie".to_owned(), extra));
+            let mut sent = current.clone();
+            if sent.header("Cookie").is_none() {
+                if let Some(cookies) = self.cookie_header(&sent.url) {
+                    sent.headers.push(("Cookie".to_owned(), cookies));
                 }
-                current.headers = merged;
             }
-            self.record(current.clone());
-            let reply = self.answer(&current, is_top_level);
-            is_top_level = false;
-            self.store_cookies(&current.url, &reply);
-            let location = reply.header("Location").map(str::to_owned);
-            if !(current.follow_redirects && is_redirect(reply.status)) {
+            self.record(sent.clone());
+            let reply = self.answer(&sent, redirects == 0);
+            self.store_cookies(&sent.url, &reply);
+            if !current.follow_redirects || !is_redirect(reply.status) {
                 break reply;
             }
-            // A redirect without a usable target ends the chain.
-            let Some(location) = location.and_then(|l| current.url.join(&l).ok()) else {
-                break reply;
-            };
+            let mut locations = reply.headers_named("Location");
+            let location = locations
+                .next()
+                .filter(|value| !value.trim().is_empty())
+                .ok_or(Error::UnsafeDestination)?;
+            if locations.next().is_some() {
+                return Err(Error::UnsafeDestination);
+            }
+            if redirects >= MAX_HOPS {
+                return Err(Error::RedirectLimit);
+            }
+            current.redirect(reply.status, location)?;
             redirects += 1;
-            if redirects > MAX_HOPS {
-                break reply;
-            }
-            // A 303, and a 301 or 302 answer to a POST, turn into a GET.
-            let method = if reply.status == 303
-                || (matches!(reply.status, 301 | 302) && current.method == Method::Post)
-            {
-                Method::Get
-            } else {
-                current.method
-            };
-            let body = if method == Method::Get {
-                Vec::new()
-            } else {
-                current.body.clone()
-            };
-            current = Request {
-                method,
-                url: location,
-                // Hop headers start clean; the transport adds cookies again.
-                headers: Vec::new(),
-                body,
-                follow_redirects: true,
-            };
         };
         let final_url = reply
             .final_url
@@ -909,6 +961,47 @@ mod tests {
 
     fn url(text: &str) -> Url {
         Url::parse(text).unwrap()
+    }
+
+    #[test]
+    fn redirect_checks_destination_before_reusing_a_request() {
+        let start = url("https://school.example/pronote/");
+        for status in [307, 308] {
+            for target in ["https://other.example/", "http://school.example/"] {
+                let mut request = Request::post(start.clone(), b"payload");
+                assert_eq!(
+                    request.redirect(status, target),
+                    Err(Error::UnsafeDestination)
+                );
+                assert_eq!(request.url, start);
+            }
+        }
+        let mut request = Request::post(start, b"payload")
+            .with_header("Authorization", "private")
+            .with_header("Cookie", "private=1");
+        request.redirect(303, "https://other.example/").unwrap();
+        assert_eq!(request.method, Method::Get);
+        assert!(request.body.is_empty());
+        assert!(request.headers.is_empty());
+    }
+
+    #[tokio::test]
+    async fn http_requires_explicit_instance_opt_in() {
+        let transport = MockTransport::new();
+        let http = url("http://school.example/pronote/");
+        assert!(matches!(
+            transport
+                .request(Request::post(http.clone(), b"payload"))
+                .await,
+            Err(Error::UnsafeDestination)
+        ));
+        assert_eq!(transport.request_count(), 0);
+        transport.push(MockReply::status(200));
+        transport
+            .request(Request::post(http, b"payload").for_instance(true))
+            .await
+            .unwrap();
+        assert_eq!(transport.request_count(), 1);
     }
 
     #[test]
