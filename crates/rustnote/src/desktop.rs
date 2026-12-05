@@ -14,8 +14,16 @@ pub fn desktop_main() -> ExitCode {
         .and_then(|p| args.get(p + 1).cloned())
     {
         let dir = PathBuf::from(dir);
-        let shots = crate::app::preview_pages();
-        return match crate::preview::screenshot_all(&dir, &shots, crate::app::prepare_preview) {
+        let result = if std::env::var("RUSTNOTE_DEMO").as_deref() == Ok("1") {
+            crate::preview::screenshot_live(&dir)
+        } else {
+            crate::preview::screenshot_all(
+                &dir,
+                &crate::app::preview_pages(),
+                crate::app::prepare_preview,
+            )
+        };
+        return match result {
             Ok(()) => ExitCode::SUCCESS,
             Err(e) => {
                 eprintln!("screenshot failed: {e:#}");
