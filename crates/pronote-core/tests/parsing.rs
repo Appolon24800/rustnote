@@ -127,7 +127,7 @@ fn renders_headings_nested_lists_quotes_and_tables() {
     assert!(rows[0][0].header);
     assert_eq!(rows[0][0].columns, 2);
     assert_eq!(rows[1][1].rows, 2);
-    assert_eq!(value.plain_text(), "Title\n5. First\n  - Nested\n6. Second\n> Quote\n> Second paragraph\nHeading\nA\tB\nC\n a\n  b \n");
+    assert_eq!(value.plain_text(), "Title\n5. First\n  - Nested\n6. Second\n> Quote\n> Second paragraph\nHeading\t\nA\tB\nC\t\n a\n  b \n");
 }
 
 #[test]
@@ -167,11 +167,129 @@ fn missing_and_malformed_fields_do_not_produce_spurious_rows() {
         assert!(parse::appointments(&value).items.is_empty());
         assert!(parse::establishments(&value).is_empty());
     }
-    assert!(
-        parse::homework(&json!({"ListeTravauxAFaire": {"_T": 24, "V": [null, 1, "wrong"]}}))
-            .is_empty()
-    );
+    assert!(parse::homework(
+        &json!({"ListeTravauxAFaire": {"_T": 24, "V": [null, 1, "wrong", {}]}})
+    )
+    .is_empty());
     assert!(parse::timetable(&json!({"ListeCours": {"N": "wrong"}}))
         .lessons
         .is_empty());
+}
+
+#[test]
+fn renders_plain_and_typed_fields_without_guessing_from_punctuation() {
+    let literal = "A &amp; B\n<word> remains";
+    let homework = parse::homework(&json!({"ListeTravauxAFaire": [
+        {"N": "plain", "descriptif": literal, "duree": 18.5},
+        {"N": "rich", "descriptif": {"_T": 21, "V": "<p>A &amp; B</p>"}, "avecMiseEnForme": false}
+    ]}));
+    assert_eq!(homework[0].description.plain_text(), literal);
+    assert_eq!(homework[0].duration, Some(18.5));
+    assert_eq!(homework[0].done, None);
+    assert_eq!(homework[1].description.plain_text(), "A & B");
+    let messages = parse::messages(&json!({"listeMessages": [
+        {"N": "plain", "contenu": literal, "estHTML": false},
+        {"N": "html", "contenu": "<p>A &amp; B</p>", "estHTML": true,
+         "listeDocumentsJoints": [{"N": "file", "L": "Paper.pdf", "G": 1}]}
+    ]}));
+    assert_eq!(messages.items[0].body.plain_text(), literal);
+    assert_eq!(messages.items[1].body.plain_text(), "A & B");
+    assert_eq!(
+        messages.items[1].attachments[0].reference.label,
+        "Paper.pdf"
+    );
+}
+
+#[test]
+fn applies_slot_grid_only_when_the_lesson_has_no_explicit_end() {
+    let mut timetable = parse::timetable(&json!({"ListeCours": [
+        {"N": "grid", "DateDuCours": "21/09/2026 08:00:00", "place": 0, "duree": 2},
+        {"N": "explicit", "DateDuCours": "22/09/2026 08:00:00", "DateDuCoursFin": "22/09/2026 08:55:00",
+         "place": 3, "duree": 2, "listeVisios": {"_T": 24, "V": [{"libelleLien": "Meeting", "url": "https://school.invalid/meeting"}]}},
+        {"N": "unknown", "DateDuCours": "23/09/2026 08:00:00", "place": 6, "duree": 7},
+        {"N": "invalid", "DateDuCours": "24/09/2026 08:00:00", "place": -1, "duree": 1}
+    ]}));
+    let slots = parse::slot_boundaries(&json!({"General": {
+        "ListeHeures": {"_T": 24, "V": [{"L": "08h00"}, {"L": "08h30"}, {"L": "09h00"}]},
+        "ListeHeuresFin": {"_T": 24, "V": [{"L": "08h25"}, {"L": "08h50"}, {"L": "09h25"}]}
+    }}));
+    parse::apply_slot_boundaries(&mut timetable, slots, Some(3));
+    let end = |index: usize| timetable.lessons[index].ends_at.map(|date| date.time());
+    assert_eq!(end(0), NaiveTime::from_hms_opt(8, 50, 0));
+    assert_eq!(end(1), NaiveTime::from_hms_opt(8, 55, 0));
+    assert!(end(2).is_none());
+    assert!(end(3).is_none());
+    assert_eq!(
+        timetable.lessons[1].meetings[0].label.as_deref(),
+        Some("Meeting")
+    );
+    assert!(!timetable.lessons[1].online);
+}
+
+#[test]
+fn overall_averages_require_two_nonempty_values() {
+    let grades = parse::grades(&json!({"moyGenerale": "0", "moyGeneraleClasse": ""}));
+    assert!(grades.overall.student_and_class().is_none());
+    let grades = parse::grades(&json!({"moyGenerale": "0", "moyGeneraleClasse": "12"}));
+    assert_eq!(grades.overall.student_and_class().unwrap().0.raw, "0");
+}
+
+#[test]
+fn resolves_safe_images_and_links_and_preserves_image_only_content() {
+    let mut content = RichText::from_html(concat!(
+        "<p><br><img src=''></p><table><tr><td></td></tr></table>",
+        "<p><img src='image.png'><img src='tel:123'><img src='//other.invalid/image.png'>",
+        "<a href='mailto:test@example.invalid'>Message</a></p>",
+        "<pre> A<script>ignore</script><br> B </pre>"
+    ));
+    content.resolve_urls(
+        &url::Url::parse("https://school.invalid/pronote/mobile.eleve.html").unwrap(),
+    );
+    assert_eq!(content.blocks.len(), 2);
+    let Block::Paragraph(runs) = &content.blocks[0] else {
+        panic!("paragraph expected");
+    };
+    assert_eq!(
+        runs[0].image.as_deref(),
+        Some("https://school.invalid/pronote/image.png")
+    );
+    assert!(runs[1].image.is_none() && runs[2].image.is_none());
+    assert_eq!(runs[3].link.as_deref(), Some("mailto:test@example.invalid"));
+    assert_eq!(content.blocks[1], Block::Preformatted(" A\n B ".into()));
+    assert_eq!(RichText::from_html("<img src='photo.png'>").blocks.len(), 1);
+}
+#[test]
+fn shared_services_keep_class_group_and_child_services() {
+    let rows = parse::services(&json!({"services": {"_T": 24, "V": [
+        {},
+        {"L": "Mathematics", "classe": {"L": "Year 8"}, "services": [
+            {"N": "service", "L": "Geometry", "groupe": {"L": "Group 2"}}
+        ]}
+    ]}}));
+    assert_eq!(rows.len(), 1);
+    assert_eq!(rows[0].class.as_ref().unwrap().reference.label, "Year 8");
+    let nested = &rows[0].services[0];
+    assert_eq!(nested.subject.reference.id, "service");
+    assert_eq!(
+        nested.group_context.as_ref().unwrap().reference.label,
+        "Group 2"
+    );
+}
+
+#[test]
+fn plain_table_keeps_caption_style_and_spanning_columns() {
+    let text = RichText::from_html(concat!(
+        "<table><caption>Caption</caption><thead style='color: red'>",
+        "<tr><th colspan='3'>Heading</th></tr></thead>",
+        "<tbody><tr><td rowspan='2'>A</td><td>B</td><td rowspan='2'>C</td></tr>",
+        "<tr><td colspan='invalid'>D</td></tr></tbody></table>"
+    ));
+    assert_eq!(text.plain_text(), "Caption\nHeading\t\t\nA\tB\tC\n\tD\t");
+    let Block::Table(rows) = &text.blocks[1] else {
+        panic!("expected table");
+    };
+    let Block::Paragraph(runs) = &rows[0][0].blocks[0] else {
+        panic!("expected heading text");
+    };
+    assert_eq!(runs[0].style.colour.as_deref(), Some("red"));
 }

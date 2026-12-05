@@ -56,7 +56,7 @@ impl FixtureApi {
             .filter(|line| !line.trim().is_empty())
             .map(|line| serde_json::from_str::<Capture>(line).map_err(fixture_json))
             .collect::<Result<Vec<_>, _>>()?;
-        let user = read(
+        let mut user = read(
             &directory,
             match space {
                 Space::Parent => "ParametresUtilisateur_parent",
@@ -68,6 +68,20 @@ impl FixtureApi {
                 }
             },
         )?;
+        // The redactor replaces both pupils' names with the same label. Give the
+        // replay roster distinct synthetic names; never alter their wire references.
+        if let Some(children) = user["ressource"]["listeRessources"].as_array_mut() {
+            for child in children {
+                if child["L"] == "Fixture text" {
+                    if let Some(position) = child["P"].as_i64() {
+                        child["L"] = json!(format!("Fixture pupil {position}"));
+                    }
+                }
+                fixture_period_labels(child);
+            }
+        } else {
+            fixture_period_labels(&mut user["ressource"]);
+        }
         Ok(Self {
             directory,
             index,
@@ -124,6 +138,20 @@ impl FixtureApi {
     }
 }
 
+fn fixture_period_labels(resource: &mut Value) {
+    if let Some(maps) = resource["listeOngletsPourPeriodes"]["V"].as_array_mut() {
+        for map in maps {
+            if let Some(periods) = map["listePeriodes"]["V"].as_array_mut() {
+                for (index, period) in periods.iter_mut().enumerate() {
+                    if period["L"] == "Fixture text" {
+                        period["L"] = json!(format!("Fixture period {}", index + 1));
+                    }
+                }
+            }
+        }
+    }
+}
+
 fn read(directory: &Path, name: &str) -> Result<Value, Error> {
     if name.is_empty()
         || !name
@@ -146,6 +174,15 @@ fn fixture_json(error: serde_json::Error) -> Error {
 
 #[async_trait]
 impl PronoteApi for FixtureApi {
+    async fn call_once_at_generation(
+        &self,
+        generation: u64,
+        request: Request,
+        member: Option<&Reference>,
+    ) -> Result<Value, Error> {
+        self.call_at_generation(generation, request, member).await
+    }
+
     async fn call(&self, request: Request, member: Option<&Reference>) -> Result<Value, Error> {
         self.calls.fetch_add(1, Ordering::Relaxed);
         if self.space == Space::Parent && request.onglet.is_some() && member.is_none() {
@@ -204,20 +241,25 @@ pub fn parse_capture(function: &str, tab: Option<u32>, payload: &Value) -> Resul
     }
     let data = match function {
         "BulletinCompetences" => output!(competency_report),
+        "Casier" => output!(document_inbox),
         "CentraleNotifications" => output!(notification_centre),
         "DernieresEvaluations" => output!(evaluations),
         "DernieresNotes" => output!(grades),
         "DetailEvaluationsCompetences" => output!(evaluation_details),
         "FicheEleve" => output!(student_record),
+        "ForumPedagogique" => output!(forum_topics),
         "ListeAppreciations" => output!(appreciations),
         "ListeConvocationsEleve" => output!(convocations),
         "ListeMessagerie" => output!(discussions),
         "ListeMessages" => output!(messages),
+        "ListeOffresStages" => output!(internship_companies),
         "ListePaliers" => output!(frameworks),
         "ListePeriodes" => output!(periods),
+        "ListeRechercheDeStage" => output!(internship_search_sessions),
         "ListeServices" => output!(services),
         "ListeTousLesThemes" => output!(themes),
         "ListeTousPiliersDeCompetence" => output!(pillars),
+        "ManuelsNumeriques" => output!(digital_textbooks),
         "MethodeCalculMoyenne" => output!(average_formula),
         "Navigation" => Ok(json!({})),
         "PageAccueil" => output!(home),
@@ -237,6 +279,8 @@ pub fn parse_capture(function: &str, tab: Option<u32>, payload: &Value) -> Resul
         "PreferenceMessagerie" => output!(messaging_preferences),
         "RDV" => output!(appointments),
         "RessourceEDT" => output!(timetable_resources),
+        "listeManuelsRessourcesGranulaires" => output!(granular_textbook_resources),
+        "listeRessourceKiosque" => output!(kiosk_basket),
         _ => return Err(Error::Unsupported(format!("no parser for {function}"))),
     };
     data.map_err(fixture_json)

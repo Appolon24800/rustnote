@@ -22,19 +22,18 @@ fn lesson(v: &Value) -> Lesson {
     let status_label = string(&v["Statut"]);
     let cancelled = any_flag(v, &["estAnnule", "CoursAnnule"]);
     let modified = any_flag(v, &["estModifie", "coursModifie", "estDeplace"]);
-    let online =
-        any_flag(v, &["estADistance", "aDistance", "estEnVisio"]) || typed(&v["visio"]).is_object();
+    let online = flag(&v["aDistance"]);
     let status = match (cancelled, modified, online, status_label.as_deref()) {
         (true, _, _, _) => LessonStatus::Cancelled,
         (_, true, _, _) => LessonStatus::Modified,
         (_, _, true, _) => LessonStatus::Online,
-        (_, _, _, Some(label)) if !label.is_empty() => LessonStatus::Other(label.into()),
+        (_, _, _, Some(label)) if !label.is_empty() => LessonStatus::Notice(label.into()),
         _ => LessonStatus::Normal,
     };
     Lesson {
         reference: reference(v),
         starts_at: datetime(&v["DateDuCours"]),
-        ends_at: datetime(choose(v, &["DateFin", "DateFinCours"])),
+        ends_at: datetime(&v["DateDuCoursFin"]),
         slot: integer(&v["place"]),
         slot_count: integer(&v["duree"]),
         colour: string(&v["CouleurFond"]),
@@ -48,11 +47,27 @@ fn lesson(v: &Value) -> Lesson {
         cancelled,
         modified,
         online,
+        meetings: rows(&v["listeVisios"], meeting),
+        replacement: integer(&v["G"]) == Some(2),
         status_flags: flags(v, |key| key.starts_with("est") || key.starts_with("avec")),
         log: optional(&v["cahierDeTextes"], reference),
         log_categories: refs(&typed(&v["cahierDeTextes"])["originesCategorie"]),
         has_content: flag(&v["AvecCdT"]),
         has_homework: flag(&v["AvecTafPublie"]),
+        detail_key: None,
+        action: optional(
+            &v["cahierDeTextes"],
+            crate::repository::ActionHandle::unbound,
+        ),
+    }
+}
+
+pub(super) fn meeting(v: &Value) -> VideoMeeting {
+    VideoMeeting {
+        reference: reference(v),
+        label: string(&v["libelleLien"]),
+        url: string(&v["url"]),
+        comment: string(&v["commentaire"]),
     }
 }
 
@@ -72,7 +87,11 @@ fn timetable_day(v: &Value) -> TimetableDay {
         cycle_day: integer(&v["jourCycle"]),
         week: integer(&v["numeroSemaine"]),
         lunch: optional(&typed(&v["DP"])["midi"], |marker| TimetableMarker {
-            icon: string(&marker["icone"]),
+            icon: optional(&marker["icone"], |icon| MarkerIcon {
+                text: string(&icon["text"]),
+                check: boolean(&icon["check"]),
+                delete: boolean(&icon["delete"]),
+            }),
             hint: string(&marker["hint"]),
         }),
         details: v.clone(),
@@ -94,7 +113,59 @@ pub fn timetable(v: &Value) -> Timetable {
         breaks: rows(&v["recreations"], school_break),
         grid_preferences: data(&v["prefsGrille"]),
         attendance_overlay: rows(&typed(&v["absences"])["joursCycle"], timetable_day),
+        slots: Vec::new(),
     }
+}
+
+/// Reads slot bounds from the instance calendar. A missing end grid uses
+/// the next slot's start, as in the mobile timetable.
+pub fn slot_boundaries(params: &Value) -> Vec<SlotBoundary> {
+    let general = typed(&params["General"]);
+    let starts = typed(&general["ListeHeures"])
+        .as_array()
+        .map(Vec::as_slice)
+        .unwrap_or_default();
+    let ends = typed(&general["ListeHeuresFin"]).as_array();
+    starts
+        .iter()
+        .enumerate()
+        .map(|(index, start)| SlotBoundary {
+            start: time(&typed(start)["L"]),
+            end: match ends {
+                Some(ends) => ends.get(index),
+                None => starts.get(index + 1),
+            }
+            .and_then(|row| time(&typed(row)["L"])),
+        })
+        .collect()
+}
+
+/// Applies the instance grid to lessons that do not publish their own end time.
+pub fn apply_slot_boundaries(
+    timetable: &mut Timetable,
+    slots: Vec<SlotBoundary>,
+    slots_per_day: Option<i64>,
+) {
+    for lesson in &mut timetable.lessons {
+        if lesson.ends_at.is_some() {
+            continue;
+        }
+        lesson.ends_at = (|| {
+            let start = lesson.starts_at?;
+            let width = slots_per_day.filter(|width| *width > 0)?;
+            let first = lesson.slot.filter(|slot| *slot >= 0)? % width;
+            let length = lesson.slot_count.filter(|length| *length > 0)?;
+            let last = first.checked_add(length - 1)?;
+            if last >= width {
+                return None;
+            }
+            let index = usize::try_from(last).ok()?;
+            let time = slots.get(index)?.end?;
+            let end = start.date().and_time(time);
+            (end > start).then_some(end)
+        })();
+    }
+    timetable.slots = slots;
 }
 
 fn content_entry(v: &Value) -> ContentEntry {
@@ -105,7 +176,9 @@ fn content_entry(v: &Value) -> ContentEntry {
         category_icon: string(&typed(&v["categorie"])["libelleIcone"]),
         themes: rows(&v["ListeThemes"], theme),
         theme_label: string(&v["libelleCBTheme"]),
-        pathway: optional(&v["parcoursEducatif"], reference),
+        pathway: (typed(&v["parcoursEducatif"]).as_i64() != Some(-1))
+            .then(|| optional(&v["parcoursEducatif"], reference))
+            .flatten(),
         attachments: rows(&v["ListePieceJointe"], attachment),
         quizzes: refs(&typed(&v["training"])["ListeExecutionsQCM"]),
     }
@@ -134,12 +207,19 @@ pub fn lesson_log(v: &Value) -> LessonLog {
         entries: rows(&v["ListeCahierDeTextes"], lesson_content),
         resources: rows(
             &typed(&v["ListeRessourcesPedagogiques"])["listeRessources"],
-            attachment,
+            |row| PedagogicalResource {
+                reference: reference(&row["ressource"]),
+                date: datetime(&row["date"]),
+                subject: optional(&row["matiere"], subject),
+                themes: rows(&row["ListeThemes"], theme),
+                forum: flag(&row["estForumPeda"]),
+            },
         ),
         subjects: rows(
             &typed(&v["ListeRessourcesPedagogiques"])["listeMatieres"],
             subject,
         ),
+        homework: homework(v),
     }
 }
 
@@ -151,12 +231,12 @@ fn assignment(v: &Value) -> Homework {
         due: date(choose(v, &["PourLe", "pourLe"])),
         assigned: date(choose(v, &["DonneLe", "donneLe"])),
         lesson_date: date(&v["dateCDT"]),
-        done: flag(&v["TAFFait"]),
+        done: boolean(&v["TAFFait"]),
         has_submission: flag(&v["avecRendu"]),
         can_submit: flag(&v["peuRendre"]),
         submission_kind: integer(&v["genreRendu"]),
         difficulty: integer(&v["niveauDifficulte"]),
-        duration: integer(&v["duree"]),
+        duration: number(&v["duree"]),
         order: integer(&v["ordre"]),
         subject: optional(choose(v, &["Matiere", "matiere"]), subject),
         colour: string(&v["CouleurFond"]),
@@ -171,6 +251,7 @@ fn assignment(v: &Value) -> Homework {
         ),
         themes: rows(&v["ListeThemes"], theme),
         theme_label: string(&v["libelleCBTheme"]),
+        action: Some(crate::repository::ActionHandle::unbound(v)),
     }
 }
 
@@ -180,6 +261,15 @@ fn grade(v: &Value) -> Grade {
         subject: optional(choose(v, &["matiere", "service"]), subject),
         service: optional(&v["service"], reference),
         period: optional(&v["periode"], reference),
+        quiz: optional(&v["executionQCM"], |row| GradedQuiz {
+            execution: reference(row),
+            quiz: optional(&row["QCM"], reference),
+            published: boolean(&row["estEnPublication"]),
+            finished: boolean(&row["estFini"]),
+            correction_published: boolean(&row["publierCorrige"]),
+            correction_mode: integer(&row["modeDiffusionCorrige"]),
+            has_file: boolean(&row["fichierDispo"]),
+        }),
         date: date(&v["date"]),
         mark: grade_value(&v["note"]),
         scale: grade_value(&v["bareme"]),
@@ -223,10 +313,21 @@ fn averages(v: &Value) -> Averages {
 }
 
 fn subject_average(v: &Value) -> SubjectAverage {
+    service_at_depth(v, 0)
+}
+
+fn service_at_depth(v: &Value, depth: u8) -> SubjectAverage {
     SubjectAverage {
         subject: subject(v),
         averages: averages(v),
         group: flag(&v["estServiceEnGroupe"]),
+        class: optional(&v["classe"], group),
+        group_context: optional(&v["groupe"], group),
+        services: if depth < 32 {
+            rows(&v["services"], |row| service_at_depth(row, depth + 1))
+        } else {
+            Vec::new()
+        },
     }
 }
 
@@ -293,7 +394,6 @@ fn evaluation_level(v: &Value) -> EvaluationLevel {
         pillar: optional(&v["pilier"], pillar),
         domain: optional(&v["domaine"], reference),
         item: optional(&v["item"], reference),
-        axis: optional(&v["axe"], reference),
     }
 }
 
@@ -310,7 +410,6 @@ fn evaluation(v: &Value) -> Evaluation {
         description: rich(&v["descriptif"]),
         themes: rows(&v["ListeThemes"], theme),
         frameworks: refs(&v["listePaliers"]),
-        axes: refs(choose(v, &["listeAxes", "ListeAxes"])),
         levels,
     }
 }
@@ -356,6 +455,7 @@ fn report_row(v: &Value, depth: usize) -> ReportRow {
         row_order: integer(&v["OrdreDansRegroupement"]),
         colour: string(&v["couleur"]),
         display_flags: flags(v, |key| key.starts_with("Avec") || key == "A"),
+        rounding: data(&v["Arrondi"]),
     }
 }
 
@@ -365,7 +465,8 @@ pub fn report_card(v: &Value) -> ReportCard {
     overall.default_scale = overall
         .default_scale
         .or_else(|| grade_value(&v["baremeParDefaut"]));
-    ReportCard {
+    let mut result = ReportCard {
+        availability: ReportAvailability::Unknown,
         rows: rows(&v["ListeServices"], |row| report_row(row, 0)),
         summary_rows: rows(&v["ListeSurMatieres"], |row| report_row(row, 0)),
         overall,
@@ -376,9 +477,13 @@ pub fn report_card(v: &Value) -> ReportCard {
             &typed(&v["ObjetListeAppreciations"])["ListeAppreciations"],
             appreciation,
         ),
+        comments_editable: boolean(&typed(&v["ObjetListeAppreciations"])["Editable"]),
         comment_count: integer(&v["nbAppreciationsRemplies"]),
         pillars: rows(&v["listePiliers"], pillar),
         mentions: refs(&v["listeMentions"]),
+        mention_flags: rows(&v["listeMentions"], |row| {
+            flags(row, |key| matches!(key, "imprimee" | "valorisante"))
+        }),
         commitments: refs(&v["listeEngagements"]),
         certifications: refs(&v["ListeAttestations"]),
         student_certifications: refs(&v["listeAttestationsEleve"]),
@@ -386,6 +491,13 @@ pub fn report_card(v: &Value) -> ReportCard {
         orientation: refs(&typed(&v["Orientation"])["listeRubriques"]),
         pathways: refs(&typed(&v["ParcoursEducatif"])["listeParcours"]),
         pathway_kinds: refs(&typed(&v["ParcoursEducatif"])["listeGenreParcours"]),
+        pathway_kind_allowed: rows(
+            &typed(&v["ParcoursEducatif"])["listeGenreParcours"],
+            |row| boolean(&row["autorise"]),
+        ),
+        annotations: data(&v["listeAnnotations"]),
+        receipts: data(&v["listeAccusesReception"]),
+        grade_scale: grade_value(&v["NoteBareme"]),
         publication_notice: string(&v["strInfoDatePublication"]),
         message: string(&v["Message"]),
         editable: flag(&v["Editable"]),
@@ -395,7 +507,44 @@ pub fn report_card(v: &Value) -> ReportCard {
         positioning: integer(&v["TypePositionnementClasse"]),
         graph: string(&v["graphe"]),
         display: data(&v["ParametresAffichages"]),
+    };
+    let present = |grade: &Option<GradeValue>| {
+        grade
+            .as_ref()
+            .is_some_and(|grade| grade.value != GradeMark::Empty)
+    };
+    if [&result.publication_notice, &result.message]
+        .into_iter()
+        .any(|message| message.as_ref().is_some_and(|s| !s.trim().is_empty()))
+    {
+        result.availability = ReportAvailability::Unavailable;
+    } else if result.class.is_some()
+        && (present(&result.overall.student)
+            || result
+                .comments
+                .iter()
+                .any(|comment| !comment.text.plain_text().trim().is_empty())
+            || result
+                .rows
+                .iter()
+                .chain(&result.summary_rows)
+                .any(|row| published_report_row(row, &present)))
+    {
+        result.availability = ReportAvailability::Published;
     }
+    result
+}
+
+fn published_report_row(row: &ReportRow, present: &impl Fn(&Option<GradeValue>) -> bool) -> bool {
+    present(&row.averages.student)
+        || row
+            .appreciations
+            .iter()
+            .any(|comment| !comment.text.plain_text().trim().is_empty())
+        || row
+            .children
+            .iter()
+            .any(|row| published_report_row(row, present))
 }
 
 fn competency_count(v: &Value) -> CompetencyCount {
@@ -408,14 +557,14 @@ fn competency_count(v: &Value) -> CompetencyCount {
 fn competency_row(v: &Value) -> CompetencyRow {
     CompetencyRow {
         reference: reference(v),
-        service: optional(&v["service"], reference),
-        service_label: string(&v["strServiceEtProf"]),
+        service: named_reference(&v["service"]),
+        service_label: html(&v["strServiceEtProf"]),
         colour: string(&v["couleur"]),
         competency: optional(&v["elementCompetence"], reference),
         competency_label: string(&v["strElmtCompetence"]),
         relations: refs(&v["relationsESI"]),
         levels: rows(&v["listeNiveaux"], competency_count),
-        level_hint: rich(&v["hintNiveaux"]),
+        level_hint: plain(&v["hintNiveaux"]),
         position: optional(&v["posLSUNiveau"], reference),
         position_editable: flag(&v["posNiveauEditable"]),
         appreciation: rich(&v["appreciationA"]),
@@ -456,6 +605,16 @@ pub fn evaluation_details(v: &Value) -> EvaluationDetails {
 /// Reads assignments from a homework page or its home widget.
 pub fn homework(v: &Value) -> Vec<Homework> {
     rows(choose(v, &["ListeTravauxAFaire", "listeTAF"]), assignment)
+}
+
+/// Retains the optional dedicated homework page controls alongside assignments.
+pub fn homework_page(v: &Value) -> HomeworkPage {
+    HomeworkPage {
+        items: homework(v),
+        digital_resources: data(&v["ListeRessourcesNumeriques"]),
+        exams: data(&v["listeDS"]),
+        subjects: data(&v["listeMatieres"]),
+    }
 }
 
 /// Reads evaluations from an evaluation page or its home widget.

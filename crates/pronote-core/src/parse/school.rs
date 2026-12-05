@@ -7,7 +7,7 @@ pub(super) fn school_event(v: &Value) -> SchoolEvent {
         starts_at: datetime(choose(v, &["dateDebut", "date"])),
         ends_at: datetime(&v["dateFin"]),
         requested_at: datetime(&v["dateDemande"]),
-        duration: integer(&v["duree"]),
+        duration: number(&v["duree"]),
         hours: string(&v["NbrHeures"]),
         days: number(&v["NbrJours"]),
         open: boolean(&v["ouverte"]),
@@ -21,13 +21,20 @@ pub(super) fn school_event(v: &Value) -> SchoolEvent {
         subject: optional(&v["matiere"], subject),
         exemption: string(&v["strGenreDispense"]),
         nature: optional(&v["nature"], reference),
+        nature_acknowledgment: boolean(&typed(&v["nature"])["estAvecARParent"]),
         decision_by: optional(&v["decideur"], reference),
+        decision_role: optional(&typed(&v["decideur"])["fonction"], reference),
         requested_by: optional(&v["demandeur"], reference),
+        request_role: optional(&typed(&v["demandeur"])["fonction"], reference),
         incident: flag(&v["estLieAUnIncident"]),
         exclusion: flag(&v["estUneExclusion"]),
         comment: rich(&v["commentaire"]),
         circumstances: rich(&v["circonstances"]),
         documents: rows(&v["documentsCirconstances"], attachment),
+        justification_documents: rows(&v["documents"], attachment),
+        message: string(&v["message"]),
+        can_edit: boolean(&v["avecSaisie"]),
+        parent_acknowledged: boolean(&v["parentAAccuseDeReception"]),
         access_restriction: data(&v["interditAcces"]),
         page: optional(&v["page"], page_target),
     }
@@ -89,7 +96,7 @@ fn menu_tag(v: &Value) -> MenuTag {
 fn food(v: &Value) -> Food {
     Food {
         reference: reference(v),
-        labels: refs(&v["listeLabelsAlimentaires"]),
+        labels: rows(&v["listeLabelsAlimentaires"], menu_tag),
         allergens: refs(&v["listeAllergenesAlimentaire"]),
     }
 }
@@ -137,6 +144,7 @@ fn teaching_subject(v: &Value) -> TeachingSubject {
 fn staff_member(v: &Value) -> StaffMember {
     StaffMember {
         teacher: teacher(v),
+        homeroom: boolean(&v["estProfesseurPrincipal"]),
         role: string(choose(v, &["fonction", "role"])),
         subjects: rows(&v["matieres"], teaching_subject),
     }
@@ -167,6 +175,8 @@ pub fn agenda(v: &Value) -> Agenda {
         forecast_start: date(&v["dateDebutPrevisionnel"]),
         forecast_end: date(&v["dateFinPrevisionnel"]),
         calendar_export: boolean(&v["AvecExportiCal"]),
+        calendar_options: data(&v["ParametreExportiCal"]),
+        classes: rows(&v["ListeClassesGroupes"], group),
     }
 }
 
@@ -207,7 +217,7 @@ fn remote_day(v: &Value) -> RemoteDay {
         all_day: flag(&v["jourEntier"]),
         lessons: string(&v["setOfDJCours"]),
         work_slots: string(&v["setOfDJTravaille"]),
-        meetings: refs(&v["listeVisios"]),
+        meetings: rows(&v["listeVisios"], super::learning::meeting),
     }
 }
 
@@ -224,9 +234,48 @@ fn exam(v: &Value) -> Exam {
 
 /// Reads the home dashboard and its resource previews.
 pub fn home(v: &Value) -> Home {
+    let widgets = [
+        "ListeCours",
+        "travailAFaire",
+        "notes",
+        "competences",
+        "vieScolaire",
+        "agenda",
+        "actualites",
+        "discussions",
+        "menuDeLaCantine",
+        "conseilDeClasse",
+        "devoirSurveille",
+        "documentsASigner",
+        "enseignementADistance",
+        "lienUtile",
+        "kiosque",
+        "elections",
+        "QCM",
+        "penseBete",
+        "partenaireCDI",
+        "casier",
+        "voteElecMembreBureau",
+        "voteElecElecteur",
+    ]
+    .into_iter()
+    .map(|key| {
+        (
+            key.to_owned(),
+            match typed(&v[key]) {
+                Value::Null => WidgetPresence::Absent,
+                Value::Object(object) if object.is_empty() => WidgetPresence::Placeholder,
+                _ => WidgetPresence::Supplied,
+            },
+        )
+    })
+    .collect();
     Home {
         date: date(&v["dateSelectionnee"]),
+        requested_date: None,
         next_date: date(&v["prochaineDate"]),
+        widgets,
+        child: None,
         timetable: timetable(v),
         homework: homework(typed(&v["travailAFaire"])),
         grades: grades(typed(&v["notes"])),
@@ -236,10 +285,12 @@ pub fn home(v: &Value) -> Home {
         attendance: rows(&typed(&v["vieScolaire"])["listeAbsences"], school_event),
         attendance_label: string(&typed(&v["vieScolaire"])["L"]),
         agenda: rows(&typed(&v["agenda"])["listeEvenements"], agenda_item),
-        news: rows(
-            &typed(&v["actualites"])["listeActualites"],
-            super::communication::news_item,
-        ),
+        news: news(typed(&v["actualites"]))
+            .modes
+            .into_iter()
+            .filter(|mode| mode.kind == Some(0))
+            .flat_map(|mode| mode.items)
+            .collect(),
         discussions: rows(
             &typed(&v["discussions"])["listeMessagerie"],
             super::communication::discussion,
@@ -255,10 +306,10 @@ pub fn home(v: &Value) -> Home {
         useful_links_title: string(&typed(&v["lienUtile"])["titre"]),
         useful_links: rows(&typed(&v["lienUtile"])["listeLiens"], useful_link),
         kiosk_enabled: flag(&v["autorisationKiosque"]),
-        kiosk_resources: refs(&typed(&v["kiosque"])["listeRessources"]),
+        kiosk_resources: kiosk(v),
         elections: refs(&typed(&v["elections"])["listeElections"]),
         quizzes: refs(&typed(&v["QCM"])["listeExecutionsQCM"]),
-        memo: rich(&typed(&v["penseBete"])["texte"]),
+        memo: rich(&typed(&v["penseBete"])["libelle"]),
         outside_connection_hours: flag(&v["estDansUnePeriodeDeDeconnexion"]),
         disconnect_rules: data(&v["infosDroitDeconnexion"]),
         other_widgets: ["partenaireCDI", "voteElecMembreBureau", "voteElecElecteur"]
@@ -266,6 +317,20 @@ pub fn home(v: &Value) -> Home {
             .filter_map(|key| Some((key.into(), v.get(key)?.clone())))
             .collect(),
     }
+}
+
+/// Reads resources from the shared home and digital textbooks kiosk response.
+pub fn kiosk(v: &Value) -> Vec<KioskResource> {
+    rows(&typed(&v["kiosque"])["listeRessources"], |v| {
+        KioskResource {
+            reference: reference(v),
+            title: string(&v["titre"]),
+            publisher: string(&v["editeur"]),
+            description: rich(&v["description"]),
+            has_link: boolean(&v["avecLien"]),
+            supported_actions: string(&v["apiSupport"]),
+        }
+    })
 }
 
 fn event_kind(v: &Value) -> SchoolEventKind {

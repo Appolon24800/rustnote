@@ -16,8 +16,7 @@ use pronote_core::{
     accounts::{Account, AccountManager, Credential},
     api::PronoteApi,
     fixtures::FixtureApi,
-    model::{MessageDraft, Reference},
-    repository::{school_week, PeriodSelection, Repository},
+    repository::{PeriodSelection, Repository, WriteOutcome},
 };
 use pronote_protocol::Space;
 use pronote_store::{Cache, SecretStore, SqliteCache};
@@ -174,13 +173,15 @@ enum Command {
         /// Zero-based index in the discussions result.
         index: usize,
     },
-    /// Send a new message to a staff contact.
+    /// Send a new message to a permitted staff contact.
     SendMessage {
-        /// Zero-based index in the staff result.
+        /// Zero-based index in the message-recipient result.
         staff: usize,
         subject: String,
         body: String,
     },
+    /// List staff contacts permitted to receive messages.
+    MessageRecipients,
     /// Read menus for the week containing the given date.
     Menus {
         #[arg(long)]
@@ -237,13 +238,30 @@ async fn offline(cli: &Cli, directory: &std::path::Path) -> Result<()> {
     );
     // Stable across fixture runs when --state-dir is supplied.
     account.id = format!("fixture-{space}");
-    account.selected_child = cli.child;
     let cache: Arc<dyn Cache> = if let Some(state) = &cli.state_dir {
         create_state_directory(state)?;
         Arc::new(SqliteCache::open(state.join("fixtures.sqlite3"))?)
     } else {
         Arc::new(SqliteCache::in_memory()?)
     };
+    if space == Space::Parent {
+        let manager = AccountManager::new(
+            cache.clone(),
+            Arc::new(pronote_store::MemorySecretStore::default()),
+        );
+        account = match manager.get(&account.id) {
+            Ok(saved) => saved,
+            Err(pronote_core::accounts::AccountError::Unknown(_)) => {
+                manager.add(account, &Credential::Password(String::new()))?
+            }
+            Err(error) => return Err(error.into()),
+        };
+        account = manager.select_child(
+            &account.id,
+            &pronote_core::parse::user(&api.user_params().await),
+            cli.child.unwrap_or_default(),
+        )?;
+    }
     match &cli.command {
         Command::Login { .. } => bail!("offline fixtures do not use credentials"),
         Command::Accounts {
@@ -264,6 +282,26 @@ async fn live(cli: &Cli) -> Result<()> {
         .map_or_else(default_state_directory, Ok)?;
     create_state_directory(&state)?;
     let cache = Arc::new(SqliteCache::open(state.join("cache.sqlite3"))?);
+    if cli.child.is_none()
+        && !cli.refresh
+        && !requires_session(&cli.command)
+        && !matches!(
+            cli.command,
+            Command::Login { .. } | Command::Accounts { .. }
+        )
+    {
+        let account = AccountManager::cached_account(cache.as_ref(), cli.account.as_deref())?
+            .context("no saved account. Run pronote-cli login first")?;
+        let repository = Repository::cached_only(account, cache.clone());
+        match run(cli, &repository, None).await {
+            Ok(()) => return Ok(()),
+            Err(error)
+                if error
+                    .downcast_ref::<pronote_core::repository::RepositoryError>()
+                    .is_some() => {}
+            Err(error) => return Err(error),
+        }
+    }
     let manager = AccountManager::new(cache.clone(), open_secrets(&state)?);
     match &cli.command {
         Command::Login {
@@ -284,9 +322,13 @@ async fn live(cli: &Cli) -> Result<()> {
             );
             account.instance_url = account.root_url()?.to_string();
             let credential = Credential::Password(read_password(*password_stdin)?);
-            let (_, label) = live::connect(&account, &credential).await?;
+            let (api, label) = live::connect(&account, &credential).await?;
             if !label.is_empty() {
                 account.display_name = label;
+            }
+            if let Some(index) = cli.child {
+                account
+                    .choose_child(&pronote_core::parse::user(&api.user_params().await), index)?;
             }
             print(&manager.add(account, &credential)?)
         }
@@ -302,26 +344,24 @@ async fn live(cli: &Cli) -> Result<()> {
                 let credential = manager.credential(&account.id)?;
                 let (api, _) = live::connect(&account, &credential).await?;
                 let user = pronote_core::parse::user(&api.user_params().await);
-                ensure!(
-                    user.children.get(*index).is_some(),
-                    "child index is out of range"
-                );
-                print(&manager.select_child(&account.id, *index)?)
+                print(&manager.select_child(&account.id, &user, *index)?)
             }
         },
         _ => {
             let mut account = selected_account(cli, &manager)?;
-            let credential = manager.credential(&account.id)?;
-            if let Some(child) = cli.child {
-                ensure!(
-                    account.space == Space::Parent,
-                    "child selection requires the parent space"
-                );
-                account.selected_child = Some(child);
-            }
-            let api = match live::connect(&account, &credential).await {
-                Ok((api, _)) => Some(Arc::new(api) as Arc<dyn PronoteApi>),
-                Err(error) if !cli.refresh && !requires_session(&cli.command) => {
+            let connection =
+                async { live::connect(&account, &manager.credential(&account.id)?).await }.await;
+            let api = match connection {
+                Ok((api, _)) => {
+                    if let Some(index) = cli.child {
+                        let user = pronote_core::parse::user(&api.user_params().await);
+                        account = manager.account_for_child(&account.id, &user, index)?;
+                    }
+                    Some(Arc::new(api) as Arc<dyn PronoteApi>)
+                }
+                Err(error)
+                    if cli.child.is_none() && !cli.refresh && !requires_session(&cli.command) =>
+                {
                     log::warn!("sign-in unavailable: {error:#}");
                     None
                 }
@@ -343,15 +383,23 @@ fn requires_session(command: &Command) -> bool {
             | Command::SetHomeworkDone { .. }
             | Command::MarkNewsRead { .. }
             | Command::SendMessage { .. }
+            | Command::MessageRecipients
+            | Command::LessonContent { .. }
+            | Command::Messages { .. }
+            | Command::Ical
             | Command::ReportPdf { .. }
     )
 }
 
 async fn run(cli: &Cli, repository: &Repository, manager: Option<&AccountManager>) -> Result<()> {
-    let date = if cli.offline.is_some() {
-        NaiveDate::from_ymd_opt(2026, 9, 21).context("invalid demo date")?
-    } else {
-        Local::now().date_naive()
+    let date = match repository.demo_date().await {
+        Some(date) => date,
+        None => repository
+            .instance_params()
+            .await
+            .ok()
+            .and_then(|params| params.server_date)
+            .map_or_else(|| Local::now().date_naive(), |date| date.date()),
     };
     let period = |index: Option<usize>| index.map(PeriodSelection::Index).unwrap_or_default();
     macro_rules! read {
@@ -369,7 +417,7 @@ async fn run(cli: &Cli, repository: &Repository, manager: Option<&AccountManager
         }
         Command::Sync { date: requested } => {
             let result = repository.sync(requested.unwrap_or(date)).await?;
-            if let Some(manager) = manager.filter(|_| result.failures.is_empty()) {
+            if let Some(manager) = manager.filter(|_| !result.observed.is_empty()) {
                 manager.record_sync(repository.account(), result.finished_at)?;
             }
             print(&result)
@@ -393,13 +441,13 @@ async fn run(cli: &Cli, repository: &Repository, manager: Option<&AccountManager
         } => {
             let date = requested.unwrap_or(date);
             let timetable = repository.refresh_timetable_range(date, date).await?;
-            let reference = timetable
+            let lesson = timetable
                 .data
                 .lessons
                 .get(*index)
-                .and_then(|lesson| lesson.log.as_ref())
+                .filter(|lesson| lesson.log.is_some())
                 .context("lesson index is out of range or has no lesson log")?;
-            print(&read!(lesson_content, refresh_lesson_content, reference))
+            print(&repository.lesson_content(lesson).await?)
         }
         Command::LessonLog { from, to } => {
             print(&read!(lesson_log, refresh_lesson_log, *from, *to))
@@ -416,8 +464,12 @@ async fn run(cli: &Cli, repository: &Repository, manager: Option<&AccountManager
                 .data
                 .get(*index)
                 .context("homework index is out of range")?;
-            repository.set_homework_done(task, !undone).await?;
-            print(&repository.refresh_homework(*from, *to).await?)
+            let outcome = repository.set_homework_done(task, !undone).await?;
+            let refreshed = repository.refresh_homework(*from, *to).await;
+            print(
+                &serde_json::json!({"outcome": outcome, "homework": refreshed.as_ref().ok(),
+                "refresh_error": refreshed.err().map(|error| error.to_string())}),
+            )
         }
         Command::Grades { period: index } => print(&read!(grades, refresh_grades, period(*index))),
         Command::Evaluations { period: index } => {
@@ -457,12 +509,17 @@ async fn run(cli: &Cli, repository: &Repository, manager: Option<&AccountManager
                 .data
                 .modes
                 .iter()
-                .filter(|mode| mode.kind.unwrap_or_default() == 0)
+                .filter(|mode| mode.kind == Some(0))
                 .flat_map(|mode| &mode.items)
                 .nth(*index)
                 .context("news index is out of range")?;
-            repository.mark_news_read(item).await?;
-            print(&repository.refresh_news().await?)
+            let item = repository.news_detail(item).await?;
+            let outcome = repository.mark_news_read(&item).await?;
+            let refreshed = repository.refresh_news().await;
+            print(
+                &serde_json::json!({"outcome": outcome, "news": refreshed.as_ref().ok(),
+                "refresh_error": refreshed.err().map(|error| error.to_string())}),
+            )
         }
         Command::Discussions { unread } => print(&read!(discussions, refresh_discussions, *unread)),
         Command::Messages { index } => {
@@ -479,24 +536,25 @@ async fn run(cli: &Cli, repository: &Repository, manager: Option<&AccountManager
             subject,
             body,
         } => {
-            let contacts = repository.refresh_teaching_staff().await?;
-            let recipient: Reference = contacts
-                .data
+            let contacts = repository.message_recipients().await?;
+            let recipient = contacts
                 .get(*staff)
-                .context("staff index is out of range")?
-                .teacher
-                .reference
-                .clone();
-            repository
-                .send_message(&MessageDraft {
-                    subject: subject.clone(),
-                    body: body.clone(),
-                    recipients: vec![recipient],
-                    ..MessageDraft::default()
-                })
+                .context("message recipient index is out of range")?;
+            let outcome = repository
+                .send_message(subject, body, std::slice::from_ref(recipient))
                 .await?;
-            print(&serde_json::json!({"sent": true}))
+            print(
+                &serde_json::json!({"accepted": matches!(outcome, WriteOutcome::Accepted { .. }), "outcome": outcome}),
+            )
         }
+        Command::MessageRecipients => print(
+            &repository
+                .message_recipients()
+                .await?
+                .into_iter()
+                .map(|recipient| recipient.reference)
+                .collect::<Vec<_>>(),
+        ),
         Command::Menus { date: requested } => {
             print(&read!(menus, refresh_menus, requested.unwrap_or(date)))
         }
@@ -509,15 +567,14 @@ async fn run(cli: &Cli, repository: &Repository, manager: Option<&AccountManager
         Command::Agenda { week } => {
             let week = match week {
                 Some(week) => *week,
-                None if cli.offline.is_some() => 4,
-                None => school_week(&repository.instance_params().await?, date)?,
+                None => repository.week_of(date).await?,
             };
             print(&read!(agenda, refresh_agenda, week))
         }
         Command::Appointments { include_past } => {
             print(&read!(appointments, refresh_appointments, *include_past))
         }
-        Command::Ical => print(&read!(ical_link, refresh_ical_link)),
+        Command::Ical => print(&repository.ical_link().await?),
     }
 }
 

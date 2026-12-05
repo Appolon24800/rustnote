@@ -1,6 +1,11 @@
 //! Account-scoped resource reads, explicit refreshes and server writes.
 
-use std::{future::Future, sync::Arc};
+use std::{
+    any::Any,
+    collections::HashMap,
+    future::Future,
+    sync::{Arc, LazyLock, Mutex as StdMutex, Weak},
+};
 
 use chrono::{DateTime, Datelike, Days, NaiveDate, Utc};
 use pronote_protocol::{api, InstanceParams, Request, Space};
@@ -9,7 +14,7 @@ use serde_json::{json, Value};
 use tokio::sync::Mutex;
 
 use crate::{
-    accounts::{cache_prefix, Account, AccountError},
+    accounts::{cache_prefix, removed_key, Account, AccountError},
     api::PronoteApi,
     model::*,
     parse,
@@ -19,6 +24,23 @@ use pronote_store::{Cache, StoreError};
 const MINUTE: i64 = 60;
 const HOUR: i64 = 60 * MINUTE;
 const DAY: i64 = 24 * HOUR;
+const RETENTION: i64 = 90 * DAY;
+
+type SharedRead = std::result::Result<Box<dyn Any + Send + Sync>, Arc<RepositoryError>>;
+type RefreshState = Mutex<Option<SharedRead>>;
+type Refresh = Arc<RefreshState>;
+type RefreshKey = (usize, String, u64, String);
+type RefreshMap = HashMap<RefreshKey, Weak<RefreshState>>;
+static REFRESHES: LazyLock<StdMutex<RefreshMap>> = LazyLock::new(StdMutex::default);
+type SessionIds = Vec<(Weak<dyn PronoteApi>, String)>;
+static SESSION_IDS: LazyLock<StdMutex<SessionIds>> = LazyLock::new(StdMutex::default);
+
+#[derive(Serialize, Deserialize, PartialEq)]
+struct SchoolCalendar {
+    first_monday: NaiveDate,
+    last_date: Option<NaiveDate>,
+    demo_date: Option<NaiveDate>,
+}
 
 /// How recently a resource was retrieved.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -38,16 +60,62 @@ pub struct Fetched<T> {
     pub freshness: Freshness,
     /// Time of the last successful fetch, including for fresh results.
     pub fetched_at: DateTime<Utc>,
+    /// Why an attempted refresh failed when stale data could still be shown.
+    pub refresh_error: Option<String>,
+    /// Why valid live data could not be cached.
+    pub cache_error: Option<String>,
+}
+
+impl<T> Fetched<T> {
+    fn map<U>(self, read: impl FnOnce(T) -> U) -> Fetched<U> {
+        Fetched {
+            data: read(self.data),
+            fetched_at: self.fetched_at,
+            freshness: self.freshness,
+            refresh_error: self.refresh_error,
+            cache_error: self.cache_error,
+        }
+    }
 }
 
 /// Selects a school period using the current tab's period list.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub enum PeriodSelection {
     /// Use the default period reported for the tab.
     #[default]
     Default,
     /// Use the period at the given zero-based index in the tab's list.
     Index(usize),
+    /// Resolve a logical period against the current tab rather than storing its index.
+    Identity(PeriodIdentity),
+}
+
+/// Period identity relative to one school year and tab. Contains no session reference.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PeriodIdentity {
+    kind: Option<i64>,
+    notation: Option<i64>,
+    dates: Option<(NaiveDate, NaiveDate)>,
+    label: Option<String>,
+}
+
+impl PeriodIdentity {
+    /// Uses the period's dates when available; otherwise uses its exact label.
+    pub fn from_period(period: &Period) -> Self {
+        let dates = period.start.zip(period.end);
+        Self {
+            kind: period.reference.kind,
+            notation: period.grading_kind,
+            dates,
+            label: dates
+                .is_none()
+                .then(|| period.reference.label.trim().to_owned()),
+        }
+    }
+
+    fn key(&self) -> String {
+        serde_json::to_string(self).expect("period identity is serializable")
+    }
 }
 
 impl std::fmt::Display for PeriodSelection {
@@ -55,6 +123,7 @@ impl std::fmt::Display for PeriodSelection {
         match self {
             Self::Default => formatter.write_str("default"),
             Self::Index(index) => write!(formatter, "{index}"),
+            Self::Identity(identity) => formatter.write_str(&identity.key()),
         }
     }
 }
@@ -92,6 +161,33 @@ pub enum RepositoryError {
     /// The server accepted a write before cache invalidation failed.
     #[error("server accepted the write, but cache invalidation failed: {0}")]
     WriteCommitted(StoreError),
+    /// Another caller requested the same resource and its refresh failed.
+    #[error(transparent)]
+    Shared(Arc<RepositoryError>),
+    /// The account was removed while this repository was active.
+    #[error("account was removed")]
+    Removed,
+    /// The current account does not expose this page.
+    #[error("tab {0} is not available for this account")]
+    UnavailableTab(u32),
+    /// A successful RPC was missing required data for this resource.
+    #[error("incomplete response: {0}")]
+    Partial(&'static str),
+    /// The action target was not issued by this session for this account and child.
+    #[error("select the item again after refreshing its source")]
+    StaleSelection,
+    /// An interrupted write may have reached the server; verify by reading.
+    #[error("write outcome is uncertain: {0}")]
+    WriteUncertain(pronote_protocol::Error),
+    /// Another worker changed the observation or notification queue during polling.
+    #[error("another worker updated sync state; retry the poll")]
+    ConcurrentSync,
+    /// The session belongs to a school year older than the saved observation.
+    #[error("the live session predates the saved school year")]
+    ObsoleteSchoolYear,
+    /// A mutation invalidated the data while a refresh was reading it.
+    #[error("refresh was superseded by a write; refresh again")]
+    RefreshSuperseded,
 }
 
 /// Result of an account resource operation.
@@ -105,13 +201,125 @@ pub struct Repository {
     pub(crate) prefix: String,
     update_lock: Mutex<()>,
     pub(crate) sync_lock: Mutex<()>,
+    session_id: String,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub(crate) struct ActionHandle {
+    session: String,
+    scope: String,
+    generation: u64,
+    tab: u32,
+    pub(crate) mode: Option<i64>,
+    raw: Value,
+}
+
+impl ActionHandle {
+    pub(crate) fn unbound(raw: &Value) -> Self {
+        Self {
+            session: String::new(),
+            scope: String::new(),
+            generation: 0,
+            tab: 0,
+            mode: None,
+            raw: raw.clone(),
+        }
+    }
+}
+
+/// Server result of an action that can require a verification read.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub enum WriteOutcome {
+    /// The server accepted the request. An empty acknowledgment does not prove persistence.
+    Accepted {
+        /// Display notice when supplied.
+        notice: Option<String>,
+    },
+    /// The server reported that messaging was disabled.
+    DeliveryBlocked(Vec<WriteNotice>),
+    /// The server refused at least one recipient and may have delivered to others.
+    RecipientRefused(WriteNotice),
+}
+
+/// Message returned for a refused delivery or a disabled recipient.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct WriteNotice {
+    /// Title of the notice.
+    pub title: Option<String>,
+    /// User-facing message.
+    pub message: Option<String>,
+}
+
+/// A permission-filtered communication recipient from the current session.
+#[derive(Debug, Clone)]
+pub struct MessageRecipient {
+    /// Recipient name and display identity.
+    pub reference: Reference,
+    action: ActionHandle,
+}
+
+/// Number of messages requested from the selected conversation window.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct MessageHistory {
+    /// Number of messages to show, unless the server has fewer.
+    pub viewed: u32,
+}
+
+impl Default for MessageHistory {
+    fn default() -> Self {
+        Self { viewed: 20 }
+    }
 }
 
 struct Context {
     member: Option<Reference>,
     resource: Option<Reference>,
     class: Option<Reference>,
-    periods: Vec<TabPeriods>,
+    resource_periods: Vec<TabPeriods>,
+    capabilities: Capabilities,
+    generation: u64,
+}
+
+/// Navigation and action rights reported for the current login.
+#[derive(Debug, Clone)]
+pub struct Capabilities {
+    tabs: std::collections::BTreeSet<u32>,
+    messaging: bool,
+    parent: bool,
+}
+
+impl Capabilities {
+    /// Includes only tabs exposed by the space and account rights.
+    pub fn allows(&self, tab: u32) -> bool {
+        self.tabs.contains(&tab)
+            && match tab {
+                22 => self.parent,
+                131 => self.messaging,
+                _ => true,
+            }
+    }
+
+    fn new(user: &User, space: Space) -> Self {
+        fn collect(tabs: &mut std::collections::BTreeSet<u32>, tree: &[Tab]) {
+            for tab in tree {
+                if tab.children.is_empty() {
+                    tabs.insert(tab.number);
+                } else {
+                    collect(tabs, &tab.children);
+                }
+            }
+        }
+        let mut tabs = std::collections::BTreeSet::new();
+        collect(&mut tabs, &user.tabs);
+        for hidden in &user.hidden_tabs {
+            tabs.remove(hidden);
+        }
+        Self {
+            tabs,
+            messaging: user.permissions["AvecDiscussion"].as_bool() == Some(true),
+            parent: space == Space::Parent,
+        }
+    }
 }
 
 impl Context {
@@ -127,35 +335,70 @@ impl Context {
         self.class.as_ref().map(wire).unwrap_or_else(|| json!({}))
     }
 
-    fn period(&self, tab: u32, selection: PeriodSelection) -> Result<Value> {
-        let map = self
-            .periods
+    fn period_map(&self, tab: u32) -> Result<&TabPeriods> {
+        self.resource_periods
             .iter()
             .find(|map| map.tab == tab)
-            .ok_or(RepositoryError::Missing("period list for tab"))?;
+            .ok_or(RepositoryError::Missing("period list for tab"))
+    }
+
+    fn selected_period(&self, tab: u32, selection: &PeriodSelection) -> Result<&Period> {
+        let map = self.period_map(tab)?;
         let period = match selection {
-            PeriodSelection::Index(index) => map.periods.get(index),
-            PeriodSelection::Default => map
-                .default_period
-                .as_ref()
-                .and_then(|current| {
-                    map.periods
-                        .iter()
-                        .find(|period| period.reference.id == current.id)
-                })
-                .or_else(|| {
-                    map.periods
-                        .iter()
-                        .find(|period| period.active == Some(true))
-                })
-                .or_else(|| map.periods.first()),
+            PeriodSelection::Index(index) => map.periods.get(*index),
+            PeriodSelection::Identity(identity) => {
+                let mut matches = map
+                    .periods
+                    .iter()
+                    .filter(|period| &PeriodIdentity::from_period(period) == identity);
+                matches.next().filter(|_| matches.next().is_none())
+            }
+            PeriodSelection::Default => {
+                let mut matches = map.periods.iter().filter(|period| {
+                    let reference = &period.reference;
+                    match &map.default_period {
+                        Some(current) if !current.id.is_empty() => {
+                            current.id == reference.id
+                                && current.kind.is_none_or(|kind| reference.kind == Some(kind))
+                        }
+                        Some(current) => {
+                            current
+                                .kind
+                                .is_some_and(|kind| reference.kind == Some(kind))
+                                && reference.id.is_empty()
+                        }
+                        None => period.active == Some(true),
+                    }
+                });
+                matches.next().filter(|_| matches.next().is_none())
+            }
         }
         .ok_or(RepositoryError::Missing("school period"))?;
+        Ok(period)
+    }
+
+    fn period(&self, tab: u32, selection: &PeriodSelection) -> Result<Value> {
+        let period = self.selected_period(tab, selection)?;
         let value = wire(&period.reference);
         if value["N"].is_null() && value["G"].is_null() {
             return Err(RepositoryError::Missing("period reference"));
         }
         Ok(value)
+    }
+
+    fn period_identity(&self, tab: u32, selection: &PeriodSelection) -> Result<PeriodIdentity> {
+        let identity = PeriodIdentity::from_period(self.selected_period(tab, selection)?);
+        if self
+            .period_map(tab)?
+            .periods
+            .iter()
+            .filter(|period| PeriodIdentity::from_period(period) == identity)
+            .count()
+            != 1
+        {
+            return Err(RepositoryError::Missing("unambiguous logical period"));
+        }
+        Ok(identity)
     }
 
     fn student_and_class(&self) -> Result<Value> {
@@ -185,8 +428,32 @@ fn typed_date(date: NaiveDate) -> Value {
     json!({ "_T": 7, "V": date.format("%d/%m/%Y").to_string() })
 }
 
-fn typed_list(value: Value) -> Value {
-    json!({ "_T": 24, "V": value })
+fn reference_identity(value: &Value) -> Value {
+    let value = parse::typed(value);
+    Value::Object(
+        ["N", "G"]
+            .into_iter()
+            .filter_map(|key| value.get(key).map(|value| (key.into(), value.clone())))
+            .collect(),
+    )
+}
+
+fn element(value: &Value) -> Value {
+    let mut entry = reference_identity(value);
+    if let Some(label) = parse::typed(value).get("L") {
+        entry["L"] = label.clone();
+    }
+    entry
+}
+
+fn live_result<T>(data: T) -> Fetched<T> {
+    Fetched {
+        data,
+        fetched_at: Utc::now(),
+        freshness: Freshness::Fresh,
+        refresh_error: None,
+        cache_error: None,
+    }
 }
 
 fn checked_range(from: NaiveDate, to: NaiveDate) -> Result<()> {
@@ -197,6 +464,23 @@ fn checked_range(from: NaiveDate, to: NaiveDate) -> Result<()> {
     }
 }
 
+fn lesson_detail_key(lesson: &Lesson, tab: u32) -> Option<String> {
+    fn labels<'a>(rows: impl Iterator<Item = &'a Reference>) -> Vec<&'a str> {
+        let mut labels: Vec<_> = rows
+            .map(|row| row.label.trim())
+            .filter(|label| !label.is_empty())
+            .collect();
+        labels.sort_unstable();
+        labels
+    }
+    let subject = labels(lesson.subjects.iter().map(|row| &row.reference));
+    let groups = labels(lesson.groups.iter().map(|row| &row.reference));
+    let teachers = labels(lesson.teachers.iter().map(|row| &row.reference));
+    let identity = json!([lesson.starts_at?, lesson.slot, subject, groups, teachers]);
+    (lesson.log.is_some() && !subject.is_empty() && (!groups.is_empty() || !teachers.is_empty()))
+        .then(|| format!("lesson-detail/{tab}/{identity}"))
+}
+
 impl Repository {
     /// Creates a repository with an authenticated API and a shared cache.
     pub fn new(account: Account, cache: Arc<dyn Cache>, api: Arc<dyn PronoteApi>) -> Result<Self> {
@@ -204,6 +488,16 @@ impl Repository {
             return Err(RepositoryError::Space);
         }
         let mut repository = Self::cached_only(account, cache);
+        let mut ids = SESSION_IDS
+            .lock()
+            .unwrap_or_else(|error| error.into_inner());
+        ids.retain(|(api, _)| api.strong_count() > 0);
+        let source = Arc::downgrade(&api);
+        if let Some((_, id)) = ids.iter().find(|(known, _)| known.ptr_eq(&source)) {
+            repository.session_id.clone_from(id);
+        } else {
+            ids.push((source, repository.session_id.clone()));
+        }
         repository.api = Some(api);
         Ok(repository)
     }
@@ -213,8 +507,11 @@ impl Repository {
         let mut prefix = cache_prefix(&account.id);
         if account.space == Space::Parent {
             prefix.push_str(&format!(
-                "child/{}/",
-                account.selected_child.unwrap_or_default()
+                "child-id/{}/",
+                account
+                    .child_identity
+                    .as_ref()
+                    .map_or_else(|| "unselected".into(), |child| child.id().to_string(),)
             ));
         }
         Self {
@@ -224,7 +521,13 @@ impl Repository {
             prefix,
             update_lock: Mutex::new(()),
             sync_lock: Mutex::new(()),
+            session_id: uuid::Uuid::new_v4().to_string(),
         }
+    }
+
+    /// Creates a cache-only view without taking the attached session's network lock.
+    pub fn offline_view(&self) -> Self {
+        Self::cached_only(self.account.clone(), self.cache.clone())
     }
 
     /// Returns the account and child this repository serves.
@@ -241,18 +544,104 @@ impl Repository {
         Ok(self.api()?.params().await)
     }
 
+    async fn calendar(&self) -> Result<SchoolCalendar> {
+        let key = format!("{}metadata/calendar-v1", cache_prefix(&self.account.id));
+        if self.api.is_none() {
+            return self
+                .cache
+                .try_get(&key)?
+                .and_then(|(raw, _)| serde_json::from_str(&raw).ok())
+                .ok_or(RepositoryError::Missing("cached school calendar"));
+        }
+        let params = self.instance_params().await?;
+        let calendar = SchoolCalendar {
+            first_monday: first_monday(&params)
+                .ok_or(RepositoryError::Missing("school calendar start"))?,
+            last_date: params.last_date,
+            demo_date: params
+                .demo_date
+                .map(|date| date.date())
+                .or_else(|| parse::date(&params.raw["DateDemo"]))
+                .or_else(|| parse::date(&params.raw["General"]["DateDemo"])),
+        };
+        let raw = serde_json::to_string(&calendar)?;
+        let is_current = |entry: Option<(String, i64)>| {
+            entry
+                .and_then(|(raw, _)| serde_json::from_str::<SchoolCalendar>(&raw).ok())
+                .is_some_and(|known| {
+                    known == calendar || known.first_monday > calendar.first_monday
+                })
+        };
+        if is_current(self.cache.get(&key)) {
+            return Ok(calendar);
+        }
+        self.cache
+            .transaction(&mut |tx| {
+                if tx.get(&removed_key(&self.account.id))?.is_none() && !is_current(tx.get(&key)?) {
+                    tx.put(&key, &raw, Utc::now().timestamp())?;
+                }
+                Ok(true)
+            })
+            .unwrap_or_else(|error| log::warn!("could not cache school calendar: {error}"));
+        Ok(calendar)
+    }
+
+    pub(crate) async fn school_year(&self) -> Result<(NaiveDate, Option<NaiveDate>)> {
+        let calendar = self.calendar().await?;
+        Ok((calendar.first_monday, calendar.last_date))
+    }
+
+    /// Returns the school-cycle week of `date` using current or cached settings.
+    pub async fn week_of(&self, date: NaiveDate) -> Result<i64> {
+        let calendar = self.calendar().await?;
+        school_week(
+            &InstanceParams {
+                first_monday: Some(calendar.first_monday),
+                last_date: calendar.last_date,
+                ..InstanceParams::default()
+            },
+            date,
+        )
+    }
+
+    /// Returns the demo's date if the instance publishes one.
+    pub async fn demo_date(&self) -> Option<NaiveDate> {
+        self.calendar().await.ok()?.demo_date
+    }
+
+    /// Returns the current session's enabled pages.
+    pub async fn capabilities(&self) -> Result<Capabilities> {
+        Ok(Capabilities::new(
+            &parse::user(&self.api()?.user_params().await),
+            self.account.space,
+        ))
+    }
+
+    pub(crate) async fn sync_capabilities(&self) -> Result<Capabilities> {
+        Ok(self.context().await?.capabilities)
+    }
+
+    pub(crate) fn observation_session(&self) -> Result<String> {
+        Ok(format!("{}/{}", self.session_id, self.api()?.generation()))
+    }
+
     async fn context(&self) -> Result<Context> {
-        let user = parse::user(&self.api()?.user_params().await);
+        let api = self.api()?;
+        let generation = api.generation();
+        let user = parse::user(&api.user_params().await);
+        if api.generation() != generation {
+            return Err(pronote_protocol::Error::SessionExpired.into());
+        }
+        let capabilities = Capabilities::new(&user, self.account.space);
         let resource = if self.account.space == Space::Parent {
-            let child = user
-                .children
-                .into_iter()
-                .nth(self.account.selected_child.unwrap_or_default())
-                .ok_or(RepositoryError::Missing("selected child"))?;
-            if child.reference.id.is_empty() {
-                return Err(RepositoryError::Missing("child reference"));
-            }
-            Some(child)
+            Some(
+                self.account
+                    .child_identity
+                    .as_ref()
+                    .ok_or(AccountError::ReselectChild)?
+                    .resolve(&user)?
+                    .clone(),
+            )
         } else {
             user.account
         };
@@ -260,22 +649,228 @@ impl Repository {
             .as_ref()
             .filter(|_| self.account.space == Space::Parent)
             .map(|child| child.reference.clone());
-        let resource = resource.unwrap_or_default();
+        let mut resource = resource.unwrap_or_default();
+        let instance = api.params().await;
+        if api.generation() != generation {
+            return Err(pronote_protocol::Error::SessionExpired.into());
+        }
+        let publication_dates = resource
+            .periods
+            .iter()
+            .find(|map| map.tab == 111)
+            .into_iter()
+            .flat_map(|map| &map.periods)
+            .filter_map(|period| Some((period.reference.id.clone(), period.publication_date?)))
+            .collect::<HashMap<_, _>>();
+        for period in resource.periods.iter_mut().flat_map(|map| &mut map.periods) {
+            if !period.reference.id.is_empty() {
+                let id = wire(&period.reference)["N"].clone();
+                if let Some(bounds) = instance.periods.iter().find(|known| known.id_value() == id) {
+                    period.start.get_or_insert(bounds.start);
+                    period.end.get_or_insert(bounds.end);
+                }
+                period.publication_date = period
+                    .publication_date
+                    .or_else(|| publication_dates.get(&period.reference.id).copied());
+            }
+        }
         Ok(Context {
             member,
             resource: Some(resource.reference),
             class: resource.class.map(|class| class.reference),
-            periods: resource.periods,
+            resource_periods: resource.periods,
+            capabilities,
+            generation,
         })
     }
 
+    fn bind(&self, action: &mut Option<ActionHandle>, tab: u32, context: &Context) {
+        if let Some(action) = action {
+            action.session.clone_from(&self.session_id);
+            action.scope.clone_from(&self.prefix);
+            action.generation = context.generation;
+            action.tab = tab;
+        }
+    }
+
+    fn bind_homework(&self, task: &mut Homework, tab: u32, context: &Context) {
+        self.bind(&mut task.action, tab, context);
+        for file in &mut task.attachments {
+            self.bind(&mut file.action, tab, context);
+        }
+    }
+
+    fn bind_news(&self, item: &mut NewsItem, tab: u32, context: &Context) {
+        self.bind(&mut item.action, tab, context);
+        if let Some(details) = &mut item.details {
+            for file in details
+                .components
+                .iter_mut()
+                .flat_map(|component| &mut component.attachments)
+            {
+                self.bind(&mut file.action, tab, context);
+            }
+        }
+    }
+
+    fn bind_lesson_log(&self, log: &mut LessonLog, tab: u32, context: &Context) {
+        for task in &mut log.homework {
+            self.bind_homework(task, tab, context);
+        }
+        for lesson in &mut log.entries {
+            for entry in &mut lesson.entries {
+                for file in &mut entry.attachments {
+                    self.bind(&mut file.action, tab, context);
+                }
+            }
+        }
+    }
+
+    fn check_action<'a>(
+        &self,
+        action: Option<&'a ActionHandle>,
+        context: &Context,
+    ) -> Result<&'a ActionHandle> {
+        action
+            .filter(|action| {
+                action.session == self.session_id
+                    && action.scope == self.prefix
+                    && action.generation == context.generation
+            })
+            .ok_or(RepositoryError::StaleSelection)
+    }
+
     async fn call(&self, request: Request, context: &Context) -> Result<Value> {
-        Ok(self.api()?.call(request, context.member.as_ref()).await?)
+        self.preflight(&request, context)?;
+        Ok(self
+            .api()?
+            .call_at_generation(context.generation, request, context.member.as_ref())
+            .await?)
+    }
+
+    async fn call_once(&self, request: Request, context: &Context) -> Result<Value> {
+        self.preflight(&request, context)?;
+        Ok(self
+            .api()?
+            .call_once_at_generation(context.generation, request, context.member.as_ref())
+            .await?)
+    }
+
+    fn preflight(&self, request: &Request, context: &Context) -> Result<()> {
+        self.ensure_active()?;
+        if let Some(tab) = request.onglet {
+            if !context.capabilities.allows(tab) {
+                return Err(RepositoryError::UnavailableTab(tab));
+            }
+        }
+        Ok(())
+    }
+
+    async fn period_cache_key(&self, tab: u32, selection: &PeriodSelection) -> Result<String> {
+        let year = self.calendar().await?.first_monday;
+        let key = format!("{}metadata/period-v1/{year}/{tab}/{selection}", self.prefix);
+        if self.api.is_none() {
+            return self
+                .cache
+                .try_get(&key)?
+                .map(|(value, _)| value)
+                .ok_or(RepositoryError::Missing("cached period selection"));
+        }
+        let context = self.context().await?;
+        if !context.capabilities.allows(tab) {
+            return Err(RepositoryError::UnavailableTab(tab));
+        }
+        let identity = context.period_identity(tab, selection)?;
+        let cache_id =
+            json!([identity, context.class.as_ref().map(|class| &class.label)]).to_string();
+        self.cache
+            .transaction(&mut |tx| {
+                if tx.get(&removed_key(&self.account.id))?.is_none() {
+                    tx.put(&key, &cache_id, Utc::now().timestamp())?;
+                    tx.retain_recent(
+                        &format!("{}metadata/period-v1/", self.prefix),
+                        Utc::now().timestamp().saturating_sub(RETENTION),
+                        128,
+                    )?;
+                }
+                Ok(true)
+            })
+            .unwrap_or_else(|error| log::warn!("could not cache period selection: {error}"));
+        Ok(cache_id)
+    }
+
+    pub(crate) async fn period_choices(
+        &self,
+        tab: u32,
+    ) -> Result<Vec<(String, PeriodSelection, Period)>> {
+        let context = self.context().await?;
+        Ok(context
+            .period_map(tab)
+            .ok()
+            .into_iter()
+            .flat_map(|map| &map.periods)
+            .enumerate()
+            .filter(|(_, period)| period.reference.kind == Some(2))
+            .filter_map(|(index, period)| {
+                let selection = PeriodSelection::Index(index);
+                let identity = context.period_identity(tab, &selection).ok()?;
+                Some((
+                    identity.key(),
+                    PeriodSelection::Identity(identity),
+                    period.clone(),
+                ))
+            })
+            .collect())
+    }
+
+    /// Lists the periods published for the given page and current child.
+    pub async fn periods(&self, tab: u32) -> Result<TabPeriods> {
+        let context = self.context().await?;
+        if !context.capabilities.allows(tab) {
+            return Err(RepositoryError::UnavailableTab(tab));
+        }
+        Ok(context.period_map(tab)?.clone())
     }
 
     async fn simple(&self, function: &'static str, tab: u32, data: Value) -> Result<Value> {
         let context = self.context().await?;
         self.call(Request::new(function, tab, data), &context).await
+    }
+
+    pub(crate) fn ensure_active(&self) -> Result<()> {
+        if self
+            .cache
+            .try_get(&removed_key(&self.account.id))?
+            .is_some()
+        {
+            return Err(RepositoryError::Removed);
+        }
+        Ok(())
+    }
+
+    async fn resource_prefix(&self, key: &str) -> Result<String> {
+        if matches!(key, "user/params" | "establishments") {
+            return Ok(format!(
+                "{}data-v2/account/",
+                cache_prefix(&self.account.id)
+            ));
+        }
+        if self.account.space == Space::Parent && self.account.child_identity.is_none() {
+            return Err(AccountError::ReselectChild.into());
+        }
+        if self.api.is_some() {
+            let context = self.context().await?;
+            if let Some(tab) = resource_tab(key) {
+                if !context.capabilities.allows(tab) {
+                    return Err(RepositoryError::UnavailableTab(tab));
+                }
+            }
+        }
+        Ok(format!(
+            "{}data-v2/{}/",
+            self.prefix,
+            self.calendar().await?.first_monday
+        ))
     }
 
     async fn load<T, F>(
@@ -286,63 +881,161 @@ impl Repository {
         fetch: F,
     ) -> Result<Fetched<T>>
     where
-        T: Serialize + DeserializeOwned + Send,
+        T: Serialize + DeserializeOwned + Clone + Send + Sync + 'static,
         F: Future<Output = Result<T>> + Send,
     {
-        let key = format!("{}{}", self.prefix, key.as_ref());
-        let _guard = self.update_lock.lock().await;
-        let cached = self.cache.try_get(&key)?;
-        if let Some((raw, written_at)) = &cached {
-            let age = Utc::now().timestamp().saturating_sub(*written_at);
-            if !force && (0..ttl).contains(&age) {
-                if let Ok(data) = serde_json::from_str(raw) {
-                    if let Some(fetched_at) = DateTime::from_timestamp(*written_at, 0) {
-                        return Ok(Fetched {
-                            data,
-                            fetched_at,
-                            freshness: Freshness::Fresh,
-                        });
-                    }
-                }
-            }
-        }
-        match fetch.await {
-            Ok(data) => {
-                let fetched_at = Utc::now();
-                self.cache
-                    .put(&key, &serde_json::to_string(&data)?, fetched_at.timestamp())?;
-                Ok(Fetched {
-                    data,
+        self.ensure_active()?;
+        let prefix = self.resource_prefix(key.as_ref()).await?;
+        let generation_key = if matches!(key.as_ref(), "user/params" | "establishments") {
+            format!("{}metadata/invalidation", cache_prefix(&self.account.id))
+        } else {
+            format!("{}metadata/invalidation", self.prefix)
+        };
+        let generation = self.cache.try_get(&generation_key);
+        let expected_generation = generation.as_ref().ok().cloned();
+        let suffix = generation
+            .as_ref()
+            .ok()
+            .and_then(|entry| entry.as_ref())
+            .map_or("initial", |(value, _)| value);
+        let key = format!("{prefix}{suffix}/{}", key.as_ref());
+        let cache_lookup = self.cache.try_get(&key);
+        let cached = cache_lookup
+            .as_ref()
+            .ok()
+            .and_then(|row| row.as_ref())
+            .and_then(|(raw, stamp)| {
+                let fetched_at = DateTime::from_timestamp(*stamp, 0)?;
+                let age = Utc::now().timestamp().saturating_sub(*stamp);
+                Some(Fetched {
+                    data: serde_json::from_str(raw).ok()?,
                     fetched_at,
-                    freshness: Freshness::Fresh,
+                    freshness: if (0..ttl).contains(&age) {
+                        Freshness::Fresh
+                    } else {
+                        Freshness::Stale(fetched_at)
+                    },
+                    refresh_error: None,
+                    cache_error: None,
                 })
-            }
-            Err(error)
+            });
+        if !force
+            && cached
+                .as_ref()
+                .is_some_and(|row| row.freshness == Freshness::Fresh)
+        {
+            return Ok(cached.expect("fresh cache entry was checked"));
+        }
+        if self.api.is_none() {
+            generation?;
+            cache_lookup?;
+            return if force {
+                Err(RepositoryError::Offline)
+            } else {
+                cached.ok_or(RepositoryError::Offline)
+            };
+        }
+
+        let refresh: Refresh = {
+            let mut flights = REFRESHES.lock().unwrap_or_else(|error| error.into_inner());
+            flights.retain(|_, flight| flight.strong_count() > 0);
+            let cache = Arc::as_ptr(&self.cache).cast::<()>() as usize;
+            let entry = flights
+                .entry((
+                    cache,
+                    self.session_id.clone(),
+                    self.api()?.generation(),
+                    key.clone(),
+                ))
+                .or_default();
+            entry.upgrade().unwrap_or_else(|| {
+                let refresh = Arc::new(Mutex::new(None));
+                *entry = Arc::downgrade(&refresh);
+                refresh
+            })
+        };
+        let mut current = refresh.lock().await;
+        if matches!(self.ensure_active(), Err(RepositoryError::Removed)) {
+            return Err(RepositoryError::Removed);
+        }
+        if current.is_none() {
+            let result = match fetch.await {
+                Ok(data) => {
+                    let fetched_at = Utc::now();
+                    if matches!(self.ensure_active(), Err(RepositoryError::Removed)) {
+                        return Err(RepositoryError::Removed);
+                    }
+                    let mut superseded = None;
+                    let persisted = generation.and_then(|generation| {
+                        let raw = serde_json::to_string(&data)
+                            .map_err(|error| StoreError::Corrupted(error.to_string()))?;
+                        self.cache.transaction(&mut |tx| {
+                            if tx.get(&removed_key(&self.account.id))?.is_some() {
+                                superseded = Some(RepositoryError::Removed);
+                                return Ok(false);
+                            }
+                            if tx.get(&generation_key)? != generation {
+                                superseded = Some(RepositoryError::RefreshSuperseded);
+                                return Ok(false);
+                            }
+                            tx.put(&key, &raw, fetched_at.timestamp())?;
+                            tx.retain_recent(
+                                &format!("{}data-v2/", self.prefix),
+                                fetched_at.timestamp().saturating_sub(RETENTION),
+                                256,
+                            )?;
+                            Ok(true)
+                        })
+                    });
+                    if let Some(error) = superseded {
+                        return Err(error);
+                    }
+                    Ok(Box::new(Fetched {
+                        data,
+                        fetched_at,
+                        freshness: Freshness::Fresh,
+                        refresh_error: None,
+                        cache_error: persisted.err().map(|error| error.to_string()),
+                    }) as Box<dyn Any + Send + Sync>)
+                }
+                Err(error) => Err(Arc::new(error)),
+            };
+            *current = Some(result);
+        }
+        if matches!(self.ensure_active(), Err(RepositoryError::Removed)) {
+            return Err(RepositoryError::Removed);
+        }
+        if expected_generation
+            .zip(self.cache.try_get(&generation_key).ok())
+            .is_some_and(|(expected, current)| expected != current)
+        {
+            return Err(RepositoryError::RefreshSuperseded);
+        }
+        match current.as_ref().expect("refresh result initialized") {
+            Ok(value) => value
+                .downcast_ref::<Fetched<T>>()
+                .cloned()
+                .ok_or(RepositoryError::Missing("matching cache payload type")),
+            Err(error) => {
                 if !force
                     && matches!(
-                        &error,
-                        RepositoryError::Protocol(_)
+                        error.as_ref(),
+                        RepositoryError::Protocol(pronote_protocol::Error::Transport(_))
+                            | RepositoryError::Protocol(pronote_protocol::Error::Http {
+                                status: 500..=599,
+                                ..
+                            })
+                            | RepositoryError::Partial(_)
                             | RepositoryError::Offline
-                            | RepositoryError::Refused(_)
-                    ) =>
-            {
-                let Some((raw, written_at)) = cached else {
-                    return Err(error);
-                };
-                let Some(fetched_at) = DateTime::from_timestamp(written_at, 0) else {
-                    return Err(error);
-                };
-                let Ok(data) = serde_json::from_str(&raw) else {
-                    return Err(error);
-                };
-                log::debug!("using stale cached data for {key}");
-                Ok(Fetched {
-                    data,
-                    fetched_at,
-                    freshness: Freshness::Stale(fetched_at),
-                })
+                    )
+                {
+                    if let Some(mut cached) = cached {
+                        cached.refresh_error = Some(error.to_string());
+                        return Ok(cached);
+                    }
+                }
+                Err(RepositoryError::Shared(error.clone()))
             }
-            Err(error) => Err(error),
         }
     }
 
@@ -353,8 +1046,14 @@ impl Repository {
         let context = self.context().await?;
         let mut request = api::timetable(&json!({"ressource": context.resource_wire()?}), week);
         request.data["avecRetenuesEleve"] = json!(true);
-        request.data["avecDisponibilites"] = json!(false);
-        Ok(parse::timetable(&self.call(request, &context).await?))
+        if let Some(data) = request.data.as_object_mut() {
+            data.remove("avecDisponibilites");
+        }
+        let payload = self.call(request, &context).await?;
+        required_rows(&payload, "ListeCours")?;
+        let mut timetable = parse::timetable(&payload);
+        self.prepare_timetable(&mut timetable, 16, &context).await?;
+        Ok(timetable)
     }
 
     async fn fetch_timetable_range(&self, from: NaiveDate, to: NaiveDate) -> Result<Timetable> {
@@ -376,16 +1075,80 @@ impl Repository {
         request.data["avecRetenuesEleve"] = json!(true);
         request.data["avecCoursSortiePeda"] = json!(true);
         request.data["avecDisponibilites"] = json!(false);
-        let mut timetable = parse::timetable(&self.call(request, &context).await?);
+        let payload = self.call(request, &context).await?;
+        required_rows(&payload, "ListeCours")?;
+        let mut timetable = parse::timetable(&payload);
         timetable.lessons.retain(|lesson| {
             lesson
                 .starts_at
                 .is_none_or(|date| (from..=to).contains(&date.date()))
         });
+        self.prepare_timetable(&mut timetable, 16, &context).await?;
         Ok(timetable)
     }
 
-    async fn fetch_log(&self, tab: u32, from: NaiveDate, to: NaiveDate) -> Result<Value> {
+    async fn prepare_timetable(
+        &self,
+        timetable: &mut Timetable,
+        tab: u32,
+        context: &Context,
+    ) -> Result<()> {
+        let params = self.instance_params().await?;
+        let width = parse::typed(&params.raw["General"]["PlacesParJour"]).as_i64();
+        parse::apply_slot_boundaries(timetable, parse::slot_boundaries(&params.raw), width);
+        let keys: Vec<_> = timetable
+            .lessons
+            .iter()
+            .map(|lesson| lesson_detail_key(lesson, tab))
+            .collect();
+        let mut occurrences = HashMap::new();
+        for key in keys.iter().flatten() {
+            *occurrences.entry(key.as_str()).or_insert(0) += 1;
+        }
+        for (lesson, key) in timetable.lessons.iter_mut().zip(&keys) {
+            lesson.detail_key = key
+                .as_ref()
+                .filter(|key| occurrences[key.as_str()] == 1)
+                .cloned();
+            self.bind(&mut lesson.action, tab, context);
+        }
+        Ok(())
+    }
+
+    async fn fetch_home(&self, date: Option<NaiveDate>) -> Result<Home> {
+        let context = self.context().await?;
+        let request = match date {
+            Some(date) => api::home_on(date, self.week_of(date).await?),
+            None => api::home(),
+        };
+        let payload = self.call(request, &context).await?;
+        let mut home = parse::home(&payload);
+        home.requested_date = date;
+        home.child = self
+            .account
+            .child_identity
+            .as_ref()
+            .map(|child| child.id().to_string());
+        self.prepare_timetable(&mut home.timetable, 7, &context)
+            .await?;
+        for task in &mut home.homework {
+            self.bind_homework(task, 7, &context);
+        }
+        for news in &mut home.news {
+            self.bind_news(news, 7, &context);
+        }
+        for discussion in &mut home.discussions {
+            self.bind(&mut discussion.action, 7, &context);
+        }
+        Ok(home)
+    }
+
+    async fn fetch_log(
+        &self,
+        tab: u32,
+        from: NaiveDate,
+        to: NaiveDate,
+    ) -> Result<(Value, Context)> {
         checked_range(from, to)?;
         let params = self.instance_params().await?;
         let first =
@@ -400,24 +1163,32 @@ impl Repository {
         request.onglet = Some(tab);
         request.data["date"] = typed_date(from.max(first));
         request.data["eleve"] = context.resource_wire()?;
-        self.call(request, &context).await
+        Ok((self.call(request, &context).await?, context))
     }
 
-    async fn fetch_homework(&self, from: NaiveDate, to: NaiveDate) -> Result<Vec<Homework>> {
-        let mut homework = parse::homework(&self.fetch_log(88, from, to).await?);
-        homework.retain(|task| task.due.is_none_or(|date| (from..=to).contains(&date)));
-        homework.sort_by_key(|task| (task.due, task.order));
-        Ok(homework)
+    async fn fetch_homework_page(&self, from: NaiveDate, to: NaiveDate) -> Result<HomeworkPage> {
+        let (payload, context) = self.fetch_log(88, from, to).await?;
+        required_rows(&payload, "ListeTravauxAFaire")?;
+        let mut page = parse::homework_page(&payload);
+        page.items
+            .retain(|task| task.due.is_none_or(|date| (from..=to).contains(&date)));
+        page.items.sort_by_key(|task| (task.due, task.order));
+        for task in &mut page.items {
+            self.bind_homework(task, 88, &context);
+        }
+        Ok(page)
     }
 
     async fn fetch_lesson_log(&self, from: NaiveDate, to: NaiveDate) -> Result<LessonLog> {
-        let mut log = parse::lesson_log(&self.fetch_log(89, from, to).await?);
+        let (payload, context) = self.fetch_log(89, from, to).await?;
+        let mut log = parse::lesson_log(&payload);
         log.entries.retain(|entry| {
             entry
                 .starts_at
                 .is_none_or(|date| (from..=to).contains(&date.date()))
         });
         log.entries.sort_by_key(|entry| entry.starts_at);
+        self.bind_lesson_log(&mut log, 89, &context);
         Ok(log)
     }
 
@@ -439,8 +1210,23 @@ impl Repository {
         } else {
             "periode"
         };
-        data[key] = context.period(tab, selection)?;
-        self.call(Request::new(function, tab, data), &context).await
+        data[key] = context.period(tab, &selection)?;
+        let payload = self
+            .call(Request::new(function, tab, data), &context)
+            .await?;
+        match function {
+            "DernieresNotes" => {
+                required_rows(&payload, "listeDevoirs")?;
+            }
+            "DernieresEvaluations" => {
+                required_rows(&payload, "listeEvaluations")?;
+            }
+            "PagePresence" => {
+                check_attendance(&payload)?;
+            }
+            _ => {}
+        }
+        Ok(payload)
     }
 
     async fn fetch_attendance_year(&self) -> Result<Attendance> {
@@ -454,65 +1240,144 @@ impl Repository {
             Some((start, end)) => {
                 json!({"DateDebut": typed_date(start), "DateFin": typed_date(end)})
             }
-            None => json!({"periode": {"G": 1}}),
+            None => return Err(RepositoryError::Missing("school-year attendance bounds")),
         };
-        Ok(parse::attendance(
-            &self.simple("PagePresence", 19, data).await?,
-        ))
+        let payload = self.simple("PagePresence", 19, data).await?;
+        check_attendance(&payload)?;
+        Ok(parse::attendance(&payload))
     }
 
-    async fn fetch_messages(&self, discussion: &Discussion) -> Result<Messages> {
+    async fn fetch_discussions(&self, unread_only: bool) -> Result<Discussions> {
         let context = self.context().await?;
-        let possessions = typed_list(json!(discussion
-            .possessions
-            .iter()
-            .map(wire)
-            .collect::<Vec<_>>()));
-        let mut row = wire(&discussion.reference);
-        row["estUneDiscussion"] = json!(discussion.is_discussion);
-        row["objet"] = json!(discussion.subject);
-        row["nombreMessages"] = json!(discussion.message_count);
-        row["avecReponse"] = json!(discussion.can_reply);
-        row["listePossessionsMessages"] = possessions.clone();
-        row["lu"] = json!(discussion.read);
-        row["estNonPossede"] = json!(discussion.non_owned);
-        row["profondeur"] = json!(discussion.depth);
-        for (key, reference) in [
-            ("messagePourParticipants", &discussion.participant_message),
-            ("dernierPossessionMessage", &discussion.latest_possession),
-            ("messageFenetre", &discussion.window_message),
-        ] {
-            if let Some(reference) = reference {
-                row[key] = json!({"_T": 24, "V": wire(reference)});
-            }
+        let value = self.call(api::discussions(unread_only), &context).await?;
+        if parse::typed(&value["messagerieDesactivee"]).as_bool() == Some(true) {
+            return Err(RepositoryError::Refused("messaging is disabled".into()));
         }
-        if let Some(initiator) = &discussion.initiator {
-            row["initiateur"] = json!(initiator.label);
+        required_rows(&value, "listeMessagerie")?;
+        let mut discussions = parse::discussions(&value);
+        for discussion in &mut discussions.rows {
+            self.bind(&mut discussion.action, 131, &context);
         }
-        if let Some(date) = &discussion.date_label {
-            row["libelleDate"] = json!(date);
+        Ok(discussions)
+    }
+
+    async fn fetch_messages(
+        &self,
+        action: &ActionHandle,
+        history: MessageHistory,
+        context: &Context,
+    ) -> Result<Messages> {
+        let row = &action.raw;
+        let possessions = parse::typed(&row["listePossessionsMessages"])
+            .as_array()
+            .filter(|items| {
+                !items.is_empty()
+                    && items.iter().all(|item| {
+                        let id = &parse::typed(item)["N"];
+                        id.as_i64().is_some_and(|id| id > 0)
+                            || id.as_str().is_some_and(|id| !id.is_empty() && id != "0")
+                    })
+            })
+            .ok_or(RepositoryError::Missing("message possessions"))?;
+        let mut message = element(row);
+        if message["N"] == "0" {
+            message["N"] = json!(0);
         }
-        if let Some(count) = discussion.audience_count {
-            row["nbPublic"] = json!(count);
+        if message["N"].is_null() {
+            return Err(RepositoryError::Missing("message identity"));
         }
-        let request = Request::new(
-            "ListeMessages",
-            131,
-            json!({
-                "message": row, "listePossessionsMessages": possessions,
-                "marquerCommeLu": false, "estNonPossede": discussion.non_owned,
-                "estSousDiscussion": discussion.depth.unwrap_or_default() > 0,
-            }),
-        );
-        let result = parse::messages(&self.call(request, &context).await?);
-        if let Some(message) = result
+        let mut data = json!({
+            "message": message,
+            "marquerCommeLu": false,
+            "nbMessagesVus": history.viewed,
+            "listePossessionsMessages": possessions.iter().map(element).collect::<Vec<_>>(),
+        });
+        if let Some(non_owned) = row.get("estNonPossede") {
+            data["estNonPossede"] = non_owned.clone();
+        }
+        if row["estUneDiscussion"].as_bool() == Some(true)
+            && row["profondeur"].as_i64().is_some_and(|depth| depth > 0)
+        {
+            data["estSousDiscussion"] = json!(true);
+        }
+        let value = self
+            .call_once(Request::new("ListeMessages", 131, data), context)
+            .await?;
+        let mut result = parse::messages(&value);
+        if result
             .refresh_error
             .as_ref()
-            .filter(|message| !message.is_empty())
+            .is_some_and(|message| !message.is_empty())
         {
-            return Err(RepositoryError::Refused(message.clone()));
+            return Err(RepositoryError::StaleSelection);
+        }
+        required_rows(&value, "listeMessages")?;
+        for reply in &mut result.reply_actions {
+            self.bind(&mut reply.action, 131, context);
+        }
+        if let Some(reply) = &mut result.reply_context {
+            self.bind(&mut reply.action, 131, context);
+        }
+        for item in &mut result.items {
+            for file in &mut item.attachments {
+                self.bind(&mut file.action, 131, context);
+            }
         }
         Ok(result)
+    }
+
+    /// Opens a current discussion read-only with the standard message window.
+    pub async fn messages(&self, discussion: &Discussion) -> Result<Fetched<Messages>> {
+        self.messages_with_history(discussion, MessageHistory::default())
+            .await
+    }
+
+    /// Opens a current discussion read-only with a caller-supplied history window.
+    pub async fn messages_with_history(
+        &self,
+        discussion: &Discussion,
+        history: MessageHistory,
+    ) -> Result<Fetched<Messages>> {
+        let context = self.context().await?;
+        let handle = self.check_action(discussion.action.as_ref(), &context)?;
+        let data = match self.fetch_messages(handle, history, &context).await {
+            Err(
+                RepositoryError::StaleSelection
+                | RepositoryError::Protocol(pronote_protocol::Error::Server { code: 22, .. }),
+            ) => {
+                let refreshed = self.fetch_discussions(false).await?;
+                let mut matches = refreshed.rows.iter().filter(|row| {
+                    row.possessions.iter().any(|new| {
+                        discussion
+                            .possessions
+                            .iter()
+                            .any(|old| !old.id.is_empty() && old.id == new.id)
+                    }) && row.depth == discussion.depth
+                        && row.is_discussion == discussion.is_discussion
+                });
+                let row = matches
+                    .next()
+                    .filter(|_| matches.next().is_none())
+                    .ok_or(RepositoryError::StaleSelection)?;
+                let context = self.context().await?;
+                if context.generation != handle.generation {
+                    return Err(RepositoryError::StaleSelection);
+                }
+                self.fetch_messages(
+                    self.check_action(row.action.as_ref(), &context)?,
+                    history,
+                    &context,
+                )
+                .await?
+            }
+            other => other?,
+        };
+        Ok(live_result(data))
+    }
+
+    /// Fetches the messages again instead of using a cached message detail.
+    pub async fn refresh_messages(&self, discussion: &Discussion) -> Result<Fetched<Messages>> {
+        self.messages(discussion).await
     }
 
     async fn fetch_staff(&self) -> Result<Vec<StaffMember>> {
@@ -524,115 +1389,288 @@ impl Repository {
 
     async fn fetch_news(&self) -> Result<News> {
         let context = self.context().await?;
-        let mut request = api::news();
-        request.data["genreRequeteActualite"] = json!(0);
-        Ok(parse::news(&self.call(request, &context).await?))
+        let payload = self
+            .call(
+                Request::new(
+                    "PageActualites",
+                    8,
+                    json!({"genreRequeteActualite": 0, "modesAffActus": {"_T": 26, "V": "[0]"}}),
+                ),
+                &context,
+            )
+            .await?;
+        let mut received = required_rows(&payload, "listeModesAff")?
+            .iter()
+            .map(parse::typed)
+            .filter(|mode| mode["G"].as_i64() == Some(0));
+        let mode = received
+            .next()
+            .filter(|_| received.next().is_none())
+            .ok_or(RepositoryError::Partial("received news mode"))?;
+        required_rows(mode, "listeActualites")?;
+        let mut news = parse::news(&payload);
+        for mode in &mut news.modes {
+            for item in &mut mode.items {
+                self.bind_news(item, 8, &context);
+            }
+        }
+        Ok(news)
+    }
+
+    /// Loads a selected live news item's components and merges them into the summary.
+    pub async fn news_detail(&self, item: &NewsItem) -> Result<NewsItem> {
+        let context = self.context().await?;
+        let handle = self.check_action(item.action.as_ref(), &context)?;
+        let mode = handle.mode.ok_or(RepositoryError::Missing("news mode"))?;
+        let data =
+            json!({"genreRequeteActualite": 1, "modeAffActu": mode, "actualite": handle.raw});
+        let value = self
+            .call_once(Request::new("PageActualites", 8, data), &context)
+            .await?;
+        let details = parse::typed(&value["detailsActualite"])
+            .as_object()
+            .ok_or(RepositoryError::Partial("detailsActualite"))?;
+        let mut merged = handle.raw.clone();
+        merged
+            .as_object_mut()
+            .ok_or(RepositoryError::StaleSelection)?
+            .extend(details.clone());
+        let mut selected = parse::news_item(&merged);
+        self.bind_news(&mut selected, 8, &context);
+        if let Some(action) = &mut selected.action {
+            action.tab = handle.tab;
+            action.mode = Some(mode);
+        }
+        Ok(selected)
     }
 
     async fn fetch_menus(&self, date: NaiveDate) -> Result<Menus> {
         let context = self.context().await?;
-        let monday = date
-            .checked_sub_days(Days::new(u64::from(date.weekday().num_days_from_monday())))
-            .ok_or(RepositoryError::Dates)?;
-        let mut request = api::menus(&monday.format("%d/%m/%Y").to_string());
-        request.data["date"] = typed_date(monday);
+        let mut request = api::menus(&date.format("%d/%m/%Y").to_string());
+        request.data["date"] = typed_date(date);
         Ok(parse::menus(&self.call(request, &context).await?))
     }
 
     /// Marks an assignment done or undone using its current session reference.
-    pub async fn set_homework_done(&self, task: &Homework, done: bool) -> Result<()> {
-        if task.reference.id.is_empty() {
+    pub async fn set_homework_done(&self, task: &Homework, done: bool) -> Result<WriteOutcome> {
+        let _guard = self.update_lock.lock().await;
+        let context = self.context().await?;
+        let handle = self.check_action(task.action.as_ref(), &context)?;
+        if self.account.space != Space::Student
+            || handle.raw["TAFFait"].as_bool().is_none()
+            || handle.raw["genreRendu"]
+                .as_i64()
+                .is_some_and(|kind| matches!(kind, 2 | 3))
+            || !handle.raw["executionQCM"].is_null()
+        {
+            return Err(RepositoryError::UnavailableTab(handle.tab));
+        }
+        let mut entry = reference_identity(&handle.raw);
+        if entry["N"].is_null() {
             return Err(RepositoryError::Missing("homework reference"));
         }
-        let _guard = self.update_lock.lock().await;
-        let mut entry = wire(&task.reference);
         entry["E"] = json!(2);
         entry["TAFFait"] = json!(done);
-        let result = self
-            .simple(
+        self.write(
+            Request::new(
                 "SaisieTAFFaitEleve",
-                88,
-                json!({
-                    "listeTAF": typed_list(json!([entry]))
-                }),
-            )
-            .await?;
-        write_report(&result)?;
-        self.invalidate(&["homework/", "home"])?;
-        Ok(())
+                handle.tab,
+                json!({"listeTAF": [entry]}),
+            ),
+            &context,
+        )
+        .await
     }
 
     /// Marks a news item read using its current session reference and audience.
-    pub async fn mark_news_read(&self, item: &NewsItem) -> Result<()> {
-        if item.reference.id.is_empty() {
-            return Err(RepositoryError::Missing("news reference"));
-        }
+    pub async fn mark_news_read(&self, item: &NewsItem) -> Result<WriteOutcome> {
         let _guard = self.update_lock.lock().await;
-        let mut row = wire(&item.reference);
+        let context = self.context().await?;
+        let handle = self.check_action(item.action.as_ref(), &context)?;
+        let raw = &handle.raw;
+        if handle.mode != Some(0) || raw["estSondage"].as_bool() == Some(true) {
+            return Err(RepositoryError::Refused(
+                "this action requires an ordinary received news item".into(),
+            ));
+        }
+        let mut row = reference_identity(raw);
+        if row["N"].is_null() || raw["public"].is_null() || raw["genrePublic"].is_null() {
+            return Err(RepositoryError::Missing("news audience or reference"));
+        }
+        if parse::typed(&raw["listeQuestions"])
+            .as_array()
+            .is_some_and(|rows| {
+                rows.iter().any(|row| {
+                    parse::typed(row)["genreReponse"]
+                        .as_i64()
+                        .is_some_and(|kind| matches!(kind, 1..=3))
+                })
+            })
+        {
+            return Err(RepositoryError::Refused(
+                "survey answers require a separate action".into(),
+            ));
+        }
+        if handle.tab == 7 {
+            let mut request = api::mark_news_read(std::slice::from_ref(raw));
+            request.data["listeActualites"][0]["E"] = json!(2);
+            return self.write(request, &context).await;
+        }
         row["E"] = json!(2);
         row["lue"] = json!(true);
-        if let Some(kind) = item.audience_kind {
-            row["genrePublic"] = json!(kind);
+        row["genrePublic"] = raw["genrePublic"].clone();
+        row["public"] = raw["public"].clone();
+        row["listeQuestions"] = json!(parse::list(&raw["listeQuestions"])
+            .map(|question| {
+                let question = parse::typed(question);
+                let mut edit = reference_identity(question);
+                for key in ["genreReponse", "reponse"] {
+                    if let Some(value) = question.get(key) {
+                        edit[key] = value.clone();
+                    }
+                }
+                edit
+            })
+            .collect::<Vec<_>>());
+        row["marqueLueSeulement"] = json!(true);
+        for key in ["estPublic", "supprimee", "validationDirecte"] {
+            if let Some(value) = raw.get(key) {
+                row[key] = value.clone();
+            }
         }
-        if !item.audience.is_null() {
-            row["public"] = item.audience.clone();
-        }
-        let result = self
-            .simple(
-                "SaisieAccueil",
-                7,
-                json!({
-                    "listeActualites": typed_list(json!([row]))
-                }),
-            )
-            .await?;
-        write_report(&result)?;
-        self.invalidate(&["news", "home", "notifications"])?;
-        Ok(())
+        row["saisieActualite"] = json!(false);
+        let data = json!({"genreSaisie": 0, "saisieActualite": false, "listeActualites": [row]});
+        self.write(Request::new("SaisieActualites", handle.tab, data), &context)
+            .await
     }
 
-    /// Sends a message or reply to recipients from the current session.
-    pub async fn send_message(&self, draft: &MessageDraft) -> Result<()> {
-        if draft.recipients.is_empty() && draft.reply_to.is_none() {
+    /// Loads staff who can receive messages through the current account and child.
+    pub async fn message_recipients(&self) -> Result<Vec<MessageRecipient>> {
+        let context = self.context().await?;
+        if !context.capabilities.allows(131) {
+            return Err(RepositoryError::UnavailableTab(131));
+        }
+        let user = parse::user(&self.api()?.user_params().await);
+        let mut recipients = Vec::new();
+        for (kind, right) in [
+            (3, "AvecDiscussionProfesseurs"),
+            (34, "AvecDiscussionPersonnels"),
+        ] {
+            if user.permissions[right].as_bool() != Some(true) {
+                continue;
+            }
+            let data =
+                json!({"onglet": {"N": 0, "G": kind}, "filtreElement": context.resource_wire()?});
+            let value = self
+                .call(
+                    Request::new("ListeRessourcesPourCommunication", 131, data),
+                    &context,
+                )
+                .await?;
+            for row in required_rows(&value, "listeRessourcesPourCommunication")?
+                .iter()
+                .map(parse::typed)
+            {
+                if row["avecDiscussion"].as_bool() == Some(true) && !row["N"].is_null() {
+                    let mut action = Some(ActionHandle::unbound(row));
+                    self.bind(&mut action, 131, &context);
+                    recipients.push(MessageRecipient {
+                        reference: parse::reference(row),
+                        action: action.expect("recipient action was bound"),
+                    });
+                }
+            }
+        }
+        Ok(recipients)
+    }
+
+    /// Sends a plain-text message to current permission-filtered recipients.
+    pub async fn send_message(
+        &self,
+        subject: &str,
+        body: &str,
+        recipients: &[MessageRecipient],
+    ) -> Result<WriteOutcome> {
+        if recipients.is_empty() {
             return Err(RepositoryError::Missing("message recipient"));
         }
         let _guard = self.update_lock.lock().await;
-        let mut data = json!({
-            "objet": draft.subject, "contenu": draft.body,
-            "listeDestinataires": typed_list(json!(draft.recipients.iter().map(wire).collect::<Vec<_>>())),
-        });
-        if let Some(reply) = &draft.reply_to {
-            data["messagePourReponse"] = wire(reply);
-        }
-        if let Some(action) = &draft.reply_action {
-            data["bouton"] = wire(action);
-        }
-        let result = self.simple("SaisieMessage", 131, data).await?;
-        write_report(&result)?;
-        self.invalidate(&["discussions", "messages/"])?;
-        Ok(())
+        let context = self.context().await?;
+        let recipients = recipients
+            .iter()
+            .map(|recipient| {
+                self.check_action(Some(&recipient.action), &context)
+                    .map(|handle| element(&handle.raw))
+            })
+            .collect::<Result<Vec<_>>>()?;
+        let data = json!({"objet": subject, "contenu": body, "listeDestinataires": recipients});
+        self.write(Request::new("SaisieMessage", 131, data), &context)
+            .await
     }
 
-    fn invalidate(&self, keys: &[&str]) -> Result<()> {
-        for key in keys {
-            self.cache
-                .try_remove_prefix(&format!("{}{key}", self.prefix))
-                .map_err(RepositoryError::WriteCommitted)?;
+    async fn write(&self, request: Request, context: &Context) -> Result<WriteOutcome> {
+        let message = request.function == "SaisieMessage";
+        let result = match self.call_once(request, context).await {
+            Err(RepositoryError::Protocol(
+                error @ (pronote_protocol::Error::Transport(_)
+                | pronote_protocol::Error::Crypto(_)
+                | pronote_protocol::Error::Protocol(_)
+                | pronote_protocol::Error::Http {
+                    status: 500..=599, ..
+                }),
+            )) => {
+                let _ = self.invalidate();
+                return Err(RepositoryError::WriteUncertain(error));
+            }
+            other => other?,
+        };
+        let report = result.get("RapportSaisie").unwrap_or(&result);
+        write_report(report)?;
+        let outcome = if message {
+            message_outcome(report)
+        } else {
+            accepted(report)
+        };
+        if !matches!(outcome, WriteOutcome::DeliveryBlocked(_)) {
+            self.invalidate()?;
         }
-        Ok(())
+        Ok(outcome)
+    }
+
+    fn invalidate(&self) -> Result<()> {
+        // A generation change atomically invalidates all child-scoped derivatives
+        // and prevents any in-flight refresh from restoring an older value.
+        self.cache
+            .transaction(&mut |tx| {
+                if tx.get(&removed_key(&self.account.id))?.is_none() {
+                    tx.put(
+                        &format!("{}metadata/invalidation", self.prefix),
+                        &uuid::Uuid::new_v4().to_string(),
+                        Utc::now().timestamp(),
+                    )?;
+                }
+                Ok(true)
+            })
+            .map_err(RepositoryError::WriteCommitted)
     }
 
     /// Generates the report PDF and downloads it over the authenticated transport.
     pub async fn report_pdf(&self, period: PeriodSelection) -> Result<Vec<u8>> {
         let context = self.context().await?;
         let data = json!({
-            "genreGenerationPDF": 2, "periode": context.period(13, period)?,
+            "genreGenerationPDF": 2, "periode": context.period(13, &period)?,
             "avecCodeCompetences": false, "options": {},
         });
         let result = self
             .call(Request::new("GenerationPDF", 13, data), &context)
             .await?;
         write_report(&result)?;
+        if let Some(message) = parse::typed(&result["message"])
+            .as_str()
+            .filter(|message| !message.is_empty())
+        {
+            return Err(RepositoryError::Refused(message.into()));
+        }
         let path = parse::typed(&result["url"])
             .as_str()
             .ok_or(RepositoryError::Missing("PDF URL"))?;
@@ -652,33 +1690,59 @@ impl Repository {
         Ok(bytes)
     }
 
-    async fn fetch_calendar_link(&self) -> Result<Option<String>> {
+    /// Downloads a file from a current homework, lesson, news item or message.
+    pub async fn download_attachment(&self, attachment: &Attachment) -> Result<Vec<u8>> {
+        self.ensure_active()?;
         let context = self.context().await?;
-        let information = parse::user_information(
-            &self
-                .call(Request::new("PageInfosPerso", 49, Value::Null), &context)
-                .await?,
-        );
-        let export = match context.member {
-            Some(member) => information
-                .calendar_exports
-                .iter()
-                .find(|entry| entry.reference.id == member.id),
-            None => information.calendar_exports.first(),
-        };
-        let Some(export) = export else {
+        let action = self.check_action(attachment.action.as_ref(), &context)?;
+        if !context.capabilities.allows(action.tab) {
+            return Err(RepositoryError::UnavailableTab(action.tab));
+        }
+        let file = parse::reference(&action.raw);
+        if file.kind != Some(1) || file.id.is_empty() || file.label.is_empty() {
+            return Err(RepositoryError::Missing("downloadable file reference"));
+        }
+        Ok(self
+            .api()?
+            .download_attachment(context.generation, &file)
+            .await?)
+    }
+
+    /// Fetches the private calendar link on demand. Neither its parameters nor
+    /// the generated URL is persisted.
+    pub async fn ical_link(&self) -> Result<Option<String>> {
+        let context = self.context().await?;
+        let payload = self
+            .call(Request::new("PageInfosPerso", 49, Value::Null), &context)
+            .await?;
+        let mut articles = parse::list(&parse::typed(&payload["iCal"])["liste"])
+            .map(parse::typed)
+            .filter(|article| match context.member.as_ref() {
+                Some(member) => {
+                    article["G"] == 0 && article["N"].as_str() == Some(member.id.as_str())
+                }
+                None => article["G"] == 2,
+            });
+        let Some(export) = articles.next().filter(|_| articles.next().is_none()) else {
             return Ok(None);
         };
-        let Some(secret) = export.secret.as_deref().filter(|secret| !secret.is_empty()) else {
+        let Some(secret) = parse::typed(&export["paramICal"])
+            .as_str()
+            .filter(|secret| !secret.is_empty())
+        else {
             return Ok(None);
         };
         let mut url = self.account.root_url()?;
-        let name = export.name.as_deref().unwrap_or("mesinformations");
+        let label = export["L"]
+            .as_str()
+            .ok_or(RepositoryError::Missing("calendar label"))?;
+        let name = calendar_filename(label, context.member.is_some())
+            .ok_or(RepositoryError::Missing("valid calendar label"))?;
         url.path_segments_mut()
             .map_err(|_| AccountError::Address)?
             .pop_if_empty()
             .push("ical")
-            .push(&format!("{name}.ics"));
+            .push(&name);
         let version = self
             .instance_params()
             .await?
@@ -688,15 +1752,77 @@ impl Repository {
         query
             .append_pair("icalsecurise", secret)
             .append_pair("version", &version);
-        if let Some(extra) = export
-            .supplement
-            .as_deref()
+        if let Some(extra) = parse::typed(&export["paramSuppl"])
+            .as_str()
             .filter(|extra| !extra.is_empty())
         {
             query.append_pair("param", extra);
         }
         drop(query);
         Ok(Some(url.to_string()))
+    }
+
+    /// Opens a current lesson-log link or reads its saved detail in cache-only mode.
+    pub async fn lesson_content(&self, lesson: &Lesson) -> Result<Fetched<LessonLog>> {
+        let fetch = async {
+            let context = self.context().await?;
+            let action = self.check_action(lesson.action.as_ref(), &context)?;
+            self.lesson_detail(action, &context, action.raw.clone(), false)
+                .await
+        };
+        match lesson.detail_key.as_ref() {
+            Some(key) => self.load(key, HOUR, self.api.is_some(), fetch).await,
+            None => fetch.await.map(live_result),
+        }
+    }
+
+    /// Reads the lesson log again from the supplied current lesson.
+    pub async fn refresh_lesson_content(&self, lesson: &Lesson) -> Result<Fetched<LessonLog>> {
+        self.lesson_content(lesson).await
+    }
+
+    /// Opens the linked log or course from the assignment's originating tab.
+    pub async fn homework_lesson_content(
+        &self,
+        task: &Homework,
+        for_homework: bool,
+    ) -> Result<Fetched<LessonLog>> {
+        let context = self.context().await?;
+        let action = self.check_action(task.action.as_ref(), &context)?;
+        let target = if for_homework {
+            reference_identity(&action.raw["cours"])
+        } else {
+            parse::typed(&action.raw["cahierDeTextes"]).clone()
+        };
+        self.lesson_detail(action, &context, target, for_homework)
+            .await
+            .map(live_result)
+    }
+
+    async fn lesson_detail(
+        &self,
+        action: &ActionHandle,
+        context: &Context,
+        target: Value,
+        for_homework: bool,
+    ) -> Result<LessonLog> {
+        if target["N"].is_null() {
+            return Err(RepositoryError::Missing("lesson log reference"));
+        }
+        let mut data = json!({"cahierDeTextes": target});
+        if for_homework {
+            data["pourTAF"] = json!(true);
+        }
+        let value = self
+            .call_once(
+                Request::new("donneesContenusCDT", action.tab, data),
+                context,
+            )
+            .await?;
+        required_rows(&value, "ListeCahierDeTextes")?;
+        let mut log = parse::lesson_log(&value);
+        self.bind_lesson_log(&mut log, action.tab, context);
+        Ok(log)
     }
 }
 
@@ -724,7 +1850,7 @@ pub fn school_week(params: &InstanceParams, date: NaiveDate) -> Result<i64> {
 
 // A success toast can be present after a write. Only use fields that indicate refusal.
 fn write_report(value: &Value) -> Result<()> {
-    for key in ["messageRefusDest", "messageErreur", "message"] {
+    for key in ["messageErreur", "_erreurSaisie_"] {
         if let Some(error) = parse::typed(&value[key])
             .as_str()
             .filter(|text| !text.is_empty())
@@ -732,17 +1858,73 @@ fn write_report(value: &Value) -> Result<()> {
             return Err(RepositoryError::Refused(error.into()));
         }
     }
+    let failed = parse::typed(&value["_erreurSaisie_"]);
+    if failed.as_bool() == Some(true) || failed.as_i64() == Some(1) {
+        return Err(RepositoryError::Refused("server rejected the write".into()));
+    }
+    let errors: Vec<_> = parse::list(&value["_messagesErreur_"])
+        .filter_map(Value::as_str)
+        .collect();
+    if !errors.is_empty() {
+        return Err(RepositoryError::Refused(errors.join("\n")));
+    }
     Ok(())
 }
 
-pub(crate) fn discussion_key(discussion: &Discussion) -> String {
-    // The list can give every root N:"0". This cache key is scoped to the current
-    // session reference. Sync uses a separate identity that survives reconnection.
-    let id = discussion.possessions.first().map_or_else(
-        || discussion.reference.id.as_str(),
-        |reference| reference.id.as_str(),
-    );
-    format!("{id}/{}", discussion.depth.unwrap_or_default())
+fn accepted(value: &Value) -> WriteOutcome {
+    WriteOutcome::Accepted {
+        notice: parse::typed(&value["messageToast"])
+            .as_str()
+            .map(str::to_owned),
+    }
+}
+
+fn write_notice(value: &Value) -> WriteNotice {
+    let value = parse::typed(value);
+    WriteNotice {
+        title: parse::typed(&value["titre"]).as_str().map(str::to_owned),
+        message: parse::typed(&value["message"])
+            .as_str()
+            .or_else(|| value.as_str())
+            .map(str::to_owned),
+    }
+}
+
+fn message_outcome(value: &Value) -> WriteOutcome {
+    let blocked: Vec<_> = parse::list(&value["listeMessagesDesactivation"])
+        .map(write_notice)
+        .collect();
+    if !blocked.is_empty() {
+        WriteOutcome::DeliveryBlocked(blocked)
+    } else if !parse::typed(&value["messageRefusDest"]).is_null() {
+        WriteOutcome::RecipientRefused(write_notice(&value["messageRefusDest"]))
+    } else {
+        accepted(value)
+    }
+}
+
+fn calendar_filename(label: &str, timetable: bool) -> Option<String> {
+    let mut slug = String::new();
+    for ch in crate::text::RichText::from_html(label)
+        .plain_text()
+        .to_lowercase()
+        .chars()
+    {
+        let ch = match ch {
+            'à' | 'â' | 'ä' | 'á' | 'ã' => 'a',
+            'ç' => 'c',
+            'é' | 'è' | 'ê' | 'ë' => 'e',
+            'î' | 'ï' | 'í' | 'ì' => 'i',
+            'ô' | 'ö' | 'ó' | 'ò' | 'õ' => 'o',
+            'ù' | 'û' | 'ü' | 'ú' => 'u',
+            'ÿ' => 'y',
+            'ñ' => 'n',
+            ch if ch.is_ascii_alphanumeric() => ch,
+            _ => continue,
+        };
+        slug.push(ch);
+    }
+    (!slug.is_empty()).then(|| format!("{}{slug}.ics", if timetable { "Edt_" } else { "" }))
 }
 
 macro_rules! resource {
@@ -762,38 +1944,45 @@ macro_rules! resource {
 }
 
 impl Repository {
-    resource!(home, refresh_home, Home, (), "home", 5 * MINUTE, |repo| Ok(
-        parse::home(
-            &repo
-                .simple("PageAccueil", 7, json!({"avecConseilDeClasse": true}))
-                .await?
-        )
-    ));
+    resource!(home, refresh_home, Home, (), "home", 5 * MINUTE, |repo| {
+        repo.fetch_home(None).await
+    });
+    resource!(home_on, refresh_home_on, Home, (date: NaiveDate), format!("home/{date}"),
+        5 * MINUTE, |repo| repo.fetch_home(Some(date)).await);
     resource!(timetable_week, refresh_timetable_week, Timetable, (week: i64),
         format!("timetable/week/{week}"), 15 * MINUTE, |repo| repo.fetch_timetable_week(week).await);
     resource!(timetable_range, refresh_timetable_range, Timetable, (from: NaiveDate, to: NaiveDate),
         format!("timetable/range/{from}/{to}"), 15 * MINUTE, |repo| repo.fetch_timetable_range(from, to).await);
-    resource!(lesson_content, refresh_lesson_content, LessonLog, (log: &Reference),
-    format!("lesson/{}", log.id), HOUR, |repo| {
-        if log.id.is_empty() { return Err(RepositoryError::Missing("lesson log reference")); }
-        let mut log_ref = wire(log);
-        log_ref["originesCategorie"] = typed_list(json!([]));
-        Ok(parse::lesson_log(&repo.simple("donneesContenusCDT", 16, json!({"cahierDeTextes": log_ref})).await?))
-    });
     resource!(lesson_log, refresh_lesson_log, LessonLog, (from: NaiveDate, to: NaiveDate),
         format!("lesson-log/{from}/{to}"), HOUR, |repo| repo.fetch_lesson_log(from, to).await);
-    resource!(homework, refresh_homework, Vec<Homework>, (from: NaiveDate, to: NaiveDate),
-        format!("homework/{from}/{to}"), 15 * MINUTE, |repo| repo.fetch_homework(from, to).await);
-    resource!(grades, refresh_grades, Grades, (period: PeriodSelection), format!("grades/{period}"),
+    resource!(homework_page, refresh_homework_page, HomeworkPage, (from: NaiveDate, to: NaiveDate),
+        format!("homework/{from}/{to}"), 15 * MINUTE, |repo| repo.fetch_homework_page(from, to).await);
+    /// Returns cached or current assignments without the homework page controls.
+    pub async fn homework(&self, from: NaiveDate, to: NaiveDate) -> Result<Fetched<Vec<Homework>>> {
+        Ok(self.homework_page(from, to).await?.map(|page| page.items))
+    }
+
+    /// Requests current assignments and binds their action handles.
+    pub async fn refresh_homework(
+        &self,
+        from: NaiveDate,
+        to: NaiveDate,
+    ) -> Result<Fetched<Vec<Homework>>> {
+        Ok(self
+            .refresh_homework_page(from, to)
+            .await?
+            .map(|page| page.items))
+    }
+    resource!(grades, refresh_grades, Grades, (period: PeriodSelection), format!("grades/{}", repo.period_cache_key(198, &period).await?),
         30 * MINUTE, |repo| Ok(parse::grades(&repo.fetch_period("DernieresNotes", 198, period, false).await?)));
-    resource!(evaluations, refresh_evaluations, Vec<Evaluation>, (period: PeriodSelection), format!("evaluations/{period}"),
+    resource!(evaluations, refresh_evaluations, Vec<Evaluation>, (period: PeriodSelection), format!("evaluations/{}", repo.period_cache_key(201, &period).await?),
         30 * MINUTE, |repo| Ok(parse::evaluations(&repo.fetch_period("DernieresEvaluations", 201, period, false).await?)));
-    resource!(report_card, refresh_report_card, ReportCard, (period: PeriodSelection), format!("report/{period}"),
+    resource!(report_card, refresh_report_card, ReportCard, (period: PeriodSelection), format!("report/{}", repo.period_cache_key(13, &period).await?),
         4 * HOUR, |repo| Ok(parse::report_card(&repo.fetch_period("PageBulletins", 13, period, true).await?)));
     resource!(competency_report, refresh_competency_report, CompetencyReport, (period: PeriodSelection),
-        format!("competency-report/{period}"), 4 * HOUR, |repo|
+        format!("competency-report/{}", repo.period_cache_key(100, &period).await?), 4 * HOUR, |repo|
         Ok(parse::competency_report(&repo.fetch_period("BulletinCompetences", 100, period, true).await?)));
-    resource!(absences, refresh_absences, Attendance, (period: PeriodSelection), format!("attendance/period/{period}"),
+    resource!(absences, refresh_absences, Attendance, (period: PeriodSelection), format!("attendance/period/{}", repo.period_cache_key(19, &period).await?),
         15 * MINUTE, |repo| Ok(parse::attendance(&repo.fetch_period("PagePresence", 19, period, false).await?)));
     resource!(
         absences_for_year,
@@ -825,13 +2014,8 @@ impl Repository {
         repo.fetch_news().await
     });
     resource!(discussions, refresh_discussions, Discussions, (unread_only: bool),
-    format!("discussions/{unread_only}"), 5 * MINUTE, |repo| {
-        let context = repo.context().await?;
-        Ok(parse::discussions(&repo.call(api::discussions(unread_only), &context).await?))
-    });
-    resource!(messages, refresh_messages, Messages, (discussion: &Discussion),
-        format!("messages/{}", discussion_key(discussion)), 5 * MINUTE, |repo| repo.fetch_messages(discussion).await);
-    resource!(menus, refresh_menus, Menus, (date: NaiveDate), format!("menus/{}/{}", date.iso_week().year(), date.iso_week().week()),
+    format!("discussions/{unread_only}"), 5 * MINUTE, |repo| repo.fetch_discussions(unread_only).await);
+    resource!(menus, refresh_menus, Menus, (date: NaiveDate), format!("menus/{date}"),
         6 * HOUR, |repo| repo.fetch_menus(date).await);
     resource!(
         teaching_staff,
@@ -893,16 +2077,69 @@ impl Repository {
             "avecRdvPartages": true, "AvecListeClasses": true, "listeFamillesFiltre": null});
         Ok(parse::agenda(&repo.simple("PageAgenda", 9, data).await?))
     });
-    resource!(
-        ical_link,
-        refresh_ical_link,
-        Option<String>,
-        (),
-        "ical",
-        DAY,
-        |repo| repo.fetch_calendar_link().await
-    );
     resource!(appointments, refresh_appointments, Appointments, (include_past: bool),
         format!("appointments/{include_past}"), HOUR, |repo|
         Ok(parse::appointments(&repo.simple("RDV", 284, json!({"type": "rdvcr_RDV", "avecRdvPasses": include_past})).await?)));
+}
+
+fn required_rows<'a>(payload: &'a Value, key: &'static str) -> Result<&'a [Value]> {
+    parse::typed(&payload[key])
+        .as_array()
+        .filter(|rows| {
+            rows.iter().all(|row| {
+                let row = parse::typed(row);
+                let has_id =
+                    || row["N"].is_i64() || row["N"].as_str().is_some_and(|id| !id.is_empty());
+                match key {
+                    "ListeCours" => parse::datetime(&row["DateDuCours"]).is_some(),
+                    "ListeTravauxAFaire" => {
+                        has_id()
+                            && parse::date(row.get("PourLe").unwrap_or(&row["pourLe"])).is_some()
+                    }
+                    "listeDevoirs" | "listeEvaluations" => {
+                        has_id() && parse::date(&row["date"]).is_some()
+                    }
+                    "listeAbsences" => has_id() && row["G"].as_i64().is_some(),
+                    "listeActualites" | "listeMessagerie" | "listeMessages" => has_id(),
+                    _ => row.as_object().is_some_and(|row| !row.is_empty()),
+                }
+            })
+        })
+        .map(Vec::as_slice)
+        .ok_or(RepositoryError::Partial(key))
+}
+
+fn check_attendance(payload: &Value) -> Result<()> {
+    if let Some(message) = parse::typed(&payload["message"])
+        .as_str()
+        .filter(|value| !value.trim().is_empty())
+    {
+        return Err(RepositoryError::Refused(message.into()));
+    }
+    required_rows(payload, "listeAbsences")?;
+    Ok(())
+}
+
+fn resource_tab(key: &str) -> Option<u32> {
+    match key.split('/').next()? {
+        "home" | "notifications" => Some(7),
+        "timetable" => Some(16),
+        "homework" => Some(88),
+        "lesson-log" => Some(89),
+        "lesson-detail" => key.split('/').nth(1)?.parse().ok(),
+        "grades" => Some(198),
+        "evaluations" => Some(201),
+        "report" => Some(13),
+        "competency-report" => Some(100),
+        "attendance" | "convocations" => Some(19),
+        "news" => Some(8),
+        "discussions" => Some(131),
+        "menus" => Some(10),
+        "staff" => Some(37),
+        "user" if key == "user/information" => Some(49),
+        "user" if key == "user/child" => Some(22),
+        "agenda" => Some(9),
+        "appointments" => Some(284),
+        _ => None,
+    }
 }
