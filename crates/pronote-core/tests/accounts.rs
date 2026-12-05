@@ -68,9 +68,15 @@ fn saves_metadata_and_secrets_separately_and_switches_accounts() {
     assert_eq!(selected.last_sync(), Some(now));
     let first_override = manager.account_for_child(&parent.id, &roster, 0).unwrap();
     let second_override = manager.account_for_child(&parent.id, &roster, 0).unwrap();
-    assert_eq!(first_override.child_identity, second_override.child_identity);
+    assert_eq!(
+        first_override.child_identity,
+        second_override.child_identity
+    );
     assert_ne!(first_override.child_identity, child.child_identity);
-    assert_eq!(manager.selected().unwrap().unwrap().child_identity, child.child_identity);
+    assert_eq!(
+        manager.selected().unwrap().unwrap().child_identity,
+        child.child_identity
+    );
     assert_eq!(
         manager
             .select_child(&parent.id, &roster, 0)
@@ -145,12 +151,34 @@ fn retries_credential_cleanup_after_reopening_the_account_manager() {
     assert!(manager.selected().unwrap().is_none());
     assert!(secrets.get(&format!("credential/{id}")).is_some());
     let before = cache.get("accounts/v1").unwrap();
-    assert!(AccountManager::cached_account(cache.as_ref(), None).unwrap().is_none());
-    assert!(matches!(AccountManager::cached_account(cache.as_ref(), Some(&id)), Err(AccountError::Unknown(_))));
+    assert!(AccountManager::cached_account(cache.as_ref(), None)
+        .unwrap()
+        .is_none());
+    assert!(matches!(
+        AccountManager::cached_account(cache.as_ref(), Some(&id)),
+        Err(AccountError::Unknown(_))
+    ));
     assert_eq!(cache.get("accounts/v1").unwrap(), before);
 
     secrets.unavailable.store(false, Ordering::SeqCst);
     let restarted = AccountManager::new(cache, secrets.clone());
     assert!(restarted.selected().unwrap().is_none());
     assert!(secrets.get(&format!("credential/{id}")).is_none());
+}
+
+#[test]
+fn recovers_an_account_after_the_credential_write_commits_first() {
+    let cache = Arc::new(SqliteCache::in_memory().unwrap());
+    let secrets = Arc::new(MemorySecretStore::default());
+    let pending = Account::new("School", Space::Student, "https://school.invalid/", "student");
+    let id = pending.id.clone();
+    let credential = Credential::Password("secret".into());
+    cache.put("accounts/v1", &json!({"accounts": [], "selected": null,
+        "pending_additions": {(id.clone()): pending}}).to_string(), 0).unwrap();
+    let manager = AccountManager::new(cache.clone(), secrets.clone());
+    assert!(manager.selected().unwrap().is_none());
+    secrets.set(&format!("credential/{id}"), &serde_json::to_string(&credential).unwrap()).unwrap();
+    let reopened = AccountManager::new(cache, secrets);
+    assert_eq!(reopened.selected().unwrap().unwrap().id, id);
+    assert_eq!(reopened.credential(&id).unwrap(), credential);
 }

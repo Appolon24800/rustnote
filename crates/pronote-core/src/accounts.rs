@@ -267,6 +267,8 @@ struct Index {
     accounts: Vec<Account>,
     selected: Option<String>,
     #[serde(default)]
+    pending_additions: BTreeMap<String, Account>,
+    #[serde(default)]
     pending_secret_deletions: BTreeSet<String>,
 }
 
@@ -281,6 +283,11 @@ impl AccountManager {
     pub fn new(cache: Arc<dyn Cache>, secrets: Arc<dyn SecretStore>) -> Self {
         let manager = Self { cache, secrets };
         if let Ok(index) = manager.read() {
+            for id in index.pending_additions.keys() {
+                if let Err(error) = manager.finish_addition(id, None) {
+                    log::warn!("account enrollment recovery failed: {error}");
+                }
+            }
             for id in index.pending_secret_deletions {
                 if let Err(error) = manager.finish_removal(&id) {
                     log::warn!("credential cleanup still pending: {error}");
@@ -340,10 +347,14 @@ impl AccountManager {
     }
 
     /// Reads the requested or default account without opening the secret store.
-    pub fn cached_account(cache: &dyn Cache, id: Option<&str>) -> Result<Option<Account>, AccountError> {
+    pub fn cached_account(
+        cache: &dyn Cache,
+        id: Option<&str>,
+    ) -> Result<Option<Account>, AccountError> {
         let index = read_index(cache.try_get(INDEX)?)?;
         let selected = id.or(index.selected.as_deref());
-        let account = index.accounts
+        let account = index
+            .accounts
             .into_iter()
             .find(|account| Some(account.id.as_str()) == selected);
         match (account, id) {
@@ -360,17 +371,38 @@ impl AccountManager {
     ) -> Result<Account, AccountError> {
         account.instance_url = account.root_url()?.to_string();
         let secret = serde_json::to_string(credential).map_err(|_| AccountError::Data)?;
-        let key = account_key(&account.id);
         self.update(|index, tx| {
             if index.accounts.iter().any(|entry| entry.id == account.id)
                 || tx.get(&removed_key(&account.id))?.is_some()
+                || index.pending_additions.get(&account.id).is_some_and(|pending| pending != &account)
             {
                 return Err(StoreError::Unavailable("account ID already used".into()).into());
             }
-            self.secrets.set(&key, &secret)?;
+            index.pending_additions.insert(account.id.clone(), account.clone());
+            Ok(())
+        })?;
+        self.finish_addition(&account.id, Some(&secret))?
+            .ok_or(AccountError::Unknown(account.id))
+    }
+
+    fn finish_addition(&self, id: &str, secret: Option<&str>) -> Result<Option<Account>, AccountError> {
+        self.update(|index, _| {
+            let Some(account) = index.pending_additions.get(id) else {
+                return Ok(index.accounts.iter().find(|account| account.id == id).cloned());
+            };
+            let key = account_key(id);
+            match secret {
+                Some(secret) => self.secrets.set(&key, secret)?,
+                None => {
+                    let Some(stored) = self.secrets.try_get(&key)? else { return Ok(None); };
+                    serde_json::from_str::<Credential>(&stored).map_err(|_| AccountError::Data)?;
+                }
+            }
+            let account = account.clone();
+            index.pending_additions.remove(id);
             index.selected.get_or_insert_with(|| account.id.clone());
             index.accounts.push(account.clone());
-            Ok(account)
+            Ok(Some(account))
         })
     }
 
@@ -392,11 +424,11 @@ impl AccountManager {
                 if index.selected.as_deref() == Some(id) {
                     index.selected = index.accounts.first().map(|account| account.id.clone());
                 }
-                tx.remove_prefix(&cache_prefix(id))?;
-                tx.put(&removed_key(id), "removed", Utc::now().timestamp())?;
-            } else if tx.get(&removed_key(id))?.is_none() {
+            } else if index.pending_additions.remove(id).is_none() && tx.get(&removed_key(id))?.is_none() {
                 return Err(AccountError::Unknown(id.into()));
             }
+            tx.remove_prefix(&cache_prefix(id))?;
+            tx.put(&removed_key(id), "removed", Utc::now().timestamp())?;
             index.pending_secret_deletions.insert(id.into());
             Ok(())
         })?;

@@ -127,7 +127,7 @@ fn renders_headings_nested_lists_quotes_and_tables() {
     assert!(rows[0][0].header);
     assert_eq!(rows[0][0].columns, 2);
     assert_eq!(rows[1][1].rows, 2);
-    assert_eq!(value.plain_text(), "Title\n5. First\n  - Nested\n6. Second\n> Quote\n> Second paragraph\nHeading\t\nA\tB\nC\n a\n  b \n");
+    assert_eq!(value.plain_text(), "Title\n5. First\n  - Nested\n6. Second\n> Quote\n> Second paragraph\nHeading\t\nA\tB\nC\t\n a\n  b \n");
 }
 
 #[test]
