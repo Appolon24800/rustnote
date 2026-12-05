@@ -148,16 +148,24 @@ pub struct QrCode {
 /// Decrypts a QR code with its 4-digit PIN. Both fields are AES-encrypted with
 /// `md5(pin)` and a zero IV. Returns `(login, jeton)`.
 pub fn decrypt_qr_code(qr: &QrCode, pin: &str) -> Result<(String, String)> {
+    const MAX_QR_HEX: usize = 4096;
+    let invalid = || Error::AuthFailed("invalid QR code or confirmation PIN".into());
+    if pin.len() != 4 || !pin.bytes().all(|byte| byte.is_ascii_digit())
+        || qr.login.len() > MAX_QR_HEX || qr.jeton.len() > MAX_QR_HEX
+    {
+        return Err(invalid());
+    }
     let key = md5(pin.as_bytes());
     let iv = [0u8; 16];
-    let decrypt = |field: &str, hex: &str| -> Result<String> {
-        let cipher = from_hex(hex)
-            .ok_or_else(|| Error::AuthFailed(format!("the QR code `{field}` is not hex")))?;
-        let plain = aes_decrypt(&key, &iv, &cipher)
-            .ok_or_else(|| Error::AuthFailed("invalid confirmation code".into()))?;
-        String::from_utf8(plain).map_err(|_| Error::AuthFailed("invalid confirmation code".into()))
+    let decrypt = |hex: &str| {
+        let cipher = from_hex(hex)?;
+        let plain = aes_decrypt(&key, &iv, &cipher)?;
+        let text = String::from_utf8(plain).ok()?;
+        (!text.trim().is_empty() && !text.chars().any(char::is_control)).then_some(text)
     };
-    Ok((decrypt("login", &qr.login)?, decrypt("jeton", &qr.jeton)?))
+    let login = decrypt(&qr.login);
+    let token = decrypt(&qr.jeton);
+    login.zip(token).ok_or_else(invalid)
 }
 
 /// Actions of the `actionsDoubleAuth` field, as numbers. The field is a typed
@@ -380,6 +388,27 @@ mod tests {
         )
         .unwrap();
         assert!(parsed.with_login_page);
+    }
+
+    #[test]
+    fn qr_failures_share_one_error_and_validate_both_fields() {
+        let key = md5(b"0123");
+        let encode = |plaintext: &[u8]| hex_upper(&aes_encrypt(&key, &[0; 16], plaintext));
+        let valid = QrCode {
+            login: encode(b"user"),
+            jeton: encode(b"token"),
+            url: "https://school.example/mobile.eleve.html".into(),
+            with_login_page: false,
+        };
+        assert_eq!(decrypt_qr_code(&valid, "0123").unwrap(), ("user".into(), "token".into()));
+        let invalid = Error::AuthFailed("invalid QR code or confirmation PIN".into());
+        for pin in ["123", "12345", "０１２３", "123x", "0124"] {
+            assert_eq!(decrypt_qr_code(&valid, pin), Err(invalid));
+        }
+        for login in [encode(b""), encode(b"bad\0login"), "x".to_owned(), "0".repeat(4098)] {
+            let qr = QrCode { login, ..valid.clone() };
+            assert_eq!(decrypt_qr_code(&qr, "0123"), Err(invalid));
+        }
     }
 
     #[test]
