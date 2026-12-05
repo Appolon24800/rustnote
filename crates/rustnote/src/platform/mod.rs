@@ -296,11 +296,31 @@ pub trait Services: Send + Sync {
     /// is left.
     fn cache_file_path(&self, name: &str) -> PathBuf {
         let dir = std::env::temp_dir().join("rustnote").join(DOWNLOADS_DIR);
-        if let Err(error) = std::fs::create_dir_all(&dir) {
+        // The name of a download comes from the instance. On a desktop the
+        // directory is under a temporary directory other users can read, so
+        // it is made private, and made private again when it exists from an
+        // earlier version that created it with the default rights.
+        let mut builder = std::fs::DirBuilder::new();
+        builder.recursive(true);
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::DirBuilderExt;
+            builder.mode(0o700);
+        }
+        if let Err(error) = builder.create(&dir) {
             log::warn!("download directory {}: {error}", dir.display());
         }
         dir.join(download_name(name))
     }
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            if let Err(error) =
+                std::fs::set_permissions(&dir, std::fs::Permissions::from_mode(0o700))
+            {
+                log::warn!("download directory {}: {error}", dir.display());
+            }
+        }
 
     /// Opens a downloaded file in another app: the one the system picks for
     /// `mime_type`, or a chooser when several can. The file must be under
@@ -453,6 +473,23 @@ mod tests {
 
     #[test]
     fn other_platforms_refuse_to_hand_files_over() {
+    #[test]
+    #[cfg(unix)]
+    fn the_download_directory_is_private_to_the_user() {
+        use std::os::unix::fs::PermissionsExt;
+
+        let services = desktop::DesktopServices::new();
+        let file = services.cache_file_path("probe.pdf");
+        let dir = file.parent().unwrap();
+        // A directory an earlier version left open is made private again.
+        std::fs::set_permissions(dir, std::fs::Permissions::from_mode(0o755)).unwrap();
+
+        services.cache_file_path("probe.pdf");
+
+        let mode = std::fs::metadata(dir).unwrap().permissions().mode() & 0o777;
+        assert_eq!(mode, 0o700);
+    }
+
         let services = desktop::DesktopServices::new();
         let file = Path::new("/tmp/x.pdf");
 
