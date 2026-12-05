@@ -40,6 +40,8 @@ const NIGHT_MASK: jint = 0x30;
 const NIGHT_YES: jint = 0x20;
 /// `Intent.FLAG_ACTIVITY_NEW_TASK`: needed when starting from the application context.
 const NEW_TASK: jint = 0x1000_0000;
+/// `Intent.FLAG_GRANT_READ_URI_PERMISSION`.
+const GRANT_READ: jint = 0x1;
 /// Cache file, under the app's private files directory next to the secrets.
 const CACHE_FILE: &str = "rustnote/cache.sqlite3";
 
@@ -122,8 +124,8 @@ pub fn stop() {
 
 /// Starts a service probe on a native thread. Debug builds only.
 #[cfg(debug_assertions)]
-pub(crate) fn start_probe(spec: String) -> String {
-    probe::start(spec)
+pub(crate) fn start_probe(spec: String) {
+    probe::start(spec);
 }
 
 /// Keeps the application context that Kotlin gives at process start.
@@ -162,8 +164,6 @@ pub(crate) fn deep_link(link: String) {
     }
 }
 
-/// Wakes the handler of the UI on the Slint thread: the system switched dark
-/// mode, or the colours it draws from the wallpaper changed.
 /// Wakes the handler of the UI on the Slint thread: the system switched dark
 /// mode, or the colours it draws from the wallpaper changed.
 pub(crate) fn look_changed() {
@@ -360,6 +360,50 @@ impl Services for AndroidServices {
                 jni_sig!("(Ljava/lang/String;Landroid/net/Uri;)V"),
                 &[JValue::Object(&action), JValue::Object(&uri)],
             )?;
+            // A document of the app reaches another app as a `content:`
+            // link. The other app may read that link only through this
+            // grant, and picks its type from the MIME type: the one the
+            // provider of the link gives.
+            let scheme = object(
+                env,
+                &uri,
+                jni_str!("getScheme"),
+                jni_sig!("()Ljava/lang/String;"),
+                &[],
+            )?;
+            let scheme = java::string(env, scheme)?.unwrap_or_default();
+            if scheme == "content" {
+                call(
+                    env,
+                    &intent,
+                    jni_str!("addFlags"),
+                    jni_sig!("(I)Landroid/content/Intent;"),
+                    &[GRANT_READ.into()],
+                )?;
+                let resolver = object(
+                    env,
+                    context,
+                    jni_str!("getContentResolver"),
+                    jni_sig!("()Landroid/content/ContentResolver;"),
+                    &[],
+                )?;
+                let kind = object(
+                    env,
+                    &resolver,
+                    jni_str!("getType"),
+                    jni_sig!("(Landroid/net/Uri;)Ljava/lang/String;"),
+                    &[JValue::Object(&uri)],
+                )?;
+                let kind = java::string(env, kind)?.unwrap_or_else(|| "*/*".to_owned());
+                let kind = env.new_string(&kind)?;
+                call(
+                    env,
+                    &intent,
+                    jni_str!("setDataAndType"),
+                    jni_sig!("(Landroid/net/Uri;Ljava/lang/String;)Landroid/content/Intent;"),
+                    &[JValue::Object(&uri), JValue::Object(&kind)],
+                )?;
+            }
             start_from_context(env, context, &intent)
         })
     }

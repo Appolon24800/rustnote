@@ -23,6 +23,7 @@
     <!-- No backup: the secret file could only be restored to a device whose
          keystore cannot decrypt it. -->
     <application
+        android:name=".RustnoteApp"
         android:allowBackup="false"
         android:icon="@mipmap/ic_launcher"
         android:label="@string/app_name"
@@ -66,7 +67,8 @@
 
         <!-- WorkManager starts when the first sync is scheduled, not with the
              process: its database stays closed while the interface starts.
-             WorkManager reschedules the sync itself after a boot. -->
+             RustnoteApp gives it its configuration then. WorkManager
+             reschedules the sync itself after a boot. -->
         <provider
             android:name="androidx.startup.InitializationProvider"
             android:authorities="${applicationId}.androidx-startup"

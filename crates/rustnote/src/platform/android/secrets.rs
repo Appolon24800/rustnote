@@ -13,6 +13,7 @@ use std::path::{Path, PathBuf};
 use std::sync::{Mutex, OnceLock};
 
 use jni::objects::{JByteArray, JObject};
+use jni::strings::JNIStr;
 use jni::sys::jint;
 use jni::{jni_sig, jni_str, Env, JValue};
 use pronote_store::{SecretStore, StoreError};
@@ -317,14 +318,7 @@ fn key<'e>(env: &mut Env<'e>) -> JavaResult<JObject<'e>> {
         (jni_str!("setBlockModes"), "GCM"),
         (jni_str!("setEncryptionPaddings"), "NoPadding"),
     ] {
-        let value = env.new_string(value)?;
-        builder = object(
-            env,
-            &builder,
-            method,
-            jni_sig!("(Ljava/lang/String;)Landroid/security/keystore/KeyGenParameterSpec$Builder;"),
-            &[JValue::Object(&value)],
-        )?;
+        builder = string_varargs(env, &builder, method, value)?;
     }
     builder = object(
         env,
@@ -354,6 +348,29 @@ fn key<'e>(env: &mut Env<'e>) -> JavaResult<JObject<'e>> {
         jni_sig!("()Ljavax/crypto/SecretKey;"),
         &[],
     )
+}
+
+/// Calls a setter of the builder that takes `String...`, with one value:
+/// JNI sees the variable arguments as one array of strings.
+fn string_varargs<'e, N>(
+    env: &mut Env<'e>,
+    builder: &JObject<'_>,
+    name: N,
+    value: &str,
+) -> JavaResult<JObject<'e>>
+where
+    N: AsRef<JNIStr>,
+{
+    let value = env.new_string(value)?;
+    let values = env.new_object_array(1, jni_str!("java/lang/String"), &value)?;
+    Ok(call(
+        env,
+        builder,
+        name,
+        jni_sig!("([Ljava/lang/String;)Landroid/security/keystore/KeyGenParameterSpec$Builder;"),
+        &[JValue::Object(values.as_ref())],
+    )?
+    .l()?)
 }
 
 /// Removes the key, once no entry uses it.

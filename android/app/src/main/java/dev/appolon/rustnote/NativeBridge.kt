@@ -6,7 +6,8 @@ import android.content.Context
  * The native methods of `librustnote.so`.
  *
  * Kotlin reaches the app through this object, and the app reports back
- * through its methods. Nothing here keeps state.
+ * through its methods. Nothing here keeps state. A debug build has the
+ * probes and the account entry in `NativeDebug`.
  */
 object NativeBridge {
     init {
@@ -55,7 +56,4 @@ object NativeBridge {
      * them.
      */
     external fun onSafeAreaChanged(top: Int, bottom: Int)
-
-    /** Debug builds only: runs a service probe and logs what came back. */
-    external fun probe(spec: String): String
 }

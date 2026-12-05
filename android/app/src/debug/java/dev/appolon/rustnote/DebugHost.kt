@@ -2,7 +2,6 @@ package dev.appolon.rustnote
 
 import android.content.Intent
 import android.os.Build
-import android.util.Log
 import android.view.Gravity
 import android.view.WindowInsets
 import androidx.annotation.RequiresApi
@@ -14,8 +13,6 @@ import androidx.annotation.RequiresApi
  * `docs/BUILD-ANDROID.md` lists the probes.
  */
 internal object DebugHost {
-    private const val TAG = "Rustnote"
-
     /** Action of an intent that starts a probe. */
     private const val ACTION_PROBE = "dev.appolon.rustnote.PROBE"
     private const val EXTRA_PROBE = "probe"
@@ -34,7 +31,7 @@ internal object DebugHost {
             padding = true
             pad(activity)
         } else {
-            Log.i(TAG, NativeBridge.probe(spec))
+            NativeDebug.probe(spec)
         }
     }
 
