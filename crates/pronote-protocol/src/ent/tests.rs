@@ -19,7 +19,9 @@ fn new_transport() -> Arc<MockTransport> {
     Arc::new(MockTransport::new())
 }
 
-/// Answers every request whose method and URL fragment match.
+/// Answers every request whose method and URL fragment match. The fragment
+/// is matched against the whole URL, so it names the host as well: a bare
+/// path would also match another host that ends with the same letters.
 fn route(transport: &MockTransport, method: Method, fragment: &str, reply: MockReply) {
     let fragment = fragment.to_owned();
     transport.route(
@@ -39,14 +41,16 @@ fn instance_cookies(transport: &MockTransport) -> Option<String> {
     transport.cookie_header(&instance())
 }
 
+/// The CAS of ENT 27: a password form at `/login`, which redirects to the
+/// instance once the credentials are accepted.
 fn transport_for_cas() -> Arc<MockTransport> {
     let transport = new_transport();
     route(
         &transport,
         Method::Get,
-        "/cas/login",
+        "https://cas.ent27.fr/login",
         MockReply::text(
-            r#"<form class="cas__login-form" method="post" action="/cas/login?selection=ATS_parent_eleve">
+            r#"<form class="cas__login-form" method="post" action="/login?selection=ATS_parent_eleve">
                 <input type="hidden" name="execution" value="e1s1"><input type="hidden" name="lt" value="LT-1">
                 <input type="text" name="username" id="username"><input type="password" name="password" id="password">
                 <input type="hidden" name="_eventId" value="submit"></form>"#,
@@ -55,7 +59,7 @@ fn transport_for_cas() -> Arc<MockTransport> {
     route(
         &transport,
         Method::Post,
-        "/cas/login",
+        "https://cas.ent27.fr/login",
         MockReply::status(302)
             .redirect(302, ESPACE)
             .with_header("Set-Cookie", "CASTGC=TGT-1; Path=/; Secure"),
@@ -144,7 +148,17 @@ async fn cas_flow_submits_the_login_form_and_keeps_the_cookies() {
         .unwrap()
         .contains("CASTGC=TGT-1"));
     assert_eq!(instance_cookies(&transport).as_deref(), Some("session=abc"));
-    assert_eq!(requests[2].header("Cookie"), Some("session=abc"));
+    // The instance page sets that cookie, so the request that received it
+    // carried none; the next request to the instance sends it.
+    assert_eq!(requests[2].header("Cookie"), None);
+    transport
+        .request(HttpRequest::get(espace()))
+        .await
+        .unwrap();
+    assert_eq!(
+        transport.requests()[3].header("Cookie"),
+        Some("session=abc")
+    );
 }
 
 #[tokio::test]
@@ -153,17 +167,17 @@ async fn cas_flow_reports_refused_credentials() {
     route(
         &transport,
         Method::Get,
-        "/cas/login",
+        "https://cas.ent27.fr/login",
         MockReply::text(
-            r#"<form class="cas__login-form" method="post" action="/cas/login"><input name="username"><input name="password"></form>"#,
+            r#"<form class="cas__login-form" method="post" action="/login"><input name="username"><input name="password"></form>"#,
         ),
     );
     route(
         &transport,
         Method::Post,
-        "/cas/login",
+        "https://cas.ent27.fr/login",
         MockReply::text(
-            r#"<div class="errors">Identifiant ou mot de passe incorrect</div><form class="cas__login-form" method="post" action="/cas/login"><input name="username"><input name="password"></form>"#,
+            r#"<div class="errors">Identifiant ou mot de passe incorrect</div><form class="cas__login-form" method="post" action="/login"><input name="username"><input name="password"></form>"#,
         ),
     );
     let error = login("ent27", &*transport, &espace(), "x", "y")
@@ -175,12 +189,14 @@ async fn cas_flow_reports_refused_credentials() {
 
 #[tokio::test]
 async fn cas_educonnect_flow_posts_the_saml_request_then_the_credentials() {
-    let cas_action = "https://cas.moncollege.valdemarne.fr/cas/login?selection=EDU_parent_eleve";
+    // Val-de-Marne's CAS answers `/login?selection=EDU_parent_eleve` with a
+    // SAML request for EduConnect and consumes the assertion on its own host.
+    let cas_action = "https://cas.moncollege.valdemarne.fr/saml/SAMLAssertionConsumer";
     let transport = new_transport();
     route(
         &transport,
         Method::Get,
-        "/cas/login",
+        "https://cas.moncollege.valdemarne.fr/login",
         MockReply::text(saml_form(
             "SAMLRequest",
             "https://educonnect.education.gouv.fr/idp/profile/SAML2/POST/SSO",
@@ -212,7 +228,7 @@ async fn cas_educonnect_flow_posts_the_saml_request_then_the_credentials() {
         .iter()
         .filter(|r| r.method == Method::Post)
         .collect();
-    assert_eq!(posts.len(), 4, "SAMLRequest, credentials, SAMLResponse");
+    assert_eq!(posts.len(), 3, "SAMLRequest, credentials, SAMLResponse");
     let saml_request = String::from_utf8(posts[0].body.clone()).unwrap();
     assert!(
         saml_request.starts_with("SAMLRequest=PHNhbWw%2B&RelayState=rs"),
@@ -223,17 +239,23 @@ async fn cas_educonnect_flow_posts_the_saml_request_then_the_credentials() {
         .as_str()
         .contains("educonnect.education.gouv.fr/idp/profile/SAML2/POST/SSO"));
     let credentials = String::from_utf8(posts[1].body.clone()).unwrap();
+    // The submit control `_eventId_proceed` is a button in the page, so the
+    // flow adds it with an empty value, as the browser would.
     assert_eq!(
         credentials,
-        "conversation=c1&j_username=parent.test&j_password=secret"
+        "conversation=c1&j_username=parent.test&j_password=secret&_eventId_proceed="
     );
+    // The session cookie EduConnect set with its login page goes back with
+    // the credentials.
     assert!(posts[1].url.as_str().contains("/idp/j_security_check"));
+    assert_eq!(posts[1].header("Cookie"), Some("JSESSIONID=edu-1"));
     let saml_response = String::from_utf8(posts[2].body.clone()).unwrap();
     assert!(saml_response.starts_with("SAMLResponse="));
     assert_eq!(posts[2].url.as_str(), cas_action);
-    // The EduConnect session cookie went back with the SAML answer.
-    assert!(posts[2]
-        .header("Cookie")
+    // EduConnect's cookies stay on EduConnect's host: the CAS receives none.
+    assert_eq!(posts[2].header("Cookie"), None);
+    assert!(transport
+        .cookie_header(&Url::parse("https://educonnect.education.gouv.fr/idp/x").unwrap())
         .unwrap()
         .contains("ECSESSION=ec-1"));
     assert_eq!(instance_cookies(&transport).as_deref(), Some("session=abc"));
@@ -278,7 +300,7 @@ async fn educonnect_refusal_is_reported() {
     route(
         &transport,
         Method::Get,
-        "/cas/login",
+        "https://cas.moncollege.valdemarne.fr/login",
         MockReply::text(saml_form(
             "SAMLRequest",
             "https://educonnect.education.gouv.fr/idp/profile/SAML2/POST/SSO",
@@ -410,8 +432,21 @@ async fn open_ent_ng_educonnect_flow_falls_back_to_the_ent_login() {
         query.contains("providerId=https%3A%2F%2Fenthdf.fr%2Fauth%2Fsaml%2Fmetadata%2Fidp.xml"),
         "{query}"
     );
-    let last = String::from_utf8(requests.last().unwrap().body.clone()).unwrap();
-    assert_eq!(last, "email=eleve&password=secret");
+    // The transport follows the ENT's redirect to its home page, so the last
+    // request is a GET; the credentials went to the ENT's own login.
+    let ent_login = requests
+        .iter()
+        .find(|r| r.url.path() == "/auth/login" && r.method == Method::Post)
+        .expect("the fallback posts to the ENT login");
+    assert_eq!(
+        ent_login.url.as_str(),
+        "https://enthdf.fr/auth/login"
+    );
+    assert_eq!(
+        String::from_utf8(ent_login.body.clone()).unwrap(),
+        "email=eleve&password=secret"
+    );
+    assert_eq!(requests.last().unwrap().method, Method::Get);
 }
 
 #[tokio::test]
@@ -488,10 +523,18 @@ async fn hub_educonnect_flow_passes_the_instance_as_service() {
         .await
         .unwrap();
     assert!(matches!(step, EntStep::Done));
-    let first = transport.requests()[0].url.to_string();
-    assert!(first
-        .starts_with("https://hubeduconnect.index-education.net/EduConnect/cas/login?service="));
-    assert!(first.contains(ESPACE));
+    let first = transport.requests()[0].url.clone();
+    assert_eq!(first.path(), "/EduConnect/cas/login");
+    assert_eq!(
+        first.host_str(),
+        Some("hubeduconnect.index-education.net")
+    );
+    // The service travels encoded as one query value, as the CAS protocol asks.
+    let service: Vec<(String, String)> = first
+        .query_pairs()
+        .map(|(k, v)| (k.into_owned(), v.into_owned()))
+        .collect();
+    assert_eq!(service, [("service".to_owned(), ESPACE.to_owned())]);
 }
 
 #[tokio::test]
@@ -574,33 +617,38 @@ async fn simple_auth_flow_reports_the_login_form_shown_again() {
 #[tokio::test]
 async fn oze_flow_opens_the_pronote_entry_of_the_account() {
     let transport = new_transport();
-    route(
-        &transport,
-        Method::Get,
-        "oze.example.fr/",
-        MockReply::text(
-            r#"<form id="kc-form-login" method="post" action="https://oze.example.fr/auth/realms/oze/login-actions/authenticate?session_code=s">
+    // The portal root is matched exactly: a fragment would also match the
+    // proxy entry and the API host below.
+    let root = "https://oze.example.fr/";
+    transport.route(
+        move |request| request.method == Method::Get && request.url.as_str() == root,
+        |_| {
+            MockReply::text(
+                r#"<form id="kc-form-login" method="post" action="https://oze.example.fr/auth/realms/oze/login-actions/authenticate?session_code=s">
             <input type="hidden" name="session_code" value="s"><input name="username"><input name="password"><input type="hidden" name="credentialId" value=""></form>"#,
-        ),
+            )
+        },
     );
     route(
         &transport,
         Method::Post,
-        "/auth/realms/oze/login-actions/authenticate",
+        "://oze.example.fr/auth/realms/oze/login-actions/authenticate",
         MockReply::status(302)
-            .redirect(302, "https://oze.example.fr/")
+            .redirect(302, "https://oze.example.fr/portail")
             .with_header("Set-Cookie", "KEYCLOAK_IDENTITY=k; Path=/"),
     );
     route(
         &transport,
         Method::Get,
-        "oze.example.fr/",
+        "https://oze.example.fr/portail",
         MockReply::text("portail"),
     );
+    // The API lives on another host: the fragments name the scheme so that
+    // they cannot match the portal's host as well.
     route(
         &transport,
         Method::Get,
-        "api-oze.example.fr/v1/users/me",
+        "https://api-oze.example.fr/v1/users/me",
         MockReply::json(
             &serde_json::json!({"currentProfil": {"codeProfil": "ELEVE", "uai": "0130000E"}}),
         ),
@@ -608,7 +656,7 @@ async fn oze_flow_opens_the_pronote_entry_of_the_account() {
     route(
         &transport,
         Method::Get,
-        "api-oze.example.fr/v1/ozapps",
+        "https://api-oze.example.fr/v1/ozapps",
         MockReply::json(
             &serde_json::json!([{"code": "cahier", "externalRoute": "/apps/cahier"}, {"code": "pronote", "externalRoute": "cas/proxySSO/AB?uai=0130000E"}]),
         ),
@@ -640,15 +688,24 @@ async fn oze_flow_opens_the_pronote_entry_of_the_account() {
         "{credentials}"
     );
     assert!(credentials.contains("password=secret"));
-    let apps = requests[3].url.as_str();
+    // The portal page is a redirect hop of the submission, so the API calls
+    // are found by path rather than by position.
+    let apps = requests
+        .iter()
+        .find(|r| r.url.path() == "/v1/ozapps")
+        .unwrap()
+        .url
+        .as_str();
     assert!(
         apps.contains("ctx_profil=ELEVE") && apps.contains("ctx_etab=0130000E"),
         "{apps}"
     );
-    assert!(requests[4]
-        .url
-        .as_str()
-        .starts_with("https://oze.example.fr/cas/proxySSO/AB"));
+    assert!(requests
+        .iter()
+        .any(|r| r
+            .url
+            .as_str()
+            .starts_with("https://oze.example.fr/cas/proxySSO/AB")));
     assert_eq!(instance_cookies(&transport).as_deref(), Some("session=abc"));
 }
 
@@ -703,8 +760,7 @@ async fn toutatice_flow_binds_the_educonnect_session() {
         &transport,
         Method::Get,
         "educonnect.education.gouv.fr/idp/",
-        MockReply::text(EDUCONNECT_PAGE)
-            .with_header("Set-Cookie", "IDP_JSESSIONID=tout-1; Path=/idp; Secure"),
+        MockReply::text(EDUCONNECT_PAGE),
     );
     route(
         &transport,
@@ -715,11 +771,19 @@ async fn toutatice_flow_binds_the_educonnect_session() {
             "https://www.toutatice.fr/idp/profile/SAML2/POST/SSO",
         )),
     );
+    // The session cookie of Toutatice's own identity provider is set by
+    // Toutatice, when it consumes EduConnect's assertion; EduConnect's cookies
+    // stay on EduConnect's host.
     route(
         &transport,
         Method::Post,
-        "toutatice.fr/idp/profile/SAML2/POST/SSO",
-        MockReply::status(302).redirect(302, "https://www.toutatice.fr/portail?execution=e1s1"),
+        "://www.toutatice.fr/idp/profile/SAML2/POST/SSO",
+        MockReply::status(302)
+            .redirect(
+                302,
+                "https://www.toutatice.fr/portail?execution=e1s1",
+            )
+            .with_header("Set-Cookie", "IDP_JSESSIONID=tout-1; Path=/idp; Secure"),
     );
     route(
         &transport,
@@ -849,15 +913,15 @@ async fn delegated_login_follows_the_instance_redirect() {
     route(
         &transport,
         Method::Get,
-        "/cas/login",
+        "https://cas.ent27.fr/login",
         MockReply::text(
-            r#"<form class="cas__login-form" method="post" action="/cas/login?selection=ATS_parent_eleve"><input name="username"><input name="password"></form>"#,
+            r#"<form class="cas__login-form" method="post" action="/login?selection=ATS_parent_eleve"><input name="username"><input name="password"></form>"#,
         ),
     );
     route(
         &transport,
         Method::Post,
-        "/cas/login",
+        "https://cas.ent27.fr/login",
         MockReply::status(302)
             .redirect(
                 302,
@@ -1056,7 +1120,7 @@ async fn a_flow_without_a_login_form_is_a_protocol_error() {
     route(
         &transport,
         Method::Get,
-        "/cas/login",
+        "https://cas.ent27.fr/login",
         MockReply::text("<h1>Maintenance</h1>"),
     );
     let error = login("ent27", &*transport, &espace(), "a", "b")
@@ -1067,7 +1131,7 @@ async fn a_flow_without_a_login_form_is_a_protocol_error() {
     route(
         &transport,
         Method::Get,
-        "/cas/login",
+        "https://cas.ent27.fr/login",
         MockReply::status(503).with_body("down"),
     );
     let error = login("ent27", &*transport, &espace(), "a", "b")

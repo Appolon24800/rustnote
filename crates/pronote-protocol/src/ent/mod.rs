@@ -144,16 +144,16 @@ pub enum EntFlowKind {
 pub enum EntFlowSpec {
     /// GET `url`, submit the CAS login form.
     Cas { url: String },
-    /// GET `url`; when `redirect_form` is set, post the `SAMLRequest` form
-    /// first; then sign in to EduConnect.
-    CasEduConnect { url: String, redirect_form: bool },
+    /// GET `url`, follow its `SAMLRequest` form when it has one, then sign
+    /// in to EduConnect.
+    CasEduConnect { url: String },
     /// POST `email` and `password` to `url`.
     OpenEntNg { url: String },
     /// EduConnect's unsolicited SSO entry for `provider_id` (or the metadata
     /// of `domain` when empty), then `domain`'s Open ENT NG login if needed.
     OpenEntNgEduConnect { domain: String, provider_id: String },
     /// The WAYF page of `domain`, then EduConnect.
-    Wayf { domain: String, redirect_form: bool },
+    Wayf { domain: String },
     /// The hub EduConnect, with the instance as service.
     HubEduConnect,
     /// Oze ENT: GET `url`, sign in to Keycloak, open the PRONOTE entry.
@@ -215,15 +215,8 @@ impl EntFlow for EntFlowSpec {
             EntFlowSpec::Cas { url } => {
                 flows::cas_login(transport, parse(url)?, identifiant, password).await?
             }
-            EntFlowSpec::CasEduConnect { url, redirect_form } => {
-                flows::cas_educonnect_login(
-                    transport,
-                    parse(url)?,
-                    *redirect_form,
-                    identifiant,
-                    password,
-                )
-                .await?
+            EntFlowSpec::CasEduConnect { url } => {
+                flows::cas_educonnect_login(transport, parse(url)?, identifiant, password).await?
             }
             EntFlowSpec::OpenEntNg { url } => {
                 flows::open_ent_ng_login(transport, parse(url)?, identifiant, password).await?
@@ -246,11 +239,8 @@ impl EntFlow for EntFlowSpec {
                 )
                 .await?
             }
-            EntFlowSpec::Wayf {
-                domain,
-                redirect_form,
-            } => {
-                flows::wayf_login(transport, domain, *redirect_form, identifiant, password).await?
+            EntFlowSpec::Wayf { domain } => {
+                flows::wayf_login(transport, domain, identifiant, password).await?
             }
             EntFlowSpec::HubEduConnect => {
                 flows::hub_educonnect_login(transport, pronote_url, identifiant, password).await?
@@ -295,15 +285,9 @@ impl EntFlow for EntFlowSpec {
             EntFlowSpec::Cas { .. } => {
                 flows::cas_login(transport, start_url.clone(), identifiant, password).await?
             }
-            EntFlowSpec::CasEduConnect { redirect_form, .. } => {
-                flows::cas_educonnect_login(
-                    transport,
-                    start_url.clone(),
-                    *redirect_form,
-                    identifiant,
-                    password,
-                )
-                .await?
+            EntFlowSpec::CasEduConnect { .. } => {
+                flows::cas_educonnect_login(transport, start_url.clone(), identifiant, password)
+                    .await?
             }
             EntFlowSpec::Oidc { .. } => {
                 flows::oidc_login(transport, start_url.clone(), identifiant, password).await?

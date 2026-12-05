@@ -183,6 +183,11 @@ pub async fn post_saml_response(transport: &dyn Transport, page: &Page) -> Resul
 
 /// Posts the auto-submit form that carries a `SAMLRequest`, when the page has
 /// one; returns the page reached, or the page itself.
+///
+/// The entry point of an EduConnect flow either answers with such a form
+/// (the SAML POST binding) or redirects to the identity provider itself
+/// (the Redirect binding). Reading the page is more reliable than knowing
+/// the binding beforehand, so every flow calls this on its first page.
 async fn follow_saml_request(transport: &dyn Transport, page: Page) -> Result<Page> {
     match forms::by_input(&page.forms(), "SAMLRequest") {
         Some(form) => submit(transport, form, &[]).await,
@@ -190,21 +195,16 @@ async fn follow_saml_request(transport: &dyn Transport, page: Page) -> Result<Pa
     }
 }
 
-/// CAS with EduConnect: the CAS page sends a `SAMLRequest` to EduConnect
-/// (`redirect_form` true), or redirects to it directly.
+/// CAS or SAML entry with EduConnect: the entry page sends a `SAMLRequest`
+/// to EduConnect, or redirects to it directly.
 pub async fn cas_educonnect_login(
     transport: &dyn Transport,
     start_url: Url,
-    redirect_form: bool,
     identifiant: &str,
     password: &str,
 ) -> Result<()> {
     let page = get(transport, start_url).await?;
-    let page = if redirect_form {
-        follow_saml_request(transport, page).await?
-    } else {
-        page
-    };
+    let page = follow_saml_request(transport, page).await?;
     educonnect_login(transport, &page, identifiant, password).await?;
     Ok(())
 }
@@ -276,7 +276,6 @@ pub async fn open_ent_ng_educonnect_login(
 pub async fn wayf_login(
     transport: &dyn Transport,
     domain: &str,
-    redirect_form: bool,
     identifiant: &str,
     password: &str,
 ) -> Result<()> {
@@ -291,11 +290,7 @@ pub async fn wayf_login(
         .append_pair("action", "selection")
         .append_pair("origin", EDUCONNECT_ORIGIN);
     let page = get(transport, wayf_url).await?;
-    let page = if redirect_form {
-        follow_saml_request(transport, page).await?
-    } else {
-        page
-    };
+    let page = follow_saml_request(transport, page).await?;
     educonnect_login(transport, &page, identifiant, password).await?;
     Ok(())
 }
