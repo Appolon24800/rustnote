@@ -40,6 +40,10 @@ pub enum Error {
     #[error("outcome of {function} is unknown")]
     WriteOutcomeUnknown { function: &'static str },
 
+    /// The request uses references without a current session and member.
+    #[error("request references must be rebuilt from the current session")]
+    StaleReference,
+
     /// The session or an object created in it is no longer valid.
     #[error("session expired")]
     SessionExpired,

@@ -141,7 +141,10 @@ A09BBD3D8F421CA1E3E4796B301EEBCCF80D81A32A1580121B8294433C3837708
 Read time labels such as `08h30` independently of timestamps. The
 instance uses local school time. A school cycle index and an ISO week of
 the year are different values. IDs such as `46#…` change on a new login.
-Use current response IDs in follow-up calls. Across the feature documents
+Use current response IDs in follow-up calls. After automatic re-login,
+rebuild reference-bearing requests and select a child from the new session.
+Pass the generation captured when reading those references to
+`Session::call_detailed_in_generation`. Across the feature documents
 a field listed as observed was present and non-null in the cited fixture
 unless the field map says otherwise. Optional and unverified fields can
 be absent. An empty wrapper retains its `_T` and array `V`.

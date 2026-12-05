@@ -21,6 +21,7 @@
 //! Dates and times are those of the instance; it has no time zone.
 
 use std::fmt;
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Arc;
 use std::time::Instant;
 
@@ -510,6 +511,8 @@ pub fn instance_root(url: &Url) -> Result<Url> {
     Ok(root)
 }
 
+static NEXT_GENERATION: AtomicU64 = AtomicU64::new(1);
+
 /// An authenticated session with a PRONOTE instance.
 pub struct Session {
     attributes: SessionAttributes,
@@ -527,6 +530,8 @@ pub struct Session {
     // Set before an await that can consume an order. Only a verified reply
     // permits another numbered request on this session.
     wire_usable: bool,
+    generation: u64,
+    recovered: bool,
     credentials: Option<Credentials>,
     login_options: LoginOptions,
     member: Option<Value>,
@@ -568,6 +573,8 @@ impl Session {
             iv: [0u8; 16],
             order: 1,
             wire_usable: true,
+            generation: NEXT_GENERATION.fetch_add(1, Ordering::Relaxed),
+            recovered: false,
             credentials: None,
             login_options: LoginOptions::default(),
             member: None,
@@ -673,6 +680,11 @@ impl Session {
         self.logged_in && self.wire_usable
     }
 
+    /// Identifies the current session when using references from its replies.
+    pub fn generation(&self) -> u64 {
+        self.generation
+    }
+
     /// `identifiantNav` the instance assigned to this session, to pass back
     /// as [`SessionOptions::client_identifier`] on the next one.
     pub fn client_identifier(&self) -> Option<&str> {
@@ -728,6 +740,9 @@ impl Session {
             self.wire_usable = false;
             let mut replacement = Self::open_with(self.config.clone(), &self.options).await?;
             let info = replacement.finish_login(credentials, options).await?;
+            if self.logged_in {
+                replacement.require_fresh_references();
+            }
             *self = replacement;
             return Ok(info);
         }
@@ -1173,24 +1188,41 @@ impl Session {
         if !self.logged_in {
             return Err(Error::AuthFailed("the session is not logged in".into()));
         }
+        let can_replay = self.can_replay(&request);
         if !self.wire_usable {
             if !request.is_consultation() || self.credentials.is_none() {
                 return Err(Error::SessionExpired);
             }
-            self.relogin().await?;
-            return self.call_request(&request).await;
+            return self.recover_consultation(&request, can_replay).await;
+        }
+        if self.recovered && !can_replay {
+            return Err(Error::StaleReference);
         }
         match self.call_request(&request).await {
-            Err(error)
-                if request.is_consultation()
-                    && error.is_session_lost()
-                    && self.credentials.is_some() =>
-            {
-                self.relogin().await?;
-                self.call_request(&request).await
+            Err(error) if request.is_consultation() && error.is_session_lost() && self.credentials.is_some() => {
+                self.recover_consultation(&request, can_replay).await
             }
             other => other,
         }
+    }
+
+    fn can_replay(&self, request: &Request) -> bool {
+        request.is_consultation()
+            && self.space() != Space::Parent
+            && request.member.is_none()
+            && (request.data.is_null() || request.data.as_object().is_some_and(|data| {
+                data.is_empty() || (request.function == "PageMenus"
+                    && data.len() == 1
+                    && data.get("date").is_some_and(Value::is_string))
+            }))
+    }
+
+    async fn recover_consultation(&mut self, request: &Request, can_replay: bool) -> Result<Reply> {
+        self.relogin().await?;
+        if !can_replay {
+            return Err(Error::StaleReference);
+        }
+        self.call_request(request).await
     }
 
     /// Sends a request exactly once and returns the `dataSec.data` object.
@@ -1213,10 +1245,36 @@ impl Session {
         if !self.wire_usable {
             return Err(Error::SessionExpired);
         }
+        if self.recovered && !self.can_replay(&request) {
+            return Err(Error::StaleReference);
+        }
+        self.call_request(&request).await
+    }
+
+    /// Sends a request built from this session's replies, checking its
+    /// generation before sending. This call does not sign in again.
+    pub async fn call_detailed_in_generation(
+        &mut self,
+        request: Request,
+        generation: u64,
+    ) -> Result<Reply> {
+        if generation != self.generation || !self.is_logged_in() {
+            return Err(Error::StaleReference);
+        }
         self.call_request(&request).await
     }
 
     async fn call_request(&mut self, request: &Request) -> Result<Reply> {
+        if self.space() == Space::Parent {
+            let children = self.children();
+            if let Some((id, kind)) = &request.member {
+                if !children.iter().any(|child| child.get("N") == Some(id) && child["G"].as_i64() == Some(*kind)) {
+                    return Err(Error::StaleReference);
+                }
+            } else if self.member.is_none() && (self.recovered || !children.is_empty()) {
+                return Err(Error::StaleReference);
+            }
+        }
         let mut body = json!({ "Signature": self.signature(request.onglet.unwrap_or(0), request.member.clone()) });
         if !request.data.is_null() {
             body["data"] = request.data.clone();
@@ -1286,7 +1344,8 @@ impl Session {
     /// is an element of [`Session::children`]. The genre the periods take in
     /// requests is read again from that child's period lists.
     pub fn select_member(&mut self, member: Value) {
-        self.member = Some(member);
+        self.member = self.children().into_iter()
+            .find(|child| child.get("N").is_some() && child["N"] == member["N"] && child["G"] == member["G"]);
         self.enrich_period_genres();
     }
 
@@ -1296,19 +1355,31 @@ impl Session {
         self.wire_usable = false;
         let credentials = self.credentials.as_ref().ok_or(Error::SessionExpired)?;
         let mut replacement = Self::open_with(self.config.clone(), &self.options).await?;
-        replacement.member = self.member.clone();
         replacement.finish_login(credentials, &self.login_options).await?;
+        replacement.require_fresh_references();
         *self = replacement;
         Ok(())
     }
 
+    fn require_fresh_references(&mut self) {
+        self.recovered = true;
+        self.member = None;
+        self.enrich_period_genres();
+    }
+
     /// Sends `Navigation` on tab 7 to keep the current session alive.
     pub async fn keepalive(&mut self) -> Result<()> {
-        self.call_detailed_once(Request::new(
+        if !self.logged_in {
+            return Err(Error::AuthFailed("the session is not logged in".into()));
+        }
+        if !self.wire_usable {
+            return Err(Error::SessionExpired);
+        }
+        self.call_detailed_in_generation(Request::new(
             "Navigation",
             7,
             json!({ "onglet": 7, "ongletPrec": 7 }),
-        ))
+        ), self.generation)
         .await
         .map(|_| ())
     }
@@ -2334,6 +2405,8 @@ mod tests {
             iv,
             order: 1,
             wire_usable: true,
+            generation: NEXT_GENERATION.fetch_add(1, Ordering::Relaxed),
+            recovered: false,
             credentials: None,
             login_options: LoginOptions::default(),
             member: None,
@@ -2743,25 +2816,33 @@ mod tests {
             fake.calls().pop().unwrap().2["membre"],
             json!({"N": "46#b", "G": 4})
         );
-        // A numeric member on the request wins.
+        // A current explicit reference wins over the selected child.
         session
-            .call(Request::new("DernieresNotes", 198, json!({})).with_member(7i64, 4))
+            .call(Request::new("DernieresNotes", 198, json!({})).with_member("46#a", 4))
             .await
             .unwrap();
-        assert_eq!(
-            fake.calls().pop().unwrap().2["membre"],
-            json!({"N": 7, "G": 4})
-        );
-        // The member survives a re-login.
-        fake.edit(|s| s.expire_next = Some(22));
-        session
-            .call(Request::new("DernieresNotes", 198, json!({})))
-            .await
-            .unwrap();
-        assert_eq!(
-            fake.calls().pop().unwrap().2["membre"],
-            json!({"N": "46#b", "G": 4})
-        );
+        assert_eq!(fake.calls().pop().unwrap().2["membre"], json!({"N": "46#a", "G": 4}));
+
+        let generation = session.generation();
+        let old_child = session.member().unwrap().clone();
+        fake.edit(|s| {
+            s.expire_next = Some(10);
+            s.user_params["ressource"]["listeRessources"]["V"][1]["N"] = json!("46#new");
+        });
+        let request = Request::new("DernieresNotes", 198, json!({}));
+        assert_eq!(session.call(request.clone()).await, Err(Error::StaleReference));
+        assert_ne!(session.generation(), generation);
+        assert!(session.member().is_none());
+        session.select_member(old_child);
+        let before = fake.calls().len();
+        assert_eq!(session.call_detailed_in_generation(request.clone(), generation).await,
+            Err(Error::StaleReference));
+        assert_eq!(session.call_detailed_in_generation(request.clone().with_member("46#b", 4), session.generation()).await,
+            Err(Error::StaleReference));
+        assert_eq!(fake.calls().len(), before);
+        session.select_member(session.children().remove(1));
+        session.call_detailed_in_generation(request, session.generation()).await.unwrap();
+        assert_eq!(fake.calls().pop().unwrap().2["membre"], json!({"N": "46#new", "G": 4}));
     }
 
     #[tokio::test]
