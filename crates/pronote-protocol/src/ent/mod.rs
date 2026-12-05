@@ -298,8 +298,7 @@ fn delegated_page(response: &Response, expected: &Url) -> Result<bool> {
         result => result?,
     };
     Ok(attributes.session_id > 0
-        && Some(attributes.space)
-            == space.genre(page.is_some_and(|name| name.starts_with("mobile.")))
+        && attributes.space == space.genre(page.is_some_and(|name| name.starts_with("mobile.")))
         && attributes.delegated_credentials().is_some())
 }
 

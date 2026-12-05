@@ -183,7 +183,11 @@ async fn send(
     request: Request,
     member: Option<&Value>,
 ) -> Value {
-    assert!(request.is_consultation(), "{} is not a read-only call", request.function);
+    assert!(
+        request.is_consultation(),
+        "{} is not a read-only call",
+        request.function
+    );
     let tab = request.onglet.unwrap_or(0);
     let before = transport.calls().len();
     let answer = match session.call(request.clone()).await {

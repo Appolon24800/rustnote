@@ -407,7 +407,9 @@ mod tests {
 
     #[test]
     fn base64_rejects_mixed_alphabets_padding_and_nonzero_tail_bits() {
-        for malformed in ["=Zg", "Z=g=", "Zg=", "Zg===", "A", "Zx==", "Zm9=", "____=", "+_8=", "===="] {
+        for malformed in [
+            "=Zg", "Z=g=", "Zg=", "Zg===", "A", "Zx==", "Zm9=", "____=", "+_8=", "====",
+        ] {
             assert!(base64_decode(malformed).is_err(), "{malformed}");
         }
         assert_eq!(base64_decode("-_8").unwrap(), [251, 255]);

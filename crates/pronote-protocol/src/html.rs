@@ -93,7 +93,7 @@ fn start_object(html: &str) -> Option<Map<String, Value>> {
             element.text().collect()
         };
         for call in script_calls(&source) {
-            let (object, _) = start_call(call)?;
+            let object = call?;
             if found.replace(object).is_some() {
                 return None;
             }
@@ -102,7 +102,7 @@ fn start_object(html: &str) -> Option<Map<String, Value>> {
     found
 }
 
-fn script_calls(mut source: &str) -> impl Iterator<Item = &str> {
+fn script_calls(mut source: &str) -> impl Iterator<Item = Option<Map<String, Value>>> {
     std::iter::from_fn(move || {
         while let Some(byte) = source.as_bytes().first() {
             if let Some(comment) = source.strip_prefix("//") {
@@ -116,11 +116,18 @@ fn script_calls(mut source: &str) -> impl Iterator<Item = &str> {
                 let (word, rest) = source.split_at(end);
                 source = rest;
                 if word == "Start" && rest.trim_start().starts_with('(') {
-                    let result = source;
-                    // Skip the argument so identifier-like property names cannot
-                    // be mistaken for additional calls.
-                    source = start_call(source).map_or("", |(_, remaining)| remaining);
-                    return Some(result);
+                    // Skip the parsed argument so identifier-like property names
+                    // cannot be mistaken for additional calls.
+                    return Some(match start_call(source) {
+                        Some((object, remaining)) => {
+                            source = remaining;
+                            Some(object)
+                        }
+                        None => {
+                            source = "";
+                            None
+                        }
+                    });
                 }
             } else {
                 source = &source[source.chars().next()?.len_utf8()..];

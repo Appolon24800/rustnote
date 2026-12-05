@@ -47,8 +47,10 @@ pub struct SessionConfig {
     /// `https://host/pronote/mobile.eleve.html`. Query parameters are ignored.
     pub url: Url,
     pub space: Space,
-    /// Use the `mobile.` page and a mobile user agent.
+    /// Choose the `mobile.` espace page.
     pub mobile: bool,
+    /// Legacy configuration field. Set the network user agent on the
+    /// transport builder.
     pub user_agent: String,
     /// `Accept-Language` header and the `ielang` cookie sent to the instance,
     /// so that server-side labels match the UI language.
@@ -615,9 +617,7 @@ impl Session {
     /// GETs the espace page and runs `FonctionParametres`. Used by
     /// [`Session::open_with`] and by the automatic re-login.
     async fn handshake(&mut self) -> Result<()> {
-        let expected_space = self.config.space.genre(self.config.mobile).ok_or_else(|| {
-            Error::Unsupported("unknown wire number for the requested desktop space".into())
-        })?;
+        let expected_space = self.config.space.genre(self.config.mobile);
         let page = self.config.space.page(self.config.mobile);
         if let Some(lcid) = language_cookie(&self.config.accept_language) {
             self.transport.set_cookie(&self.root, "ielang", &lcid);

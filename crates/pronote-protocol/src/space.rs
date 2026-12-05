@@ -79,14 +79,18 @@ impl Space {
     }
 
     /// Wire number of a supported mobile or desktop space.
-    pub(crate) fn genre(self, mobile: bool) -> Option<i64> {
+    pub(crate) fn genre(self, mobile: bool) -> i64 {
         if mobile {
-            return Some(self.mobile_genre());
+            return self.mobile_genre();
         }
         match self {
-            Space::Student => Some(3),
-            Space::Parent => Some(1),
-            _ => None,
+            Space::Direction => 16,
+            Space::Professor => 1,
+            Space::SchoolLife => 13,
+            Space::Parent => 2,
+            Space::Student => 3,
+            Space::Accompanying => 25,
+            Space::Company => 4,
         }
     }
 
@@ -114,5 +118,7 @@ mod tests {
         assert_eq!(Space::Parent.page(false), "parent.html");
         assert_eq!(Space::from_page("mobile.parent.html"), Some(Space::Parent));
         assert_eq!(Space::Student.mobile_genre(), 6);
+        assert_eq!(Space::Parent.genre(false), 2);
+        assert_eq!(Space::Professor.genre(false), 1);
     }
 }

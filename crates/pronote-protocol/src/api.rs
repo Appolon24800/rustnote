@@ -855,14 +855,47 @@ pub fn evaluation_details(user_params: &Value, period: &PeriodRef, relations: &[
 }
 
 /// `DetailEvaluationsCompetences` for one competency pillar on a report.
-pub fn evaluation_details_for_pillar(user_params: &Value, period: &PeriodRef, pillar: &Value) -> Request {
-    Request::new("DetailEvaluationsCompetences", onglet::BILAN_COMPETENCES, json!({
-        "eleve": member(user_params),
-        "periode": period.tab_element(),
-        "pilier": element(pillar),
-        "resultatSansLigneDeCumul": false,
-        "avecEdition": false,
-    }))
+pub fn evaluation_details_for_pillar(
+    user_params: &Value,
+    period: &PeriodRef,
+    pillar: &Value,
+) -> Request {
+    Request::new(
+        "DetailEvaluationsCompetences",
+        onglet::BILAN_COMPETENCES,
+        json!({
+            "eleve": member(user_params),
+            "periode": period.tab_element(),
+            "pilier": element(pillar),
+            "resultatSansLigneDeCumul": false,
+            "avecEdition": false,
+        }),
+    )
+}
+
+/// `ListePaliers`: the cycles of the competence framework. Reserved to
+/// accounts that manage the student.
+pub fn pillars(period: &PeriodRef, student: &Value) -> Request {
+    Request::new(
+        "ListePaliers",
+        onglet::EVALUATIONS,
+        json!({ "periode": period.element(), "eleve": element(student) }),
+    )
+}
+
+/// `ListeTousPiliersDeCompetence`: every competence domain of the framework.
+/// Reserved to accounts that manage the student.
+pub fn all_pillars(period: &PeriodRef, student: &Value, pillar: &Value) -> Request {
+    Request::new(
+        "ListeTousPiliersDeCompetence",
+        onglet::EVALUATIONS,
+        json!({ "palier": element(pillar), "periode": period.element(), "eleve": element(student) }),
+    )
+}
+
+/// `ListeTousLesThemes`: the themes a subject can attach to a lesson.
+pub fn themes() -> Request {
+    Request::new("ListeTousLesThemes", onglet::EVALUATIONS, json!({}))
 }
 
 // ---------------------------------------------------------------------------
@@ -1385,28 +1418,47 @@ pub fn quizzes() -> Request {
 }
 
 /// `ListeQCMQuestions`: reviews the selected question in a quiz execution.
-pub fn quiz_questions(execution: Value, item: &Value, question_index: i64, initializing: bool) -> crate::Result<Request> {
+pub fn quiz_questions(
+    execution: Value,
+    item: &Value,
+    question_index: i64,
+    initializing: bool,
+) -> crate::Result<Request> {
     let item = element(item);
     if !valid_reference(&execution) || !valid_reference(&item["N"]) {
-        return Err(crate::Error::Protocol("quiz review requires an execution and item reference".into()));
+        return Err(crate::Error::Protocol(
+            "quiz review requires an execution and item reference".into(),
+        ));
     }
-    Ok(Request::new("ListeQCMQuestions", 87, json!({
-        "action": "get",
-        "indiceQuestion": question_index,
-        "numeroExecution": execution,
-        "element": item,
-        "pourInitialisation": initializing,
-    })))
+    Ok(Request::new(
+        "ListeQCMQuestions",
+        87,
+        json!({
+            "action": "get",
+            "indiceQuestion": question_index,
+            "numeroExecution": execution,
+            "element": item,
+            "pourInitialisation": initializing,
+        }),
+    ))
 }
 
 /// `listeRessourceKiosque`: the home page's kiosk basket.
 pub fn kiosk_resources() -> Request {
-    Request::new("listeRessourceKiosque", onglet::ACCUEIL, json!({ "genresApi": typed::ensemble(&[]) }))
+    Request::new(
+        "listeRessourceKiosque",
+        onglet::ACCUEIL,
+        json!({ "genresApi": typed::ensemble(&[]) }),
+    )
 }
 
 /// `listeManuelsRessourcesGranulaires`: the chapters of the digital manuals.
 pub fn manual_chapters() -> Request {
-    Request::new("listeManuelsRessourcesGranulaires", 250, json!({ "genresApi": typed::ensemble(&[]) }))
+    Request::new(
+        "listeManuelsRessourcesGranulaires",
+        250,
+        json!({ "genresApi": typed::ensemble(&[]) }),
+    )
 }
 
 /// `ManuelsNumeriques`: the digital manuals the account can open.
@@ -1437,9 +1489,15 @@ pub fn view_signed_document(document: &Value) -> crate::Result<Request> {
 fn signature_link(field: &str, reference: &Value, action: i64) -> crate::Result<Request> {
     let reference = &typed::untyped(reference)["N"];
     if !valid_reference(reference) {
-        return Err(crate::Error::Protocol("document link requires a current reference".into()));
+        return Err(crate::Error::Protocol(
+            "document link requires a current reference".into(),
+        ));
     }
-    Ok(Request::new("URLSignataire", 148, json!({ "typeAction": action, field: { "N": reference } })))
+    Ok(Request::new(
+        "URLSignataire",
+        148,
+        json!({ "typeAction": action, field: { "N": reference } }),
+    ))
 }
 
 fn valid_reference(value: &Value) -> bool {
@@ -2085,15 +2143,24 @@ mod tests {
     #[test]
     fn calendar_tokens_and_versions_are_encoded_as_query_values() {
         let private = "a&b=# c+?";
-        let params = InstanceParams { version: Some("v&1".into()), ..Default::default() };
+        let params = InstanceParams {
+            version: Some("v&1".into()),
+            ..Default::default()
+        };
         let info = json!({"iCal": {"liste": [{"L": "Personal", "paramICal": private, "paramSuppl": "a+b"}]}});
         let link = calendar_url("https://school.example/pronote", &params, &info, 0).unwrap();
         let url = url::Url::parse(&link).unwrap();
         assert_eq!(url.path(), "/pronote/ical/personal.ics");
         assert_eq!(url.fragment(), None);
         let query = url.query_pairs().into_owned().collect::<Vec<_>>();
-        assert_eq!(query, [("icalsecurise".into(), private.into()), ("version".into(), "v&1".into()),
-            ("param".into(), "a+b".into())]);
+        assert_eq!(
+            query,
+            [
+                ("icalsecurise".into(), private.into()),
+                ("version".into(), "v&1".into()),
+                ("param".into(), "a+b".into())
+            ]
+        );
         assert!(calendar_url("http://school.example", &params, &info, 0).is_none());
         assert!(calendar_url("https://user:password@school.example", &params, &info, 0).is_none());
     }
@@ -2174,32 +2241,68 @@ mod tests {
 
     #[test]
     fn overview_payloads_match_captured_requests() {
-        let captured: Vec<Value> = include_str!("../../../fixtures/requests.jsonl").lines()
-            .map(|line| serde_json::from_str(line).unwrap()).collect();
-        for request in [internship_offers(), internship_campaigns(), forum(), kiosk_resources(),
-            manual_chapters(), manuals(), media_centre(), locker()] {
-            let frame = captured.iter().find(|frame| frame["function"] == request.function).unwrap();
-            assert_eq!(json!(request.onglet), frame["onglet"], "{}", request.function);
+        let captured: Vec<Value> = include_str!("../../../fixtures/requests.jsonl")
+            .lines()
+            .map(|line| serde_json::from_str(line).unwrap())
+            .collect();
+        for request in [
+            internship_offers(),
+            internship_campaigns(),
+            forum(),
+            kiosk_resources(),
+            manual_chapters(),
+            manuals(),
+            media_centre(),
+            locker(),
+        ] {
+            let frame = captured
+                .iter()
+                .find(|frame| frame["function"] == request.function)
+                .unwrap();
+            assert_eq!(
+                json!(request.onglet),
+                frame["onglet"],
+                "{}",
+                request.function
+            );
             assert_eq!(request.data, frame["data"], "{}", request.function);
         }
         let steps = internship_steps(&json!({"N": "s", "G": 1}), &json!({"N": "t"}));
         assert_eq!(steps.onglet, Some(288));
-        assert_eq!(steps.data, json!({"action": {"N": "s", "G": 1}, "session": {"N": "t"}}));
+        assert_eq!(
+            steps.data,
+            json!({"action": {"N": "s", "G": 1}, "session": {"N": "t"}})
+        );
 
         let reference = json!({"N": "ref", "unrelated": "omitted"});
         let quiz = quiz_questions(json!("attempt"), &reference, 5, true).unwrap();
         assert_eq!(quiz.onglet, Some(87));
-        assert_eq!(quiz.data, json!({"action": "get", "indiceQuestion": 5, "numeroExecution": "attempt",
-            "element": {"N": "ref"}, "pourInitialisation": true}));
-        assert_eq!(signatory_link(&reference).unwrap().data, json!({"typeAction": 0, "signataire": {"N": "ref"}}));
-        assert_eq!(view_signed_document(&reference).unwrap().data, json!({"typeAction": 1, "document": {"N": "ref"}}));
+        assert_eq!(
+            quiz.data,
+            json!({"action": "get", "indiceQuestion": 5, "numeroExecution": "attempt",
+            "element": {"N": "ref"}, "pourInitialisation": true})
+        );
+        assert_eq!(
+            signatory_link(&reference).unwrap().data,
+            json!({"typeAction": 0, "signataire": {"N": "ref"}})
+        );
+        assert_eq!(
+            view_signed_document(&reference).unwrap().data,
+            json!({"typeAction": 1, "document": {"N": "ref"}})
+        );
         assert!(signatory_link(&json!({})).is_err());
 
         let period = period();
         let params = user_params();
         assert_eq!(report_competences(&params, &period).onglet, Some(100));
         assert_eq!(competences_report_pdf(&period).onglet, Some(100));
-        assert_eq!(evaluation_details_for_pillar(&params, &period, &reference).onglet, Some(100));
-        assert_eq!(evaluation_details(&params, &period, &[reference]).onglet, Some(100));
+        assert_eq!(
+            evaluation_details_for_pillar(&params, &period, &reference).onglet,
+            Some(100)
+        );
+        assert_eq!(
+            evaluation_details(&params, &period, &[reference]).onglet,
+            Some(100)
+        );
     }
 }

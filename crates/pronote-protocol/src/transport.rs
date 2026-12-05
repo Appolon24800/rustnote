@@ -123,7 +123,8 @@ impl Request {
     /// Excludes account cookies and discards any cookies in the response.
     pub fn without_cookies(mut self) -> Self {
         self.cookies = Cookies::Omit;
-        self.headers.retain(|(name, _)| !name.eq_ignore_ascii_case("Cookie"));
+        self.headers
+            .retain(|(name, _)| !name.eq_ignore_ascii_case("Cookie"));
         self
     }
 
@@ -631,7 +632,10 @@ impl Transport for ReqwestTransport {
             let response = builder.send().await.map_err(network_error)?;
             if request.cookies != Cookies::Omit {
                 self.jar.set_cookies(
-                    &mut response.headers().get_all(reqwest::header::SET_COOKIE).iter(),
+                    &mut response
+                        .headers()
+                        .get_all(reqwest::header::SET_COOKIE)
+                        .iter(),
                     &request.url,
                 );
             }
@@ -965,7 +969,8 @@ impl Transport for MockTransport {
         let reply = loop {
             let mut sent = current.clone();
             if !sent.sends_cookies() {
-                sent.headers.retain(|(name, _)| !name.eq_ignore_ascii_case("Cookie"));
+                sent.headers
+                    .retain(|(name, _)| !name.eq_ignore_ascii_case("Cookie"));
             } else if sent.header("Cookie").is_none() {
                 let state = self.state.lock().unwrap_or_else(|e| e.into_inner());
                 if let Some(cookies) = state.cookies.header_at(&sent.url, now_seconds(), true) {

@@ -95,8 +95,12 @@ pub fn info_url(instance: &Url) -> Result<Url> {
 /// Reads `InfoMobileApp.json` of the instance at `url`.
 pub async fn instance_info(transport: &dyn Transport, url: &Url) -> Result<InstanceInfo> {
     let endpoint = info_url(url)?;
-    let response = transport.request(Request::get(endpoint.clone()).for_instance(false)).await?;
-    if response.final_url.origin() != endpoint.origin() || response.final_url.path() != endpoint.path() {
+    let response = transport
+        .request(Request::get(endpoint.clone()).for_instance(false))
+        .await?;
+    if response.final_url.origin() != endpoint.origin()
+        || response.final_url.path() != endpoint.path()
+    {
         return Err(Error::UnsafeDestination);
     }
     if response.status != 200 {
@@ -119,7 +123,11 @@ fn decode_document(text: &str) -> Result<Value> {
     let document = Html::parse_document(trimmed);
     let pre = Selector::parse("pre").expect("valid selector");
     let mut blocks = document.select(&pre);
-    let text = blocks.next().ok_or_else(invalid)?.text().collect::<String>();
+    let text = blocks
+        .next()
+        .ok_or_else(invalid)?
+        .text()
+        .collect::<String>();
     if blocks.next().is_some() {
         return Err(invalid());
     }
@@ -143,11 +151,19 @@ pub fn parse_instance_info(document: &Value) -> Result<InstanceInfo> {
     for entry in &spaces {
         let path_valid = entry.page.split('/').all(|segment| {
             !matches!(segment, "" | "." | "..")
-                && segment.bytes().all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'_' | b'.'))
+                && segment
+                    .bytes()
+                    .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'_' | b'.'))
         });
-        let mobile = entry.page.rsplit('/').next().is_some_and(|page| page.starts_with("mobile."));
-        if !path_valid || entry.space().and_then(|space| space.genre(mobile)) != Some(entry.genre) {
-            return Err(Error::Protocol("discovery listed an invalid espace path or role".into()));
+        let mobile = entry
+            .page
+            .rsplit('/')
+            .next()
+            .is_some_and(|page| page.starts_with("mobile."));
+        if !path_valid || entry.space().map(|space| space.genre(mobile)) != Some(entry.genre) {
+            return Err(Error::Protocol(
+                "discovery listed an invalid espace path or role".into(),
+            ));
         }
     }
     let version = match document.get("version") {
@@ -387,7 +403,7 @@ mod tests {
         assert_eq!(cas.cas_url.as_deref(), Some("https://cas.example.fr/"));
         assert_eq!(cas.version_text(), "2024.1.2");
         assert!(cas.establishment.is_none());
-        let inactive = parse_instance_info(&json!({"espaces": [{"nom": "a", "URL": "parent.html", "genreEspace": 1}], "CAS": {"actif": true, "casURL": ""} })).unwrap();
+        let inactive = parse_instance_info(&json!({"espaces": [{"nom": "a", "URL": "parent.html", "genreEspace": 2}], "CAS": {"actif": true, "casURL": ""} })).unwrap();
         assert_eq!(inactive.cas_url, None);
         assert!(
             parse_instance_info(&json!({"version": [1]})).is_err(),
@@ -462,23 +478,41 @@ mod tests {
         let transport = MockTransport::new();
         let endpoint = Url::parse(GEOLOC_URL).unwrap();
         transport.set_cookie(&endpoint, "account", "private");
-        transport.push(MockReply::status(307).redirect(307, "https://other.example/search")
-            .with_header("Set-Cookie", "search=unsolicited; Path=/"));
+        transport.push(
+            MockReply::status(307)
+                .redirect(307, "https://other.example/search")
+                .with_header("Set-Cookie", "search=unsolicited; Path=/"),
+        );
         for (lat, lon) in [(f64::NAN, 1.0), (1.0, f64::INFINITY), (-91.0, 1.0)] {
             assert!(search_schools(&transport, lat, lon).await.is_err());
         }
         assert_eq!(transport.request_count(), 0);
-        assert!(matches!(search_schools(&transport, 43.2, 5.3).await, Err(Error::Http { status: 307, .. })));
+        assert!(matches!(
+            search_schools(&transport, 43.2, 5.3).await,
+            Err(Error::Http { status: 307, .. })
+        ));
         assert_eq!(transport.request_count(), 1);
         assert!(transport.requests()[0].header("Cookie").is_none());
-        assert_eq!(transport.cookie_header(&endpoint).as_deref(), Some("account=private"));
+        assert_eq!(
+            transport.cookie_header(&endpoint).as_deref(),
+            Some("account=private")
+        );
     }
 
     #[test]
     fn discovery_rejects_foreign_paths_mismatched_roles_and_invalid_locations() {
-        for page in ["/mobile.eleve.html", "../mobile.eleve.html", "//other.example/mobile.eleve.html",
-            "https://other.example/mobile.eleve.html", "mobile.parent.html", "mobile.eleve.html?token=x"] {
-            assert!(parse_instance_info(&json!({"espaces":[{"nom":"Élèves", "URL": page, "genreEspace":6}]})).is_err());
+        for page in [
+            "/mobile.eleve.html",
+            "../mobile.eleve.html",
+            "//other.example/mobile.eleve.html",
+            "https://other.example/mobile.eleve.html",
+            "mobile.parent.html",
+            "mobile.eleve.html?token=x",
+        ] {
+            assert!(parse_instance_info(
+                &json!({"espaces":[{"nom":"Élèves", "URL": page, "genreEspace":6}]})
+            )
+            .is_err());
         }
         let schools = parse_schools(&json!([
             {"url":"http://school.example", "lat":1, "long":2},
@@ -486,7 +520,8 @@ mod tests {
             {"url":"https://school.example", "lat":91, "long":2},
             {"url":"https://school.example", "lat":1, "long":181},
             {"url":"https://school.example/pronote", "lat":1, "long":2}
-        ])).unwrap();
+        ]))
+        .unwrap();
         assert_eq!(schools.len(), 1);
     }
 
