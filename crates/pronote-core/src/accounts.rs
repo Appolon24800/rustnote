@@ -330,19 +330,26 @@ impl AccountManager {
 
     /// Returns the selected account if one exists.
     pub fn selected(&self) -> Result<Option<Account>, AccountError> {
-        let index = self.read()?;
-        Ok(index
-            .accounts
-            .into_iter()
-            .find(|account| Some(&account.id) == index.selected.as_ref()))
+        Self::cached_account(self.cache.as_ref(), None)
     }
 
     /// Returns the local record for the given identifier.
     pub fn get(&self, id: &str) -> Result<Account, AccountError> {
-        self.list()?
-            .into_iter()
-            .find(|account| account.id == id)
+        Self::cached_account(self.cache.as_ref(), Some(id))?
             .ok_or_else(|| AccountError::Unknown(id.into()))
+    }
+
+    /// Reads the requested or default account without opening the secret store.
+    pub fn cached_account(cache: &dyn Cache, id: Option<&str>) -> Result<Option<Account>, AccountError> {
+        let index = read_index(cache.try_get(INDEX)?)?;
+        let selected = id.or(index.selected.as_deref());
+        let account = index.accounts
+            .into_iter()
+            .find(|account| Some(account.id.as_str()) == selected);
+        match (account, id) {
+            (None, Some(id)) => Err(AccountError::Unknown(id.into())),
+            (account, _) => Ok(account),
+        }
     }
 
     /// Adds an account and selects it when there is no current selection.

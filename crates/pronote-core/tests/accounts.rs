@@ -139,6 +139,10 @@ fn retries_credential_cleanup_after_reopening_the_account_manager() {
     assert!(matches!(manager.remove(&id), Err(AccountError::Store(_))));
     assert!(manager.selected().unwrap().is_none());
     assert!(secrets.get(&format!("credential/{id}")).is_some());
+    let before = cache.get("accounts/v1").unwrap();
+    assert!(AccountManager::cached_account(cache.as_ref(), None).unwrap().is_none());
+    assert!(matches!(AccountManager::cached_account(cache.as_ref(), Some(&id)), Err(AccountError::Unknown(_))));
+    assert_eq!(cache.get("accounts/v1").unwrap(), before);
 
     secrets.unavailable.store(false, Ordering::SeqCst);
     let restarted = AccountManager::new(cache, secrets.clone());

@@ -290,11 +290,8 @@ async fn live(cli: &Cli) -> Result<()> {
             Command::Login { .. } | Command::Accounts { .. }
         )
     {
-        let metadata = AccountManager::new(
-            cache.clone(),
-            Arc::new(pronote_store::MemorySecretStore::default()),
-        );
-        let account = selected_account(cli, &metadata)?;
+        let account = AccountManager::cached_account(cache.as_ref(), cli.account.as_deref())?
+            .context("no saved account. Run pronote-cli login first")?;
         let repository = Repository::cached_only(account, cache.clone());
         match run(cli, &repository, None).await {
             Ok(()) => return Ok(()),
