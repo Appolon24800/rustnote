@@ -10,7 +10,8 @@ use std::{
 
 use slint::{
     platform::{Key, PointerEventButton, WindowEvent, WindowEventDispatchResult},
-    LogicalPosition, LogicalSize, Model,
+    private_unstable_api::re_exports::{ItemRc, TextInput, WindowInner},
+    LogicalPosition, LogicalSize, Model, Window,
 };
 use tokio::sync::Notify;
 
@@ -167,6 +168,25 @@ fn until(headless: &Headless, condition: impl Fn() -> bool) {
         std::thread::sleep(Duration::from_millis(2));
     }
     assert!(condition(), "UI condition did not settle");
+}
+
+fn message_input_position(window: &Window) -> LogicalPosition {
+    // The compose body is the only multiline editor in the current screen.
+    fn find(item: ItemRc) -> Option<ItemRc> {
+        if item
+            .downcast::<TextInput>()
+            .is_some_and(|input| !input.as_pin_ref().single_line())
+            && item.is_visible()
+        {
+            return Some(item);
+        }
+        std::iter::successors(item.first_child(), ItemRc::next_sibling).find_map(find)
+    }
+
+    let root = ItemRc::new_root(WindowInner::from_pub(window).component());
+    let input = find(root).expect("the compose message editor to be visible");
+    let point = input.map_to_window(input.geometry().center());
+    LogicalPosition::new(point.x, point.y)
 }
 
 fn loopback() -> (String, std::thread::JoinHandle<()>) {
@@ -397,22 +417,17 @@ fn injected_controller_keeps_school_scopes_and_terminal_outcomes_separate() {
     act("detail-primary", "thread");
     assert_eq!(session.get_detail_page(), DetailKind::Compose);
     headless.advance(32);
-    for y in [278.0, 310.0, 340.0, 375.0] {
-        let position = LogicalPosition::new(86.0, y);
-        ui.window().dispatch_event(WindowEvent::PointerPressed {
-            position,
-            button: PointerEventButton::Left,
-        });
-        ui.window().dispatch_event(WindowEvent::PointerReleased {
-            position,
-            button: PointerEventButton::Left,
-        });
-        ui.window()
-            .dispatch_event(WindowEvent::KeyPressed { text: "x".into() });
-        if !session.get_message().is_empty() {
-            break;
-        }
-    }
+    let position = message_input_position(ui.window());
+    ui.window().dispatch_event(WindowEvent::PointerPressed {
+        position,
+        button: PointerEventButton::Left,
+    });
+    ui.window().dispatch_event(WindowEvent::PointerReleased {
+        position,
+        button: PointerEventButton::Left,
+    });
+    ui.window()
+        .dispatch_event(WindowEvent::KeyPressed { text: "x".into() });
     assert_eq!(
         session.get_message(),
         "x",
