@@ -1451,6 +1451,11 @@ impl Repository {
                 "survey answers require a separate action".into(),
             ));
         }
+        if handle.tab == 7 {
+            let mut request = api::mark_news_read(std::slice::from_ref(raw));
+            request.data["listeActualites"][0]["E"] = json!(2);
+            return self.write(request, &context).await;
+        }
         row["E"] = json!(2);
         row["lue"] = json!(true);
         row["genrePublic"] = raw["genrePublic"].clone();
@@ -1467,22 +1472,15 @@ impl Repository {
                 edit
             })
             .collect::<Vec<_>>());
-        let (function, data) = if handle.tab == 7 {
-            ("SaisieAccueil", json!({"listeActualites": [row]}))
-        } else {
-            row["marqueLueSeulement"] = json!(true);
-            for key in ["estPublic", "supprimee", "validationDirecte"] {
-                if let Some(value) = raw.get(key) {
-                    row[key] = value.clone();
-                }
+        row["marqueLueSeulement"] = json!(true);
+        for key in ["estPublic", "supprimee", "validationDirecte"] {
+            if let Some(value) = raw.get(key) {
+                row[key] = value.clone();
             }
-            row["saisieActualite"] = json!(false);
-            (
-                "SaisieActualites",
-                json!({"genreSaisie": 0, "saisieActualite": false, "listeActualites": [row]}),
-            )
-        };
-        self.write(Request::new(function, handle.tab, data), &context)
+        }
+        row["saisieActualite"] = json!(false);
+        let data = json!({"genreSaisie": 0, "saisieActualite": false, "listeActualites": [row]});
+        self.write(Request::new("SaisieActualites", handle.tab, data), &context)
             .await
     }
 

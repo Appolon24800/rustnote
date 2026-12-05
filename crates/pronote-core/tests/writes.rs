@@ -369,6 +369,9 @@ async fn writes_use_source_tabs_and_reject_cross_session_actions() {
     assert_eq!(work[0]["N"], task.reference.id);
     assert_eq!(work[0]["TAFFait"], true);
     assert_eq!(find("SaisieAccueil").onglet, Some(7));
+    let home_news = &find("SaisieAccueil").data["listeActualites"][0];
+    assert_eq!(home_news["public"], news_row()["public"]);
+    assert_eq!(home_news["listeQuestions"], json!([{"genreReponse": 0, "reponse": {"avecReponse": false}}]));
     assert_eq!(find("SaisieActualites").onglet, Some(8));
     assert_eq!(
         find("SaisieActualites").data["listeActualites"][0]["public"],
