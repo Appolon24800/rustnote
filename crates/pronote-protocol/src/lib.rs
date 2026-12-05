@@ -11,7 +11,8 @@
 //!   compression and encryption to payloads.
 //! * [`auth`] holds the challenge, QR-code and key-derivation helpers.
 //! * [`ent`] logs in through an ENT (CAS, OpenID Connect, ...) and yields the
-//!   cookies a PRONOTE session needs.
+//!   cookies a PRONOTE session needs. Its login routes come from the
+//!   catalogue embedded in the crate, `data/providers.json`.
 //! * [`api`] builds typed request payloads for each PRONOTE function.
 //!
 //! Nothing in this crate knows about grades or lessons. It returns
