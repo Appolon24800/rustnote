@@ -247,10 +247,22 @@ impl SignedIn {
 /// Whether a later run can succeed where `error` stopped this one.
 fn transient(error: &Error) -> bool {
     match error {
-        Error::Transport(_) | Error::RateLimited(_) | Error::SessionExpired | Error::Crypto(_) => {
-            true
-        }
+        // A session that the instance ended, or whose numbering and keys
+        // stopped matching, is left as it is: the next run signs in again
+        // and builds its references from that session.
+        Error::Transport(_)
+        | Error::RateLimited(_)
+        | Error::SessionExpired
+        | Error::ServerSessionExpired { .. }
+        | Error::Crypto(_)
+        | Error::Desynchronized { .. }
+        | Error::StaleReference
+        | Error::StaleReferenceOnServer { .. } => true,
         Error::Http { status, .. } => matches!(status, 408 | 429 | 500..=599),
+        // A destination the transport refuses, a reply over its budget and
+        // a reply that cannot be read come back the same way on a later run.
+        // So does a write whose outcome the server did not confirm: a later
+        // run never sends it again.
         Error::Server { .. }
         | Error::AuthFailed(_)
         | Error::IpSuspended
@@ -258,7 +270,15 @@ fn transient(error: &Error) -> bool {
         | Error::Unsupported(_)
         | Error::Refused(_)
         | Error::PinRequired
-        | Error::InvalidPin => false,
+        | Error::InvalidPin
+        | Error::UnsafeDestination
+        | Error::RedirectLimit
+        | Error::ResponseTooLarge { .. }
+        | Error::MalformedReply { .. }
+        | Error::WriteOutcomeUnknown { .. }
+        | Error::WriteCancelled { .. }
+        | Error::DeviceRegistrationRequired
+        | Error::ReEnrollmentRequired => false,
     }
 }
 
@@ -1387,6 +1407,49 @@ mod tests {
             })
         );
         assert!(!posted[0].title.is_empty());
+    }
+
+    #[tokio::test]
+    async fn an_ended_session_tries_again_and_a_fixed_refusal_does_not() {
+        let ended: [fn() -> Error; 4] = [
+            || Error::ServerSessionExpired { code: 8 },
+            || Error::Desynchronized { code: 12 },
+            || Error::StaleReferenceOnServer { code: 22 },
+            || Error::StaleReference,
+        ];
+        for build in ended {
+            let text = build().to_string();
+            let services = Recording::new();
+            services.add("Demo", Space::Student);
+            let report = refresh(&services, &refused(build), REQUEST_BUDGET).await;
+            assert_eq!(report.outcome, Outcome::Retry, "{text}");
+            assert!(report.rejected.is_empty(), "{text}");
+            assert!(services.notifications().is_empty(), "{text}");
+        }
+
+        let fixed: [fn() -> Error; 6] = [
+            || Error::UnsafeDestination,
+            || Error::RedirectLimit,
+            || Error::ResponseTooLarge { limit: 8 },
+            || Error::MalformedReply {
+                function: "PageMenus",
+                status: 502,
+            },
+            || Error::WriteOutcomeUnknown {
+                function: "SaisieMessage",
+            },
+            || Error::WriteCancelled {
+                function: "SaisieMessage",
+            },
+        ];
+        for build in fixed {
+            let text = build().to_string();
+            let services = Recording::new();
+            services.add("Demo", Space::Student);
+            let report = refresh(&services, &refused(build), REQUEST_BUDGET).await;
+            assert_eq!(report.outcome, Outcome::Failed, "{text}");
+            assert_eq!(report.rejected, ["Demo"], "{text}");
+        }
     }
 
     #[tokio::test]
