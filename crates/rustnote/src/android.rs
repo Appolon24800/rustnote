@@ -137,6 +137,21 @@ pub extern "system" fn Java_dev_appolon_rustnote_NativeBridge_onSafeAreaChanged<
         .resolve::<LogErrorAndDefault>();
 }
 
+/// The system changed its animator duration scale or its recommended
+/// accessibility timeouts while the activity is up.
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_dev_appolon_rustnote_NativeBridge_onMotionSettingChanged<'caller>(
+    mut unowned: EnvUnowned<'caller>,
+    _this: JObject<'caller>,
+) {
+    unowned
+        .with_env(|_| -> JavaResult<()> {
+            android::motion_setting_changed();
+            Ok(())
+        })
+        .resolve::<LogErrorAndDefault>();
+}
+
 /// Debug builds only: starts a service probe. See `platform::android::probe`.
 #[cfg(debug_assertions)]
 #[unsafe(no_mangle)]

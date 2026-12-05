@@ -184,10 +184,21 @@ pub type LookChangeHandler = Arc<dyn Fn() + Send + Sync>;
 /// it. Shared for the same reason as [`LookChangeHandler`].
 pub type SafeAreaChangeHandler = Arc<dyn Fn() + Send + Sync>;
 
+/// Called on the UI thread each time the system's motion setting or its
+/// recommended timeout changed: it now removes animations or no longer
+/// does, or asks for a longer time to act. The UI reads
+/// [`Services::reduced_motion`] and [`Services::snackbar_timeout_ms`] again
+/// in it. Shared for the same reason as [`LookChangeHandler`].
+pub type MotionChangeHandler = Arc<dyn Fn() + Send + Sync>;
+
 /// Directory of the cache where the downloads go. Android declares its
 /// `FileProvider` over it, in `res/xml/file_paths.xml` of the Android
 /// project: the two must name the same directory.
 const DOWNLOADS_DIR: &str = "downloads";
+
+/// Snackbar duration of Material Design when the system recommends none:
+/// long enough to read a line and reach its action.
+const DEFAULT_SNACKBAR_TIMEOUT_MS: u64 = 4_000;
 
 pub trait Services: Send + Sync {
     fn secret_store(&self) -> Arc<dyn SecretStore>;
@@ -309,6 +320,31 @@ pub trait Services: Send + Sync {
         let _ = (path, mime_type);
         Err("sharing files: not available on this platform".to_owned())
     }
+
+    /// Whether the system removes its animations, because the user asked for
+    /// none: the accessibility option that removes animations, or an
+    /// animator duration scale of zero. The interface then shows the end
+    /// state of its animations at once. `false` where the system has no
+    /// such setting.
+    fn reduced_motion(&self) -> bool {
+        false
+    }
+
+    /// How long a snackbar stays, in milliseconds: the time the
+    /// accessibility settings recommend for text with a control when the
+    /// user asked for more time to act, else the 4 seconds of Material
+    /// Design. Read it at start and in
+    /// [`Services::on_motion_setting_changed`]. A platform may report no
+    /// change of the timeout; reading it when a snackbar is shown keeps it
+    /// right there.
+    fn snackbar_timeout_ms(&self) -> u64 {
+        DEFAULT_SNACKBAR_TIMEOUT_MS
+    }
+
+    /// Keeps `handler` for the rest of the process and calls it on the UI
+    /// thread after each change of the motion setting, and of the
+    /// accessibility timeout behind [`Services::snackbar_timeout_ms`].
+    fn on_motion_setting_changed(&self, _handler: MotionChangeHandler) {}
 }
 
 /// The file name a download goes under. See [`Services::cache_file_path`].
@@ -420,5 +456,7 @@ mod tests {
         assert!(opened.contains("not available"), "{opened}");
         let shared = services.share_file(file, "application/pdf").unwrap_err();
         assert!(shared.contains("not available"), "{shared}");
+        assert!(!services.reduced_motion());
+        assert_eq!(services.snackbar_timeout_ms(), DEFAULT_SNACKBAR_TIMEOUT_MS);
     }
 }

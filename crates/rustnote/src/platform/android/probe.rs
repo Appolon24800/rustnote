@@ -8,7 +8,7 @@
 //! `share=<text>`, `browser=<url>|<stop prefix>`, `scan`, `info`, `look`,
 //! `safe-area`, `deep-link`, `forget-grade`, `sync-run`,
 //! `sync-schedule=<minutes>`, `sync-cancel`, `files`,
-//! `open-file=<name>|<mime type>`, `share-file=<name>|<mime type>`.
+//! `open-file=<name>|<mime type>`, `share-file=<name>|<mime type>`, `motion`.
 //! `docs/BUILD-ANDROID.md` says what each one shows.
 //!
 //! The services run on a fresh native thread, as the app's runtime threads
@@ -81,6 +81,7 @@ fn run(spec: &str) {
         "files" => files(&services),
         "open-file" => hand_over(&services, argument, false),
         "share-file" => hand_over(&services, argument, true),
+        "motion" => motion(&services),
         other => Err(format!("unknown probe {other:?}")),
     };
     log::info!(
@@ -234,6 +235,32 @@ fn scan(services: &Arc<dyn Services>) -> Result<String, String> {
         log::info!("probe scan result: {}", report(result))
     }));
     Ok("scanner started; its result follows when it closes".to_owned())
+}
+
+/// Logs what the system asks of the interface, and keeps the handler that
+/// logs it again at each change.
+fn motion(services: &Arc<dyn Services>) -> Result<String, String> {
+    let current = Arc::clone(services);
+    services.on_motion_setting_changed(Arc::new(move || {
+        log::info!(
+            "probe motion setting changed: animations {}, snackbar {} ms",
+            if current.reduced_motion() {
+                "removed"
+            } else {
+                "on"
+            },
+            current.snackbar_timeout_ms()
+        );
+    }));
+    let animations = if services.reduced_motion() {
+        "removed"
+    } else {
+        "on"
+    };
+    Ok(format!(
+        "handler registered; animations are {animations}, a snackbar stays {} ms. Change the animator duration scale or the accessibility timeout.",
+        services.snackbar_timeout_ms()
+    ))
 }
 
 /// Writes the two files the hand-off probes use, where the app's downloads

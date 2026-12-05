@@ -56,4 +56,12 @@ object NativeBridge {
      * them.
      */
     external fun onSafeAreaChanged(top: Int, bottom: Int)
+
+    /**
+     * Reports a change of the settings that rule motion and time: the
+     * animator duration scale, which the developer options and the
+     * accessibility option Remove animations set, or the timeouts the
+     * accessibility settings recommend. The app reads both again.
+     */
+    external fun onMotionSettingChanged()
 }

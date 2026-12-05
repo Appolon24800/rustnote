@@ -6,8 +6,12 @@ import android.app.NativeActivity
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.content.res.Configuration
+import android.database.ContentObserver
 import android.os.Build
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
+import android.provider.Settings
 import android.view.View
 import androidx.core.app.ActivityCompat
 import androidx.core.content.ContextCompat
@@ -21,7 +25,8 @@ import com.journeyapps.barcodescanner.ScanOptions
  *
  * Kotlin adds what needs an Activity: the QR scanner, the permissions for the
  * camera and the notifications, the part of the window that system bars
- * cover, and the delivery of the links that opened or resumed the activity.
+ * cover, the delivery of the links that opened or resumed the activity, and
+ * the animator duration scale that tells animations to go.
  *
  * Nothing here schedules work or reads the network at start: the first frame
  * depends on the app's own cache only.
@@ -31,13 +36,51 @@ class MainActivity : NativeActivity() {
     /** Request of the scan in flight, if any. */
     private var scanRequest: Int? = null
 
+    /**
+     * Reports each change of the settings that rule motion and time to the
+     * app, which reads them again. The animator duration scale is zero once
+     * the developer options or the accessibility option Remove animations
+     * remove animations. The two timeouts are what the accessibility
+     * settings recommend for interfaces that time out.
+     */
+    private val motionSettings = object : ContentObserver(Handler(Looper.getMainLooper())) {
+        override fun onChange(selfChange: Boolean) {
+            NativeBridge.onMotionSettingChanged()
+        }
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         // Before the native side starts in `super.onCreate`: the app reads the
         // system language as soon as its window exists.
         NativeBridge.attach(applicationContext)
         super.onCreate(savedInstanceState)
+        // After the native side started: a report needs the app's event loop.
+        watchMotionSettings()
         reportInsets()
         deliver(intent)
+    }
+
+    override fun onDestroy() {
+        contentResolver.unregisterContentObserver(motionSettings)
+        super.onDestroy()
+    }
+
+    /**
+     * The timeout keys are hidden constants of the SDK (the
+     * `ACCESSIBILITY_*_UI_TIMEOUT_MS` of `Settings.Secure`), so their names
+     * are written here. A system that renames them reports no timeout
+     * change: the app then reads the timeout again at its next start.
+     */
+    private fun watchMotionSettings() {
+        val scale = Settings.Global.getUriFor(Settings.Global.ANIMATOR_DURATION_SCALE)
+        contentResolver.registerContentObserver(scale, false, motionSettings)
+        for (key in listOf("accessibility_interactive_ui_timeout_ms", "accessibility_non_interactive_ui_timeout_ms")) {
+            contentResolver.registerContentObserver(
+                Settings.Secure.getUriFor(key),
+                false,
+                motionSettings,
+            )
+        }
     }
 
     override fun onNewIntent(intent: Intent) {

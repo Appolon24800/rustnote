@@ -10,6 +10,7 @@
 
 mod files;
 mod java;
+mod motion;
 mod notifications;
 #[cfg(debug_assertions)]
 mod probe;
@@ -30,8 +31,8 @@ use slint::android::AndroidApp;
 use self::java::{call, object, static_call};
 pub(crate) use self::java::{JavaError, JavaResult};
 use super::{
-    BrowserCallback, BrowserSession, LookChangeHandler, Notification, Route, SafeAreaChangeHandler,
-    ScanCallback, ServiceResult, Services,
+    BrowserCallback, BrowserSession, LookChangeHandler, MotionChangeHandler, Notification, Route,
+    SafeAreaChangeHandler, ScanCallback, ServiceResult, Services,
 };
 
 /// `Build.VERSION_CODES.S`: Material You palettes and their resources.
@@ -188,6 +189,12 @@ pub(crate) fn safe_area_changed(top: u32, bottom: u32) {
     if top_changed || bottom_changed {
         wake_ui(&SAFE_AREA, &SAFE_AREA_PENDING, "safe area");
     }
+}
+
+/// The system changed its animator duration scale or the timeouts its
+/// accessibility settings recommend. The UI is woken and reads both again.
+pub(crate) fn motion_setting_changed() {
+    motion::setting_changed();
 }
 
 /// Wakes `handler` on the Slint thread. Changes come in bursts, one per
@@ -757,6 +764,18 @@ impl Services for AndroidServices {
 
     fn share_file(&self, path: &Path, mime_type: &str) -> ServiceResult {
         files::share(path, mime_type)
+    }
+
+    fn reduced_motion(&self) -> bool {
+        motion::reduced()
+    }
+
+    fn snackbar_timeout_ms(&self) -> u64 {
+        motion::snackbar_timeout_ms()
+    }
+
+    fn on_motion_setting_changed(&self, handler: MotionChangeHandler) {
+        motion::set_handler(handler);
     }
 }
 
