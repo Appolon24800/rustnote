@@ -18,10 +18,6 @@ use super::EntFlowSpec;
 /// The catalogue as it ships with the crate.
 const CATALOGUE: &str = include_str!("../../data/providers.json");
 
-/// Host of Index Éducation's hub EduConnect. The hub is the one CAS entry
-/// that takes the PRONOTE instance itself as its service.
-const HUB_HOST: &str = "hubeduconnect.index-education.net";
-
 /// Who publishes a login route. The kind describes the route owner, not the
 /// software supplier.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
@@ -125,6 +121,17 @@ struct RawRoute {
     #[serde(default)]
     parameters: Map<String, Value>,
     headless: EntHeadless,
+    #[serde(default)]
+    pronotepy_names: Vec<String>,
+    #[serde(default)]
+    legacy_ids: Vec<String>,
+    browser_route: Option<String>,
+    verification: Verification,
+}
+
+#[derive(Debug, Deserialize)]
+struct Verification {
+    end_to_end: String,
 }
 
 /// One login route of the catalogue.
@@ -149,6 +156,12 @@ pub struct EntRoute {
     /// The query and form fields the exchange needs, as the catalogue records
     /// them. A JSON `null` marks a value the research could not establish.
     pub parameters: Map<String, Value>,
+    /// Legacy route identifiers accepted when they identify a single entry.
+    pub aliases: Vec<String>,
+    /// End-to-end verification status recorded by the catalogue.
+    pub end_to_end: String,
+    /// Current browser route for a superseded entry.
+    pub browser_route: Option<String>,
     /// The headless exchange, when the evidence allows one.
     exchange: Option<EntFlowSpec>,
 }
@@ -217,8 +230,16 @@ fn load() -> Result<Vec<EntRoute>, String> {
             let id = raw.id.clone();
             let start_url = Url::parse(&raw.start_url)
                 .map_err(|e| format!("{id}: start URL `{}` is not valid ({e})", raw.start_url))?;
-            let exchange =
-                exchange_of(&raw, start_url.clone()).map_err(|e| format!("{id}: {e}"))?;
+            let exchange = if raw.headless == EntHeadless::SourceOnly
+                && raw.browser_route.is_none()
+                && crate::transport::validate_http_url(&start_url, false).is_ok()
+            {
+                exchange_of(&raw, start_url.clone()).map_err(|error| format!("{id}: {error}"))?
+            } else {
+                None
+            };
+            let mut aliases = raw.pronotepy_names;
+            aliases.extend(raw.legacy_ids);
             Ok(EntRoute {
                 id: raw.id,
                 name: raw.name,
@@ -228,64 +249,21 @@ fn load() -> Result<Vec<EntRoute>, String> {
                 variant: raw.variant,
                 headless: raw.headless,
                 parameters: raw.parameters,
-                // The research behind `required` and `unknown` routes found
-                // page JavaScript, an interactive procedure or no evidence, so
-                // the browser signs in, whatever exchange the variant suggests.
-                exchange: if raw.headless == EntHeadless::SourceOnly
-                    && raw.start_url.starts_with("https://")
-                    && matches!(
-                        raw.variant,
-                        EntFlowVariant::CasPassword
-                            | EntFlowVariant::OpenEntNg
-                            | EntFlowVariant::LaclasseForm
-                            | EntFlowVariant::OidcKeycloak
-                    ) {
-                    exchange
-                } else {
-                    None
-                },
+                aliases,
+                browser_route: raw.browser_route,
+                end_to_end: raw.verification.end_to_end,
+                exchange,
             })
         })
         .collect()
 }
 
-/// The headless exchange a variant describes, whatever the evidence says.
-/// `None` for the variants that have no headless exchange at all.
+/// The supported headless adapter for a catalogue variant.
 fn exchange_of(route: &RawRoute, start_url: Url) -> Result<Option<EntFlowSpec>, String> {
     use EntFlowVariant::*;
-    let text = |name: &str| {
-        route
-            .parameters
-            .get(name)
-            .and_then(Value::as_str)
-            .filter(|value| !value.is_empty())
-    };
-    let address = |value: &str| {
-        Url::parse(value).map_err(|e| format!("parameter address `{value}` is not valid ({e})"))
-    };
     Ok(Some(match route.variant {
         CasPassword => EntFlowSpec::Cas { url: start_url },
-        CasEduconnect | SamlEduconnect | WayfEduconnect => {
-            if start_url.host_str() == Some(HUB_HOST) {
-                EntFlowSpec::HubEduConnect { url: start_url }
-            } else {
-                EntFlowSpec::EduConnect { url: start_url }
-            }
-        }
         OpenEntNg => EntFlowSpec::OpenEntNg { url: start_url },
-        OpenEntNgEduConnect => {
-            let Some(provider_id) = text("providerId") else {
-                return Err("the open-ent-ng-educonnect variant needs `providerId`".into());
-            };
-            let login = text("legacy_local_login_url")
-                .map(str::to_owned)
-                .or_else(|| text("ent_origin").map(|origin| format!("{origin}/auth/login")))
-                .ok_or_else(|| "the open-ent-ng-educonnect variant needs `legacy_local_login_url` or `ent_origin`".to_owned())?;
-            EntFlowSpec::OpenEntNgEduConnect {
-                provider_id: provider_id.to_owned(),
-                login_url: address(&login)?,
-            }
-        }
         LaclasseForm => {
             let fields = route
                 .parameters
@@ -306,24 +284,8 @@ fn exchange_of(route: &RawRoute, start_url: Url) -> Result<Option<EntFlowSpec>, 
                 password_field: field(1)?,
             }
         }
-        Toutatice => EntFlowSpec::Toutatice { portal: start_url },
-        Oze => EntFlowSpec::Oze { url: start_url },
         OidcKeycloak => EntFlowSpec::Oidc { url: start_url },
-        // Édifice tenants, Atrium Sud, the e-lyco portal, the Somme extranet
-        // and the identifier-first Keycloak realm describe forms whose
-        // continuation, fields or transport the research could not establish.
-        // The ATEN pages run a script, the portals need navigation, the
-        // national ÉduConnect page opens no transaction, and the ENT77 portal
-        // hands cookies over.
-        EdificeCas
-        | AtriumForm
-        | WayfForm
-        | SimpleForm
-        | AtenJavascript
-        | InteractivePortal
-        | EduconnectSaml
-        | InteractiveCookieHandoff
-        | KeycloakIdentifierFirst => return Ok(None),
+        _ => return Ok(None),
     }))
 }
 
@@ -460,29 +422,6 @@ mod tests {
             exchange("laclasse-lyon"),
             EntFlowSpec::Form { ref user_field, ref password_field, .. }
                 if user_field == "username" && password_field == "password"
-        ));
-        // The oZe and OpenID Connect variants describe an exchange too; the
-        // evidence of their routes keeps the browser in charge.
-        let entries: Vec<RawRoute> = serde_json::from_str(CATALOGUE)
-            .map(|document: Value| {
-                document["providers"]
-                    .as_array()
-                    .unwrap()
-                    .iter()
-                    .map(|entry| serde_json::from_value(entry.clone()).unwrap())
-                    .collect()
-            })
-            .unwrap();
-        let raw = |id: &str| entries.iter().find(|route| route.id == id).unwrap();
-        let raw_exchange =
-            |id: &str| exchange_of(raw(id), raw(id).start_url.parse().unwrap()).unwrap();
-        assert!(matches!(
-            raw_exchange("enc-hauts-de-seine"),
-            Some(EntFlowSpec::Oze { .. })
-        ));
-        assert!(matches!(
-            raw_exchange("athena-val-doise"),
-            Some(EntFlowSpec::Oidc { .. })
         ));
         assert_eq!(route("enc-hauts-de-seine").headless, EntHeadless::Unknown);
         assert_eq!(route("athena-val-doise").headless, EntHeadless::Unknown);

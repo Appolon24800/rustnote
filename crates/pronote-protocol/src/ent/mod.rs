@@ -42,17 +42,25 @@ pub fn routes() -> &'static [EntRoute] {
 
 /// The route with that id.
 pub fn route(id: &str) -> Option<&'static EntRoute> {
-    routes().iter().find(|route| route.id == id)
+    if let Some(exact) = routes().iter().find(|route| route.id == id) {
+        return Some(exact);
+    }
+    let mut matching = routes().iter().filter(|route| route.aliases.iter().any(|alias| alias == id));
+    let found = matching.next()?;
+    matching.next().is_none().then_some(found)
 }
 
-/// The route an instance delegates to: the one whose start URL `start_url`
-/// begins with, the longest one when several share a server. `None` for an
-/// address the catalogue does not know.
+/// The most specific catalogue route whose HTTPS origin, path and fixed
+/// parameters match the entry. Ambiguous matches require a browser.
 pub fn detect(start_url: &Url) -> Option<&'static EntRoute> {
-    routes()
-        .iter()
-        .filter(|route| route.matches(start_url))
-        .max_by_key(|route| route.start_url.as_str().len())
+    validate_http_url(start_url, false).ok()?;
+    let rank = |entry: &EntRoute| {
+        (entry.start_url.path().len(), entry.start_url.query_pairs().filter(|(_, value)| !value.is_empty()).count())
+    };
+    let mut matching = routes().iter().filter(|entry| entry.matches(start_url)).collect::<Vec<_>>();
+    matching.sort_by_key(|entry| std::cmp::Reverse(rank(entry)));
+    let best = *matching.first()?;
+    (!matching.get(1).is_some_and(|other| rank(other) == rank(best))).then_some(best)
 }
 
 /// The headless exchange of the route with that id, or `None` when the route
@@ -309,7 +317,15 @@ async fn login_route(
             spec.login_from(transport, &start_url, pronote_url, identifiant, password)
                 .await
         }
-        None => Ok(browser_step(start_url, Some(pronote_url.clone()))),
+        None => {
+            let browser_url = match route.browser_route.as_deref().and_then(self::route) {
+                Some(current) => current.start_url.clone(),
+                None if start_url.query_pairs().any(|(key, value)| key == "service" && value.is_empty()) => pronote_url.clone(),
+                None => start_url,
+            };
+            validate_http_url(&browser_url, false)?;
+            Ok(browser_step(browser_url, Some(pronote_url.clone())))
+        }
     }
 }
 
@@ -344,6 +360,29 @@ pub async fn login_delegated(
     _identifiant: &str,
     _password: &str,
 ) -> Result<EntStep> {
+    match instance_redirect(transport, espace_url).await? {
+        None => Ok(EntStep::Done),
+        Some(_) => Ok(browser_step(espace_url.clone(), Some(espace_url.clone()))),
+    }
+}
+
+/// Uses the current delegation URL issued by the instance, with credentials
+/// scoped to the catalogue issuer chosen by the caller.
+pub async fn login_delegated_for(
+    route_id: &str,
+    transport: &dyn Transport,
+    espace_url: &Url,
+    identifiant: &str,
+    password: &str,
+) -> Result<EntStep> {
+    let issuer = route(route_id).ok_or_else(|| Error::Unsupported("unknown ENT route".into()))?;
+    match instance_redirect(transport, espace_url).await? {
+        None => Ok(EntStep::Done),
+        Some(start) => login_route(issuer, transport, start, espace_url, identifiant, password).await,
+    }
+}
+
+async fn instance_redirect(transport: &dyn Transport, espace_url: &Url) -> Result<Option<Url>> {
     validate_http_url(espace_url, false)?;
     let response = transport
         .request(Request::get(espace_url.clone()).following_redirects(false))
@@ -352,20 +391,15 @@ pub async fn login_delegated(
         return Err(Error::UnsafeDestination);
     }
     if delegated_page(&response, espace_url)? {
-        return Ok(EntStep::Done);
+        return Ok(None);
     }
-    if flows::location(&response)?.is_some() {
-        return Ok(browser_step(espace_url.clone(), Some(espace_url.clone())));
+    if let Some(target) = flows::location(&response)? {
+        return Ok(Some(target));
     }
     if response.status == 200 {
-        return Err(Error::Unsupported(
-            "the instance did not return a delegated session".into(),
-        ));
+        return Err(Error::Unsupported("the instance did not return a delegated session".into()));
     }
-    Err(Error::Http {
-        status: response.status,
-        body: String::new(),
-    })
+    Err(Error::Http { status: response.status, body: String::new() })
 }
 
 /// Runs the sign-in that matches `start_url`: the catalogue route it belongs

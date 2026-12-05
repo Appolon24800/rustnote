@@ -522,6 +522,7 @@
     },
     {
       "id": "agora-06",
+      "legacy_ids": ["agora06"],
       "name": "Agora 06",
       "kind": "collectivite",
       "start_url": "https://cas.agora06.fr/login?selection=EDU&service=",
@@ -580,6 +581,7 @@
     },
     {
       "id": "arsene-76",
+      "legacy_ids": ["arsene76"],
       "name": "Arsène 76",
       "kind": "collectivite",
       "start_url": "https://cas.arsene76.fr/login?selection=ATS_parent_eleve",
@@ -634,6 +636,7 @@
     },
     {
       "id": "arsene-76-educonnect",
+      "legacy_ids": ["arsene76_educonnect"],
       "name": "Arsène 76 (EduConnect)",
       "kind": "collectivite",
       "start_url": "https://cas.arsene76.fr/login?selection=EDU_parent_eleve&service=",
@@ -1275,6 +1278,7 @@
     },
     {
       "id": "cybercolleges-42",
+      "legacy_ids": ["cybercolleges42"],
       "name": "Cybercollèges42 (EduConnect)",
       "kind": "collectivite",
       "start_url": "https://cas.cybercolleges42.fr/login?selection=EDU_parent_eleve&service=",
@@ -1362,6 +1366,7 @@
     },
     {
       "id": "e-lyco",
+      "browser_route": "e-lyco-portal",
       "name": "e-lyco (Pays de la Loire, EduConnect)",
       "kind": "collectivite",
       "start_url": "https://cas3.e-lyco.fr/discovery/WAYF?entityID=https%3A%2F%2Fcas3.e-lyco.fr%2Fshibboleth&returnX=https%3A%2F%2Fcas3.e-lyco.fr%2FShibboleth.sso%2FLogin&returnIDParam=entityID&action=selection&origin=https%3A%2F%2Feduconnect.education.gouv.fr%2Fidp",
@@ -1413,6 +1418,7 @@
     },
     {
       "id": "e-lyco-aten",
+      "browser_route": "e-lyco-portal",
       "name": "e-lyco (Nantes, ATEN, legacy)",
       "kind": "collectivite",
       "start_url": "https://cas3.e-lyco.fr/access/login",
@@ -1733,6 +1739,7 @@
     },
     {
       "id": "ecollege-haute-garonne",
+      "legacy_ids": ["ecollege_haute_garonne"],
       "name": "eCollège31 (Haute-Garonne)",
       "kind": "collectivite",
       "start_url": "https://cas.ecollege.haute-garonne.fr/login?selection=EDU_parent_eleve&service=",
@@ -1963,6 +1970,7 @@
     },
     {
       "id": "enc-hauts-de-seine",
+      "legacy_ids": ["enc_hauts_de_seine"],
       "name": "ENC Hauts-de-Seine (historical oZe)",
       "kind": "collectivite",
       "start_url": "https://enc.hauts-de-seine.fr/",
@@ -2089,6 +2097,7 @@
     },
     {
       "id": "ent-27",
+      "legacy_ids": ["ent27"],
       "name": "ENT 27 (Eure)",
       "kind": "collectivite",
       "start_url": "https://cas.ent27.fr/login?selection=ATS_parent_eleve",
@@ -2242,6 +2251,7 @@
     },
     {
       "id": "ent-94",
+      "legacy_ids": ["ent94"],
       "name": "ENT94 (ODE entity)",
       "kind": "collectivite",
       "start_url": "https://educonnect.education.gouv.fr/idp/profile/SAML2/Unsolicited/SSO?providerId=urn%3Afi%3Aent%3Aprod-cd94-edu%3A1.0",
@@ -2298,6 +2308,7 @@
     },
     {
       "id": "ent-auvergne-rhone-alpes",
+      "legacy_ids": ["ent_auvergnerhonealpes"],
       "name": "Ma classe en Auvergne-Rhône-Alpes",
       "kind": "collectivite",
       "start_url": "https://cas.ent.auvergnerhonealpes.fr/login?selection=EDU&service=",
@@ -2753,6 +2764,7 @@
     },
     {
       "id": "extranet-colleges-somme",
+      "legacy_ids": ["colleges_somme"],
       "name": "Extranet des collèges de la Somme (legacy)",
       "kind": "collectivite",
       "start_url": "http://www.colleges.cg80.fr/identification/identification.php",
@@ -4939,6 +4951,7 @@
     },
     {
       "id": "webcollege-93",
+      "legacy_ids": ["seinesaintdenis_edu"],
       "name": "Webcollège (Seine-Saint-Denis)",
       "kind": "collectivite",
       "start_url": "https://cas.webcollege.seinesaintdenis.fr/login?selection=EDU_parent_eleve&service=",

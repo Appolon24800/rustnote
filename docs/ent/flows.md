@@ -10,7 +10,8 @@ with credentials for this research.
 ## Rustnote adapter policy
 
 Headless form submission requires the caller to choose a catalogue route
-or configure its HTTPS provider explicitly. The initial address, final
+or configure its HTTPS provider explicitly. Use `login_delegated_for` to
+bind the caller's choice to the instance-issued service URL. The initial address, final
 login document and POST action must belong to that provider. Every
 redirect is checked before the next request. After a credential POST, the
 adapter may follow a bodyless callback to the expected PRONOTE origin and
