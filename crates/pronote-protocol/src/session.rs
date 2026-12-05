@@ -801,10 +801,24 @@ impl Session {
         let info = self.authenticate(credentials, options).await?;
         self.re_enrollment_needed =
             matches!(credentials, Credentials::QrCode { .. }) && info.mobile_token.is_none();
-        self.credentials = (!self.re_enrollment_needed)
-            .then(|| credentials.with_mobile_token(info.mobile_token.as_deref()));
+        self.credentials = if self.re_enrollment_needed {
+            None
+        } else if matches!(credentials, Credentials::Password { pour_ent: true, .. }) {
+            // Ent credentials are for the issuer. Re-login uses the instance
+            // cookie and a new pair of delegated credentials.
+            Some(Credentials::Password { identifiant: String::new(), password: String::new(), pour_ent: true })
+        } else {
+            let mut retained = credentials.with_mobile_token(info.mobile_token.as_deref());
+            match &mut retained {
+                Credentials::QrCode { account_pin, .. }
+                | Credentials::MobileToken { account_pin, .. } => *account_pin = None,
+                Credentials::Password { .. } => {}
+            }
+            Some(retained)
+        };
         self.login_options = LoginOptions {
             register_device: false,
+            account_pin: None,
             ..options.clone()
         };
         self.logged_in = true;
@@ -819,17 +833,17 @@ impl Session {
         options: &LoginOptions,
     ) -> Result<AuthInfo> {
         let pour_ent = matches!(credentials, Credentials::Password { pour_ent: true, .. });
-        let (login, password) = if pour_ent {
-            self.attributes.delegated_credentials().ok_or_else(|| {
-                Error::AuthFailed(
-                    "the espace page carries no complete delegated credentials".into(),
-                )
-            })?
+        let delegated = if pour_ent {
+            if self.attributes.delegated_credentials().is_none() {
+                return Err(Error::AuthFailed("the espace page carries no complete delegated credentials".into()));
+            }
+            self.attributes.ent_identifiant.take().zip(self.attributes.ent_password.take())
         } else {
-            (credentials.login(), credentials.secret())
+            None
         };
-        let mut identifiant = login.to_owned();
-        let password = password.to_owned();
+        let (mut identifiant, password) = delegated.as_ref()
+            .map(|(login, password)| (login.as_str(), password.as_str()))
+            .unwrap_or_else(|| (credentials.login(), credentials.secret()));
         let app_uuid = credentials.app_uuid().unwrap_or_default();
         let qr_mode = matches!(credentials, Credentials::QrCode { .. });
         let token_mode = matches!(credentials, Credentials::MobileToken { .. });
@@ -857,7 +871,7 @@ impl Session {
         // The instance names the login of a QR code again.
         if let Some(login) = identified.get("login").and_then(Value::as_str) {
             if !login.is_empty() {
-                identifiant = login.to_owned();
+                identifiant = login;
             }
         }
         let challenge = identified
@@ -876,16 +890,17 @@ impl Session {
             .unwrap_or_default()
             .to_owned();
         let challenge_key = if pour_ent {
-            auth::ent_challenge_key(&alea, &password)
+            auth::ent_challenge_key(&alea, password)
         } else {
             auth::password_challenge_key(
-                &identifiant,
-                &password,
+                identifiant,
+                password,
                 &alea,
                 flag("modeCompLog"),
                 flag("modeCompMdp"),
             )
         };
+        drop(delegated);
         let solved = hex_upper(&aes_encrypt(&challenge_key, &self.iv, challenge.as_bytes()));
         let authentication = json!({
             "connexion": 0,
@@ -2427,6 +2442,11 @@ mod tests {
         assert_eq!(calls[1].1["identifiant"], "JETON-E");
         assert_eq!(calls[1].1["pourENT"], true);
         assert!(session.is_logged_in());
+        assert!(session.attributes.ent_identifiant.is_none());
+        assert!(session.attributes.ent_password.is_none());
+        let retained = session.credentials.as_ref().unwrap();
+        assert_eq!(retained.secret(), "");
+        assert_eq!(retained.login(), "");
         // Without the hand-over the ENT login cannot start.
         let fake = Fake::new("", false, false);
         let transport = new_transport();
