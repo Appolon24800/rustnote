@@ -174,6 +174,15 @@ fn fixture_json(error: serde_json::Error) -> Error {
 
 #[async_trait]
 impl PronoteApi for FixtureApi {
+    async fn call_once_at_generation(
+        &self,
+        generation: u64,
+        request: Request,
+        member: Option<&Reference>,
+    ) -> Result<Value, Error> {
+        self.call_at_generation(generation, request, member).await
+    }
+
     async fn call(&self, request: Request, member: Option<&Reference>) -> Result<Value, Error> {
         self.calls.fetch_add(1, Ordering::Relaxed);
         if self.space == Space::Parent && request.onglet.is_some() && member.is_none() {

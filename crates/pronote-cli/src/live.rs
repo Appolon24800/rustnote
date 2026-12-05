@@ -66,7 +66,7 @@ async fn connect_with_transport(
         mobile: true,
         user_agent: USER_AGENT.into(),
         accept_language: "fr-FR,fr;q=0.9".into(),
-        transport: transport.clone(),
+        transport,
     })
     .await?;
     let auth = match session
@@ -79,10 +79,7 @@ async fn connect_with_transport(
     if auth.needs_pin {
         bail!(Error::Unsupported("account PIN continuation".into()));
     }
-    Ok((
-        SessionApi::new(session, account.space).with_transport(transport),
-        auth.label,
-    ))
+    Ok((SessionApi::new(session, account.space), auth.label))
 }
 
 fn mobile_page(root: &Url, space: Space, metadata: &InstanceInfo) -> Result<Url, Error> {

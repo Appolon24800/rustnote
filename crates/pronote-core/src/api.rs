@@ -1,12 +1,9 @@
 //! Object-safe access to one authenticated PRONOTE session.
 
-use std::sync::{
-    atomic::{AtomicBool, Ordering},
-    Arc,
-};
+use std::sync::atomic::{AtomicBool, Ordering};
 
 use async_trait::async_trait;
-use pronote_protocol::{Error, InstanceParams, Request, Session, Space, Transport};
+use pronote_protocol::{Error, InstanceParams, Request, Session, Space};
 use serde_json::Value;
 use tokio::sync::Mutex;
 use url::Url;
@@ -43,11 +40,14 @@ pub trait PronoteApi: Send + Sync {
     /// Sends a live selection or mutation without replaying it on another login.
     async fn call_once_at_generation(
         &self,
-        generation: u64,
-        request: Request,
-        member: Option<&Reference>,
+        _generation: u64,
+        _request: Request,
+        _member: Option<&Reference>,
     ) -> Result<Value, Error> {
-        self.call_at_generation(generation, request, member).await
+        Err(Error::Unsupported(
+            "session-bound actions require Session::call_once and Session::call_detailed_once"
+                .into(),
+        ))
     }
 
     /// Copies the current instance settings.
@@ -71,7 +71,7 @@ pub trait PronoteApi: Send + Sync {
         _file: &Reference,
     ) -> Result<Vec<u8>, Error> {
         Err(Error::Unsupported(
-            "authenticated attachment references".into(),
+            "authenticated attachment references require Session::attachment_url".into(),
         ))
     }
 }
@@ -82,7 +82,6 @@ pub struct SessionApi {
     space: Space,
     params: InstanceParams,
     user_params: Value,
-    transport: Option<Arc<dyn Transport>>,
     session_number: i64,
     retired: AtomicBool,
 }
@@ -98,17 +97,11 @@ impl SessionApi {
             space,
             params,
             user_params,
-            transport: None,
             session_number,
             retired: AtomicBool::new(false),
         }
     }
 
-    /// Shares the session's authenticated transport for document downloads.
-    pub fn with_transport(mut self, transport: Arc<dyn Transport>) -> Self {
-        self.transport = Some(transport);
-        self
-    }
 }
 
 fn with_member(mut request: Request, member: Option<&Reference>) -> Result<Request, Error> {
@@ -151,17 +144,6 @@ impl PronoteApi for SessionApi {
         u64::from(self.retired.load(Ordering::Acquire))
     }
 
-    async fn call_once_at_generation(
-        &self,
-        _generation: u64,
-        _request: Request,
-        _member: Option<&Reference>,
-    ) -> Result<Value, Error> {
-        Err(Error::Unsupported(
-            "session-bound actions require protocol calls without replay".into(),
-        ))
-    }
-
     async fn params(&self) -> InstanceParams {
         self.params.clone()
     }
@@ -175,20 +157,16 @@ impl PronoteApi for SessionApi {
     }
 
     async fn download(&self, url: Url) -> Result<Vec<u8>, Error> {
-        let transport = self
-            .transport
-            .as_ref()
-            .ok_or_else(|| Error::Unsupported("authenticated file transport".into()))?;
-        let mut request = pronote_protocol::transport::Request::get(url);
-        request.follow_redirects = false;
-        let response = transport.request(request).await?;
-        if (200..300).contains(&response.status) {
-            Ok(response.body)
-        } else {
-            Err(Error::Http {
-                status: response.status,
-                body: "document download failed".into(),
-            })
+        let session = self.session.lock().await;
+        if self.retired.load(Ordering::Acquire) {
+            return Err(Error::SessionExpired);
         }
+        if url.origin() != session.root().origin()
+            || !url.username().is_empty()
+            || url.password().is_some()
+        {
+            return Err(Error::Protocol("invalid document origin or credentials".into()));
+        }
+        session.download(url.as_str()).await
     }
 }

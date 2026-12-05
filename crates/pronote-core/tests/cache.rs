@@ -84,6 +84,14 @@ fn account() -> Account {
 }
 
 #[tokio::test]
+async fn adapters_must_opt_in_to_sending_session_bound_requests() {
+    let api = TestApi::new();
+    let result = api.call_once_at_generation(0, Request::new("PageAccueil", 7, Value::Null), None).await;
+    assert!(matches!(result, Err(Error::Unsupported(_))));
+    assert_eq!(api.fixtures.request_count(), 0);
+}
+
+#[tokio::test]
 async fn cache_only_ignores_network_lock_and_forced_reads_share_one_flight() {
     let api = TestApi::new();
     let account = account();

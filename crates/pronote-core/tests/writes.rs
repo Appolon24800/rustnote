@@ -98,6 +98,15 @@ impl PronoteApi for Scripted {
         self.generation.load(Ordering::SeqCst)
     }
 
+    async fn call_once_at_generation(
+        &self,
+        generation: u64,
+        request: Request,
+        member: Option<&Reference>,
+    ) -> Result<Value, Error> {
+        self.call_at_generation(generation, request, member).await
+    }
+
     async fn params(&self) -> InstanceParams {
         self.fixtures.params().await
     }
