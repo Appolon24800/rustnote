@@ -386,6 +386,11 @@ async fn message_details_and_send_outcomes_follow_exact_wire_contracts() {
     api.stale_detail.store(1, Ordering::SeqCst);
     let detail = repo.messages(discussion).await.unwrap();
     assert!(detail.data.reply_context.is_some());
+    let nested_message = &inbox.data.rows[2];
+    assert!(!nested_message.is_discussion);
+    assert!(nested_message.depth.is_some_and(|depth| depth > 0));
+    repo.messages_with_history(nested_message, pronote_core::repository::MessageHistory { viewed: 7 })
+        .await.unwrap();
     let recipients = repo.message_recipients().await.unwrap();
     assert!(recipients
         .iter()
@@ -421,7 +426,7 @@ async fn message_details_and_send_outcomes_follow_exact_wire_contracts() {
         .iter()
         .filter(|call| call.function == "ListeMessages")
         .collect();
-    assert_eq!(detail_calls.len(), 2);
+    assert_eq!(detail_calls.len(), 3);
     assert_eq!(
         detail_calls[0].data,
         json!({
@@ -431,6 +436,8 @@ async fn message_details_and_send_outcomes_follow_exact_wire_contracts() {
         })
     );
     assert_eq!(detail_calls[0].data, detail_calls[1].data);
+    assert_eq!(detail_calls[2].data["nbMessagesVus"], 7);
+    assert!(detail_calls[2].data.get("estSousDiscussion").is_none());
     let send = calls
         .iter()
         .find(|call| call.function == "SaisieMessage")

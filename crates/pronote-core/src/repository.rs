@@ -1218,7 +1218,13 @@ impl Repository {
         let row = &action.raw;
         let possessions = parse::typed(&row["listePossessionsMessages"])
             .as_array()
-            .filter(|items| !items.is_empty())
+            .filter(|items| {
+                !items.is_empty() && items.iter().all(|item| {
+                    let id = &parse::typed(item)["N"];
+                    id.as_i64().is_some_and(|id| id > 0)
+                        || id.as_str().is_some_and(|id| !id.is_empty() && id != "0")
+                })
+            })
             .ok_or(RepositoryError::Missing("message possessions"))?;
         let mut message = element(row);
         if message["N"] == "0" {
