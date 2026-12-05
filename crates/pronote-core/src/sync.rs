@@ -872,9 +872,13 @@ fn labels<'a>(references: impl Iterator<Item = &'a Reference>) -> Vec<&'a str> {
 }
 
 fn same_class(old: &Lesson, new: &Lesson) -> bool {
-    !old.subjects.is_empty()
-        && labels(old.subjects.iter().map(|row| &row.reference))
-            == labels(new.subjects.iter().map(|row| &row.reference))
+    let subjects = labels(old.subjects.iter().map(|row| &row.reference));
+    subjects.iter().any(|label| !label.is_empty()) && same_class_resources(old, new)
+}
+
+fn same_class_resources(old: &Lesson, new: &Lesson) -> bool {
+    labels(old.subjects.iter().map(|row| &row.reference))
+        == labels(new.subjects.iter().map(|row| &row.reference))
         && labels(old.groups.iter().map(|row| &row.reference))
             == labels(new.groups.iter().map(|row| &row.reference))
 }
@@ -891,6 +895,7 @@ fn same_lesson_state(old: &Lesson, new: &Lesson) -> bool {
         && old.modified == new.modified
         && old.cancelled == new.cancelled
         && old.replacement == new.replacement
+        && same_class_resources(old, new)
         && labels(old.rooms.iter().map(|row| &row.reference))
             == labels(new.rooms.iter().map(|row| &row.reference))
         && labels(old.teachers.iter().map(|row| &row.reference))
@@ -929,8 +934,8 @@ fn lesson_changes(
         same_class(old, new)
             && old.starts_at.is_some()
             && new.starts_at.is_some()
-            && !old.groups.is_empty()
-            && !old.teachers.is_empty()
+            && old.groups.iter().any(|row| !row.reference.label.is_empty())
+            && old.teachers.iter().any(|row| !row.reference.label.is_empty())
             && labels(old.teachers.iter().map(|row| &row.reference))
                 == labels(new.teachers.iter().map(|row| &row.reference))
     }));
@@ -1176,6 +1181,10 @@ mod tests {
         changed.slot = Some(2);
         changed.online = true;
         lesson_changes(&[&old], &[&changed], false, &mut changes);
+        assert!(matches!(changes.pop(), Some(Change::LessonModified(_))));
+        let mut reassigned = old.clone();
+        reassigned.groups[0].reference.label = "Class 2".into();
+        lesson_changes(&[&old], &[&reassigned], true, &mut changes);
         assert!(matches!(changes.pop(), Some(Change::LessonModified(_))));
         let moved = lesson("new", "22/09/2026 10:00:00");
         let other = lesson("other", "23/09/2026 10:00:00");
