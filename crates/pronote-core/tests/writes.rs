@@ -559,6 +559,18 @@ async fn message_details_and_send_outcomes_follow_exact_wire_contracts() {
         json!({"objet": "Subject", "contenu": "a & b",
         "listeDestinataires": [{"N": "allowed", "G": 3, "L": "Teacher"}]})
     );
+    // The instance refuses a report whose layout options are missing. The
+    // repository sends the options the protocol builds for it.
+    let pdf = calls
+        .iter()
+        .find(|call| call.function == "GenerationPDF")
+        .unwrap();
+    assert_eq!(pdf.onglet, Some(13));
+    assert_eq!(pdf.data["genreGenerationPDF"], 2);
+    assert_eq!(pdf.data["periode"]["G"], 2);
+    assert_eq!(pdf.data["avecCodeCompetences"], false);
+    assert_eq!(pdf.data["options"], pronote_protocol::api::report_options());
+    assert_eq!(pdf.data["options"]["portrait"], true);
 }
 
 #[tokio::test]

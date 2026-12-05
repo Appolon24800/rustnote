@@ -135,8 +135,13 @@ is boolean. `options` is an object built by the reporter, and the
 request can add optional `cloudcible` for export.
 
 ```json
-{"genreGenerationPDF":2,"periode":{"N":"105#…","G":2},"avecCodeCompetences":false,"options":{}}
+{"genreGenerationPDF":2,"periode":{"N":"105#…","G":2},"avecCodeCompetences":false,"options":{"adapterHauteurService":false,"portrait":true,"taillePolice":6.5,"taillePoliceMin":5,"taillePolicePied":6.5,"taillePolicePiedMin":5,"hauteurServiceMin":10,"hauteurServiceMax":15,"piedMonobloc":true,"gererRectoVerso":false,"desEleves":false}}
 ```
+
+An empty `options` object is refused: on 2026-12-05 the demonstration
+instance answered it with `Erreur: true` inside the signature block and no
+data, and answered the options above with the URL of a PDF of 50,148 bytes.
+`pronote_protocol::api::report_options` holds them.
 
 The client opens returned string `url` relative to the instance if
 needed. The response can instead include string `message`. The cloud

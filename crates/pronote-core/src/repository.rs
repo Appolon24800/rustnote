@@ -1819,7 +1819,9 @@ impl Repository {
         let context = self.context().await?;
         let data = json!({
             "genreGenerationPDF": 2, "periode": context.period(13, &period)?,
-            "avecCodeCompetences": false, "options": {},
+            "avecCodeCompetences": false,
+            // The instance refuses the request without the layout options.
+            "options": api::report_options(),
         });
         let result = self
             .call(Request::new("GenerationPDF", 13, data), &context)

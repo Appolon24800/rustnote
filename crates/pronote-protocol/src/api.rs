@@ -750,7 +750,10 @@ pub fn appreciations(period: &PeriodRef, student: &Value) -> Request {
 // ---------------------------------------------------------------------------
 
 /// Layout options of the report PDFs, as the official client sends them.
-fn report_options() -> Value {
+/// The demonstration instance refuses a `GenerationPDF` whose options are
+/// an empty object: the refusal comes inside the signature block (seen on
+/// 2026-12-05).
+pub fn report_options() -> Value {
     json!({
         "adapterHauteurService": false,
         "portrait": true,
@@ -1911,7 +1914,24 @@ mod tests {
         assert_eq!((pdf.function, pdf.onglet), ("GenerationPDF", Some(13)));
         assert_eq!(data(&pdf)["genreGenerationPDF"], 2);
         assert_eq!(data(&pdf)["periode"]["G"], 2);
-        assert_eq!(data(&pdf)["options"]["piedMonobloc"], true);
+        // The options of the request the demonstration instance answered,
+        // kept in the manifest of the fixtures. An empty object is refused.
+        assert_eq!(
+            data(&pdf)["options"],
+            json!({
+                "adapterHauteurService": false,
+                "portrait": true,
+                "taillePolice": 6.5,
+                "taillePoliceMin": 5,
+                "taillePolicePied": 6.5,
+                "taillePolicePiedMin": 5,
+                "hauteurServiceMin": 10,
+                "hauteurServiceMax": 15,
+                "piedMonobloc": true,
+                "gererRectoVerso": false,
+                "desEleves": false,
+            })
+        );
         assert_eq!(data(&grades_report_pdf(&period))["genreGenerationPDF"], 1);
         assert_eq!(grades_report_pdf(&period).onglet, Some(12));
         assert_eq!(
