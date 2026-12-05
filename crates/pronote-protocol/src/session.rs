@@ -506,6 +506,10 @@ fn language_cookie(accept_language: &str) -> Option<String> {
     }
 }
 
+fn comparison_flag(value: &Value) -> bool {
+    value.as_i64().is_some_and(|number| number != 0) || value.as_bool() == Some(true)
+}
+
 /// Instance root of an espace page URL: everything before the page name, with
 /// a trailing slash. `https://host/pronote/mobile.eleve.html` gives
 /// `https://host/pronote/`; a URL without a page keeps its whole path.
@@ -868,9 +872,9 @@ impl Session {
         let identified = self
             .call_raw("Identification", Some(identification))
             .await?;
-        // The instance names the login of a QR code again.
-        if let Some(login) = identified.get("login").and_then(Value::as_str) {
-            if !login.is_empty() {
+        // Mobile enrollment can supply the account's canonical login.
+        if qr_mode || token_mode {
+            if let Some(login) = identified.get("login").and_then(Value::as_str).filter(|login| !login.is_empty()) {
                 identifiant = login;
             }
         }
@@ -879,11 +883,7 @@ impl Session {
             .and_then(Value::as_str)
             .ok_or_else(|| Error::Protocol("Identification returned no challenge".into()))?
             .to_owned();
-        let flag = |name: &str| {
-            identified
-                .get(name)
-                .is_some_and(|v| v.as_i64() == Some(1) || v.as_bool() == Some(true))
-        };
+        let flag = |name: &str| identified.get(name).is_some_and(comparison_flag);
         let alea = identified
             .get("alea")
             .and_then(Value::as_str)
@@ -2865,6 +2865,16 @@ mod tests {
             .is_err());
         assert_eq!(session.attributes().session_id, old_id);
         assert!(!session.is_logged_in());
+    }
+
+    #[test]
+    fn every_nonzero_integer_enables_credential_case_comparison() {
+        for value in [json!(-1), json!(1), json!(2), json!(true)] {
+            assert!(comparison_flag(&value));
+        }
+        for value in [json!(0), json!(false), json!("1"), Value::Null] {
+            assert!(!comparison_flag(&value));
+        }
     }
 
     #[test]
