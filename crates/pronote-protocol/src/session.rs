@@ -876,11 +876,18 @@ impl Session {
     }
 
     /// Records in each period the genre the tab period lists use, which the
-    /// report requests need.
+    /// grades, attendance and report requests need. The lists hang on the
+    /// account or, on the parent space, on the selected child.
     fn enrich_period_genres(&mut self) {
         let lists = self
-            .user_params
-            .pointer("/ressource/listeOngletsPourPeriodes")
+            .member
+            .as_ref()
+            .and_then(|member| member.get("listeOngletsPourPeriodes"))
+            .or_else(|| {
+                self.user_params
+                    .pointer("/ressource/listeOngletsPourPeriodes")
+            })
+            .filter(|lists| !lists.is_null())
             .map(typed::list_items)
             .unwrap_or_default();
         let mut genres: Vec<(Value, i64)> = Vec::new();
@@ -1186,9 +1193,11 @@ impl Session {
     }
 
     /// Selects the child the next requests are for, on parent spaces. `member`
-    /// is an element of [`Session::children`].
+    /// is an element of [`Session::children`]. The genre the periods take in
+    /// requests is read again from that child's period lists.
     pub fn select_member(&mut self, member: Value) {
         self.member = Some(member);
+        self.enrich_period_genres();
     }
 
     /// Starts over with the stored credentials: new espace page, new
@@ -2563,6 +2572,77 @@ mod tests {
             fake.calls().pop().unwrap().2["membre"],
             json!({"N": "46#b", "G": 4})
         );
+    }
+
+    #[tokio::test]
+    async fn period_genres_come_from_the_tab_lists_of_the_account_or_of_the_child() {
+        // The fake lists one period, "105#t1", with the genre 1 of
+        // FonctionParametres.
+        let fake = Fake::new("", false, false);
+        fake.edit(|s| {
+            s.user_params = json!({
+                "ressource": {"N": "46#s", "G": 4, "L": "Élève", "listeOngletsPourPeriodes": {"_T": 24, "V": [
+                    {"G": 198, "listePeriodes": {"_T": 24, "V": [{"N": "105#t1", "G": 2, "L": "Trimestre 1"}]}}
+                ]}},
+                "listeOnglets": [{"G": 198}]
+            });
+        });
+        let transport = new_transport();
+        fake.install(&transport, "mobile.eleve.html");
+        let mut session = Session::open(config(transport.clone(), Space::Student))
+            .await
+            .unwrap();
+        session
+            .login(&Credentials::Password {
+                identifiant: "demonstration".into(),
+                password: "pronotevs".into(),
+                pour_ent: false,
+            })
+            .await
+            .unwrap();
+        assert_eq!(session.params().periods[0].genre, Some(1));
+        assert_eq!(session.params().periods[0].tab_genre, Some(2));
+
+        // A parent account has no period lists of its own: they hang on the
+        // children, and follow the selected one.
+        fake.edit(|s| {
+            s.espace = 7;
+            s.user_params = json!({
+                "ressource": {"N": "p", "G": 5, "L": "Parent", "listeRessources": {"_T": 24, "V": [
+                    {"N": "46#a", "G": 4, "L": "Enfant A", "listeOngletsPourPeriodes": {"_T": 24, "V": [
+                        {"G": 198, "listePeriodes": {"_T": 24, "V": [{"N": "105#t1", "G": 2, "L": "Trimestre 1"}]}}
+                    ]}},
+                    {"N": "46#b", "G": 4, "L": "Enfant B", "listeOngletsPourPeriodes": {"_T": 24, "V": [
+                        // A plain list is read too.
+                        {"G": 198, "listePeriodes": [{"N": "105#t1", "G": 9, "L": "Trimestre 1"}]}
+                    ]}}
+                ]}},
+                "listeOnglets": [{"G": 198}]
+            });
+        });
+        fake.install(&transport, "mobile.parent.html");
+        let mut session = Session::open(config(transport, Space::Parent))
+            .await
+            .unwrap();
+        session
+            .login(&Credentials::Password {
+                identifiant: "demonstration".into(),
+                password: "pronotevs".into(),
+                pour_ent: false,
+            })
+            .await
+            .unwrap();
+        // The login selected the first child.
+        let period = session.params().periods[0].clone();
+        assert_eq!(period.tab_genre, Some(2));
+        assert_eq!(
+            period.tab_element(),
+            json!({"N": "105#t1", "L": "Trimestre 1", "G": 2})
+        );
+        session.select_member(session.children().remove(1));
+        assert_eq!(session.params().periods[0].tab_genre, Some(9));
+        // FonctionParametres keeps its own genre.
+        assert_eq!(session.params().periods[0].element()["G"], 1);
     }
 
     #[tokio::test]
