@@ -2,7 +2,8 @@
 <resources>
     <string name="channel_grades">Voti</string>
     <string name="channel_homework">Compiti</string>
-    <string name="channel_absence">Assenze</string>
+    <string name="channel_attendance">Assenze</string>
+    <string name="channel_timetable">Orario</string>
     <string name="channel_news">Notizie e informazioni</string>
     <string name="channel_messages">Messaggi</string>
     <string name="channel_sync">Sincronizzazione in background</string>

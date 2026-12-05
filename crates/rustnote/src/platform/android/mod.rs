@@ -14,19 +14,24 @@ mod notifications;
 mod probe;
 mod secrets;
 
-use std::collections::VecDeque;
-use std::sync::atomic::{AtomicI32, Ordering};
+use std::path::Path;
+use std::sync::atomic::{AtomicBool, AtomicI32, Ordering};
 use std::sync::Arc;
-use std::sync::{LazyLock, Mutex, OnceLock};
+use std::sync::{LazyLock, Mutex, OnceLock, RwLock};
+use std::time::Duration;
 
 use jni::objects::JObject;
-use jni::sys::jint;
+use jni::sys::{jint, jlong};
 use jni::{jni_sig, jni_str, Env, JValue};
+use pronote_store::{Cache, SqliteCache, StoreError};
 use slint::android::AndroidApp;
 
 use self::java::{call, object, static_call};
 pub(crate) use self::java::{JavaError, JavaResult};
-use super::{BrowserCallback, BrowserSession, Notification, ScanCallback, ServiceResult, Services};
+use super::{
+    BrowserCallback, BrowserSession, LookChangeHandler, Notification, Route, ScanCallback,
+    ServiceResult, Services,
+};
 
 /// `Build.VERSION_CODES.S`: Material You palettes and their resources.
 const ANDROID_12: jint = 31;
@@ -35,6 +40,8 @@ const NIGHT_MASK: jint = 0x30;
 const NIGHT_YES: jint = 0x20;
 /// `Intent.FLAG_ACTIVITY_NEW_TASK`: needed when starting from the application context.
 const NEW_TASK: jint = 0x1000_0000;
+/// Cache file, under the app's private files directory next to the secrets.
+const CACHE_FILE: &str = "rustnote/cache.sqlite3";
 
 const MAIN_ACTIVITY: &str = "dev.appolon.rustnote.MainActivity";
 const BROWSER_ACTIVITY: &str = "dev.appolon.rustnote.BrowserActivity";
@@ -52,6 +59,12 @@ impl AndroidServices {
     }
 }
 
+impl Default for AndroidServices {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
 /// Waits for Java to report. One entry per request in flight.
 enum Pending {
     Scan(ScanCallback),
@@ -60,9 +73,15 @@ enum Pending {
 
 static PENDING: LazyLock<Mutex<Vec<(i32, Pending)>>> = LazyLock::new(|| Mutex::new(Vec::new()));
 static NEXT_REQUEST: AtomicI32 = AtomicI32::new(1);
-/// Links the activity received and the app has not read yet.
-static DEEP_LINKS: LazyLock<Mutex<VecDeque<String>>> =
-    LazyLock::new(|| Mutex::new(VecDeque::new()));
+/// The page the app was last asked to open and has not read yet.
+static DEEP_LINK: Mutex<Option<Route>> = Mutex::new(None);
+/// The handler of the UI for a change of the system look.
+static LOOK: RwLock<Option<LookChangeHandler>> = RwLock::new(None);
+/// Set while a look change waits on the Slint thread, so that a burst of
+/// changes wakes the handler once.
+static LOOK_PENDING: AtomicBool = AtomicBool::new(false);
+/// The cache, opened once per process.
+static CACHE: OnceLock<Result<Arc<SqliteCache>, StoreError>> = OnceLock::new();
 static USER_AGENT: OnceLock<Option<String>> = OnceLock::new();
 
 /// Gives the services the activity that `android_main` runs for. Called
@@ -121,18 +140,65 @@ pub(crate) fn browser_result(id: i32, url: Option<String>, cookies: Option<Strin
     complete_browser(id, result);
 }
 
-/// Queues a link the activity was asked to open.
-pub(crate) fn deep_link(url: String) {
-    if let Ok(mut links) = DEEP_LINKS.lock() {
-        links.push_back(url);
+/// Keeps the page of a link the activity was asked to open, until the app
+/// reads it. A link to anything else changes nothing; the latest page wins.
+pub(crate) fn deep_link(link: String) {
+    let Some(route) = Route::from_link(&link) else {
+        return;
+    };
+    if let Ok(mut pending) = DEEP_LINK.lock() {
+        *pending = Some(route);
     }
 }
 
-/// Runs one background sync for WorkManager. There is nothing to refresh
-/// until the data layer exists, so it only records the run.
-pub fn background_sync() -> ServiceResult {
-    log::info!("background sync: nothing to refresh yet");
-    Ok(())
+/// Wakes the handler of the UI on the Slint thread: the system switched dark
+/// mode, or the colours it draws from the wallpaper changed.
+pub(crate) fn look_changed() {
+    if LOOK_PENDING.swap(true, Ordering::AcqRel) {
+        return;
+    }
+    let posted = slint::invoke_from_event_loop(Box::new(|| {
+        LOOK_PENDING.store(false, Ordering::Release);
+        // The copy is taken under the lock and called outside it, so that
+        // the handler may register its successor.
+        let handler = LOOK
+            .read()
+            .unwrap_or_else(|e| e.into_inner())
+            .as_ref()
+            .map(Arc::clone);
+        if let Some(handler) = handler {
+            handler();
+        }
+    }));
+    if let Err(error) = posted {
+        LOOK_PENDING.store(false, Ordering::Release);
+        log::warn!("a look change could not reach the app: {error}");
+    }
+}
+
+/// Runs one background sync for WorkManager, on the thread Kotlin called it
+/// from, and says whether the work is done, should be tried again later, or
+/// cannot succeed before the user acts.
+pub fn background_sync() -> super::sync::Outcome {
+    let services = super::services();
+    if !java::has_activity() {
+        // No window set the language of the interface in this process: the
+        // notifications follow the system.
+        pronote_i18n::set_locale(pronote_i18n::pick_locale(&services.system_locale()).id);
+    }
+    let runtime = tokio::runtime::Builder::new_multi_thread()
+        .worker_threads(2)
+        .enable_all()
+        .build();
+    let report = match runtime {
+        Ok(runtime) => runtime.block_on(super::sync::run(&services)),
+        Err(error) => {
+            log::error!("background sync: no runtime: {error}");
+            return super::sync::Outcome::Failed;
+        }
+    };
+    log::info!("background sync: {report}");
+    report.outcome
 }
 
 /// Sends the log records to logcat. `android_main` and the first native call
@@ -196,9 +262,45 @@ fn sdk_int(env: &mut Env<'_>) -> JavaResult<jint> {
         .i()?)
 }
 
+/// Opens the cache database of the app, the same for the interface and the
+/// background sync. A failure is kept: the file does not become readable by
+/// trying again.
+fn cache() -> Result<Arc<SqliteCache>, StoreError> {
+    CACHE
+        .get_or_init(|| {
+            let dir = java::with_context(|env, _| java::files_dir(env))
+                .map_err(|error| StoreError::Unavailable(error.to_string()))?;
+            let dir = Path::new(&dir).join(CACHE_FILE);
+            std::fs::create_dir_all(dir.parent().unwrap_or(&dir))?;
+            SqliteCache::open(dir).map(Arc::new)
+        })
+        .as_ref()
+        .cloned()
+}
+
+/// Asks for the right to notify, once, when a window can show the question.
+fn ask_to_notify() {
+    if let Err(error) = java::post_to_main(|env, activity| {
+        let class = env.get_object_class(activity)?;
+        env.call_static_method(
+            &class,
+            jni_str!("requestNotificationPermission"),
+            jni_sig!("(Landroid/app/Activity;)V"),
+            &[JValue::Object(activity)],
+        )?;
+        Ok(())
+    }) {
+        log::debug!("the right to notify is asked for when a window is open: {error}");
+    }
+}
+
 impl Services for AndroidServices {
     fn secret_store(&self) -> Arc<dyn pronote_store::SecretStore> {
         Arc::new(secrets::KeystoreSecretStore)
+    }
+
+    fn cache(&self) -> Result<Arc<dyn Cache>, StoreError> {
+        cache().map(Arc::from)
     }
 
     fn notify(&self, notification: Notification) -> ServiceResult {
@@ -312,8 +414,9 @@ impl Services for AndroidServices {
                 jni_sig!("()Landroid/content/res/Resources;"),
                 &[],
             )?;
-            // The system palette is not a public API: its entries are named
-            // resources of the framework.
+            // `android.R.color.system_accent1_500`, a public colour of the
+            // system palette since Android 12. It is looked up by name
+            // because the resource ids of the SDK are not constant.
             let (name, kind, package) = (
                 env.new_string("system_accent1_500")?,
                 env.new_string("color")?,
@@ -384,9 +487,8 @@ impl Services for AndroidServices {
 
     fn system_locale(&self) -> String {
         let locale = context_call(|env, _| {
-            // `android.os.LocaleList.getDefault` follows the user's language
-            // list; the first entry is the language of the interface. Its
-            // `java.util` twin is the framework's own class, outside the SDK.
+            // The first language of the user's list is the one the system
+            // shows interfaces in. `Locale.getDefault()` gives the same.
             let list = static_call(
                 env,
                 jni_str!("android/os/LocaleList"),
@@ -497,8 +599,8 @@ impl Services for AndroidServices {
         }
     }
 
-    fn take_deep_link(&self) -> Option<String> {
-        DEEP_LINKS.lock().ok()?.pop_front()
+    fn take_deep_link(&self) -> Option<Route> {
+        DEEP_LINK.lock().ok()?.take()
     }
 
     fn web_user_agent(&self) -> Option<String> {
@@ -521,17 +623,39 @@ impl Services for AndroidServices {
             .clone()
     }
 
-    fn schedule_background_sync(&self) -> ServiceResult {
-        context_call(|env, context| {
+    fn schedule_background_sync(&self, interval: Duration) -> ServiceResult {
+        let interval = interval.clamp(super::MIN_SYNC_INTERVAL, super::MAX_SYNC_INTERVAL);
+        let millis: jlong = interval.as_millis().min(i64::MAX as u128) as jlong;
+        let scheduled = context_call(|env, context| {
             let class = java::app_class(env, context, SYNC_WORKER)?;
             env.call_static_method(
                 &class,
                 jni_str!("schedule"),
+                jni_sig!("(Landroid/content/Context;J)V"),
+                &[JValue::Object(context), millis.into()],
+            )?;
+            Ok(())
+        });
+        scheduled?;
+        ask_to_notify();
+        Ok(())
+    }
+
+    fn cancel_background_sync(&self) -> ServiceResult {
+        context_call(|env, context| {
+            let class = java::app_class(env, context, SYNC_WORKER)?;
+            env.call_static_method(
+                &class,
+                jni_str!("cancel"),
                 jni_sig!("(Landroid/content/Context;)V"),
                 &[JValue::Object(context)],
             )?;
             Ok(())
         })
+    }
+
+    fn on_look_changed(&self, handler: LookChangeHandler) {
+        *LOOK.write().unwrap_or_else(|e| e.into_inner()) = Some(handler);
     }
 }
 

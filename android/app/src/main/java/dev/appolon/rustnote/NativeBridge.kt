@@ -13,6 +13,13 @@ object NativeBridge {
         System.loadLibrary("rustnote")
     }
 
+    /** The work of a sync is done until the next period. */
+    const val SYNC_DONE: Int = 0
+    /** The network or the server stopped the sync; WorkManager runs it again. */
+    const val SYNC_RETRY: Int = 1
+    /** A store or an account is unusable; running again changes nothing. */
+    const val SYNC_FAILED: Int = 2
+
     /**
      * Hands over the application context. Called once per process before any
      * other method, by the activity or by the first worker, whichever starts
@@ -20,8 +27,8 @@ object NativeBridge {
      */
     external fun attach(context: Context)
 
-    /** Runs one background sync. `false` asks WorkManager to run it again later. */
-    external fun nativeSync(): Boolean
+    /** Runs one background sync. Returns `SYNC_DONE`, `SYNC_RETRY` or `SYNC_FAILED`. */
+    external fun nativeSync(): Int
 
     /**
      * Ends the scan that Rust started under `requestId`. `content` is null
@@ -38,6 +45,9 @@ object NativeBridge {
 
     /** Reports a link the activity was asked to open, such as `rustnote://grades`. */
     external fun onDeepLink(url: String?)
+
+    /** Reports that the system switched dark mode or its wallpaper colours. */
+    external fun onConfigurationChanged()
 
     /** Debug builds only: runs a service probe and logs what came back. */
     external fun probe(spec: String): String

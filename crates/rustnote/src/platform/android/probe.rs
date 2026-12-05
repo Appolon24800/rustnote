@@ -3,14 +3,19 @@
 //! Debug builds only. Kotlin starts it from the main activity when the launch
 //! intent carries the action `dev.appolon.rustnote.PROBE` and a `probe`
 //! string extra with the name of a probe and its argument: `secrets`,
-//! `notify=<page>`, `badge=<count>`, `open-url=<url>`, `share=<text>`,
-//! `browser=<url>|<stop prefix>`, `scan`, `info`, `sync`, `deep-link`.
+//! `cache`, `notify=<page>`, `badge=<count>`, `open-url=<url>`,
+//! `share=<text>`, `browser=<url>|<stop prefix>`, `scan`, `info`, `look`,
+//! `deep-link`, `login=<space>|<url>|<identifiant>|<password>`,
+//! `sync-run`, `sync-schedule=<minutes>`, `sync-cancel`.
 //!
 //! The services run on a fresh native thread, as the app's runtime threads
 //! will call them, and log their outcome under the tag `rustnote`.
 
 use std::sync::Arc;
-use std::time::Instant;
+use std::time::{Duration, Instant};
+
+use pronote_core::accounts::{Account, AccountManager, Credential};
+use pronote_protocol::Space;
 
 use super::{BrowserSession, Services};
 use crate::platform::Notification;
@@ -28,6 +33,7 @@ fn run(spec: &str) {
     let started = Instant::now();
     let outcome = match name {
         "secrets" => secrets(&services),
+        "cache" => cache(&services),
         "notify" => notify(&services, argument),
         "badge" => services
             .set_badge(argument.parse().unwrap_or(1))
@@ -39,10 +45,18 @@ fn run(spec: &str) {
         "browser" => browser(&services, argument),
         "scan" => scan(&services),
         "info" => info(&services),
-        "sync" => services
-            .schedule_background_sync()
-            .map(|_| "periodic sync scheduled".to_owned()),
+        "look" => look(&services),
         "deep-link" => Ok(format!("pending link: {:?}", services.take_deep_link())),
+        "login" => login(&services, argument),
+        "sync-run" => sync_run(&services),
+        "sync-schedule" => services
+            .schedule_background_sync(Duration::from_secs(
+                60 * argument.parse::<u64>().unwrap_or(30),
+            ))
+            .map(|_| "periodic sync scheduled".to_owned()),
+        "sync-cancel" => services
+            .cancel_background_sync()
+            .map(|_| "periodic sync cancelled".to_owned()),
         other => Err(format!("unknown probe {other:?}")),
     };
     log::info!(
@@ -75,17 +89,34 @@ fn secrets(services: &Arc<dyn Services>) -> Result<String, String> {
     Ok("stored, read back and deleted an entry with non-ASCII text".to_owned())
 }
 
+fn cache(services: &Arc<dyn Services>) -> Result<String, String> {
+    let cache = services.cache().map_err(|e| e.to_string())?;
+    cache
+        .put("probe/key", "written by the probe", 1)
+        .map_err(|e| e.to_string())?;
+    let read = cache.get("probe/key");
+    cache.remove("probe/key");
+    match read {
+        Some((value, _)) if value == "written by the probe" => {
+            Ok("opened the cache, wrote and read an entry".to_owned())
+        }
+        other => Err(format!("read back {other:?}")),
+    }
+}
+
 fn notify(services: &Arc<dyn Services>, page: &str) -> Result<String, String> {
-    let page = (!page.is_empty()).then(|| page.to_owned());
+    let route =
+        crate::platform::Route::from_link(&format!("rustnote://{page}")).ok_or("unknown page")?;
     services.notify(Notification {
         id: 7101,
         title: "Rustnote probe".to_owned(),
         body: "Notification service check. Tap to open the page.".to_owned(),
-        channel: "news".to_owned(),
-        page: page.clone(),
+        subtext: Some("Subtext".to_owned()),
+        channel: crate::platform::Channel::News,
+        route,
     })?;
     Ok(format!(
-        "posted id 7101 for the page {page:?}; open the notification shade"
+        "posted id 7101 for {route:?}; open the notification shade"
     ))
 }
 
@@ -130,4 +161,61 @@ fn info(services: &Arc<dyn Services>) -> Result<String, String> {
         services.app_version(),
         services.web_user_agent()
     ))
+}
+
+fn look(services: &Arc<dyn Services>) -> Result<String, String> {
+    let services = Arc::clone(services);
+    services.on_look_changed(Arc::new(move || {
+        log::info!(
+            "probe look changed: dark {} accent {}",
+            services.is_dark_mode(),
+            services
+                .accent_color_argb()
+                .map_or_else(|| "none".to_owned(), |argb| format!("#{argb:08X}"))
+        );
+    }));
+    Ok("handler registered; change dark mode or the wallpaper".to_owned())
+}
+
+fn login(services: &Arc<dyn Services>, argument: &str) -> Result<String, String> {
+    let mut parts = argument.splitn(4, '|');
+    let space = match parts.next() {
+        Some("student") => Space::Student,
+        Some("parent") => Space::Parent,
+        _ => {
+            return Err(
+                "the login probe wants <student|parent>|<url>|<identifiant>|<password>".to_owned(),
+            )
+        }
+    };
+    let (url, identifiant, password) = (
+        parts.next().unwrap_or_default(),
+        parts.next().unwrap_or_default(),
+        parts.next().unwrap_or_default(),
+    );
+    let cache = services.cache().map_err(|e| e.to_string())?;
+    let manager = AccountManager::new(cache, services.secret_store());
+    let mut account = Account::new(identifiant, space, url, identifiant);
+    account.instance_url = account.root_url().map_err(|e| e.to_string())?.to_string();
+    let credential = Credential::Password(password.to_owned());
+    let saved = manager
+        .add(account, &credential)
+        .map_err(|e| e.to_string())?;
+    let list = manager.list().map_err(|e| e.to_string())?;
+    Ok(format!(
+        "saved {} ({}), {} account(s) now",
+        saved.display_name,
+        saved.id,
+        list.len()
+    ))
+}
+
+fn sync_run(services: &Arc<dyn Services>) -> Result<String, String> {
+    let runtime = tokio::runtime::Builder::new_multi_thread()
+        .enable_all()
+        .build()
+        .map_err(|e| e.to_string())?;
+    Ok(runtime
+        .block_on(crate::platform::sync::run(services))
+        .to_string())
 }

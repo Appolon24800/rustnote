@@ -5,6 +5,7 @@ import android.app.Activity
 import android.app.NativeActivity
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.content.res.Configuration
 import android.os.Build
 import android.os.Bundle
 import android.util.Log
@@ -17,8 +18,11 @@ import com.journeyapps.barcodescanner.ScanOptions
  * Hosts the Slint window. The Rust library draws everything.
  *
  * Kotlin adds what needs an Activity: the QR scanner, the permissions for the
- * camera and the notifications, and the delivery of the links that opened the
- * activity.
+ * camera and the notifications, and the delivery of the links that opened or
+ * resumed the activity.
+ *
+ * Nothing here schedules work or reads the network at start: the first frame
+ * depends on the app's own cache only.
  */
 class MainActivity : NativeActivity() {
 
@@ -31,7 +35,6 @@ class MainActivity : NativeActivity() {
         NativeBridge.attach(applicationContext)
         super.onCreate(savedInstanceState)
         deliver(intent)
-        askNotificationPermissionOnce()
     }
 
     override fun onNewIntent(intent: Intent) {
@@ -40,22 +43,30 @@ class MainActivity : NativeActivity() {
         deliver(intent)
     }
 
-    /** Hands the activity's link to the app, which reads it with `take_deep_link`. */
+    /**
+     * The system switched dark mode, or changed the colours it draws from
+     * the wallpaper. The manifest keeps the activity alive across these
+     * changes, so the app is told instead of being restarted.
+     */
+    override fun onConfigurationChanged(newConfig: Configuration) {
+        super.onConfigurationChanged(newConfig)
+        NativeBridge.onConfigurationChanged()
+    }
+
+    /** Hands the link the activity was started or resumed with to the app. */
     private fun deliver(intent: Intent) {
         if (BuildConfig.DEBUG && intent.action == ACTION_PROBE) {
             intent.getStringExtra(EXTRA_PROBE)?.let { Log.i(TAG, NativeBridge.probe(it)) }
         }
-        if (intent.action == Intent.ACTION_VIEW && intent.data != null) {
-            NativeBridge.onDeepLink(intent.data.toString())
-        }
+        intent.data?.toString()?.let(NativeBridge::onDeepLink)
     }
 
     /**
      * Android 13 and newer ask for the right to notify. The question comes
-     * once per installation, at the first start, and never again after a
-     * refusal.
+     * when a login first schedules the background sync, which is when the
+     * notifications start, and never again after a refusal.
      */
-    private fun askNotificationPermissionOnce() {
+    fun askNotificationPermission() {
         val granted = ContextCompat.checkSelfPermission(
             this,
             Manifest.permission.POST_NOTIFICATIONS,
@@ -142,6 +153,12 @@ class MainActivity : NativeActivity() {
                 return
             }
             main.startScan(requestId)
+        }
+
+        /** Entry of `Services::schedule_background_sync`, for the permission. */
+        @JvmStatic
+        fun requestNotificationPermission(activity: Activity) {
+            (activity as? MainActivity)?.askNotificationPermission()
         }
     }
 }

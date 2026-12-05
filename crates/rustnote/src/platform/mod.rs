@@ -9,20 +9,126 @@
 //! UI thread.
 
 use std::sync::Arc;
+use std::time::Duration;
 
-use pronote_store::SecretStore;
+use pronote_store::{Cache, SecretStore, StoreError};
+
+/// A page of the app that a link or a notification opens. The identifiers are
+/// the ones the navigation uses, so `rustnote://grades` opens the grades.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum Route {
+    Home,
+    Timetable,
+    Homework,
+    Grades,
+    Skills,
+    Reports,
+    Attendance,
+    Messages,
+    News,
+    Menus,
+    Teachers,
+    Identity,
+    Settings,
+}
+
+impl Route {
+    /// The page in a `rustnote://` link.
+    pub fn id(self) -> &'static str {
+        match self {
+            Self::Home => "home",
+            Self::Timetable => "timetable",
+            Self::Homework => "homework",
+            Self::Grades => "grades",
+            Self::Skills => "skills",
+            Self::Reports => "reports",
+            Self::Attendance => "attendance",
+            Self::Messages => "messages",
+            Self::News => "news",
+            Self::Menus => "menus",
+            Self::Teachers => "teachers",
+            Self::Identity => "identity",
+            Self::Settings => "settings",
+        }
+    }
+
+    /// The page of a `rustnote://<page>` link. Anything else gives `None`.
+    pub fn from_link(link: &str) -> Option<Self> {
+        let page = link
+            .strip_prefix("rustnote://")?
+            .split(['/', '?', '#'])
+            .find(|part| !part.is_empty())?;
+        [
+            Self::Home,
+            Self::Timetable,
+            Self::Homework,
+            Self::Grades,
+            Self::Skills,
+            Self::Reports,
+            Self::Attendance,
+            Self::Messages,
+            Self::News,
+            Self::Menus,
+            Self::Teachers,
+            Self::Identity,
+            Self::Settings,
+        ]
+        .into_iter()
+        .find(|route| route.id() == page)
+    }
+}
+
+/// The channel a notification goes to. Each one is a group in the system
+/// settings, where the user turns it off or changes its sound.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Channel {
+    Grades,
+    Homework,
+    Attendance,
+    Timetable,
+    News,
+    Messages,
+    /// Problems of the background sync itself, such as an account to sign in
+    /// to again.
+    Sync,
+}
+
+impl Channel {
+    /// The identifier the system stores the channel under.
+    pub fn id(self) -> &'static str {
+        match self {
+            Self::Grades => "grades",
+            Self::Homework => "homework",
+            Self::Attendance => "attendance",
+            Self::Timetable => "timetable",
+            Self::News => "news",
+            Self::Messages => "messages",
+            Self::Sync => "sync",
+        }
+    }
+}
+
+/// Shortest interval the background sync accepts: Android runs periodic work
+/// no more often. [`Services::schedule_background_sync`] raises a shorter one.
+pub const MIN_SYNC_INTERVAL: Duration = Duration::from_secs(15 * 60);
+/// Longest interval the background sync accepts. A longer one gives a daily
+/// run.
+pub const MAX_SYNC_INTERVAL: Duration = Duration::from_secs(24 * 60 * 60);
 
 /// A notification shown to the user.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Notification {
-    /// Stable id, so that a newer notification replaces an older one.
+    /// Stable identifier: a newer notification with the same id replaces the
+    /// older one.
     pub id: i32,
     pub title: String,
     pub body: String,
-    /// Channel id. Channels group notifications in the system settings.
-    pub channel: String,
-    /// Page to open when the notification is tapped.
-    pub page: Option<String>,
+    /// Line the system shows above the title, for the child of a parent
+    /// account when one notification could otherwise be mistaken for another.
+    pub subtext: Option<String>,
+    pub channel: Channel,
+    /// Page that opens when the notification is tapped.
+    pub route: Route,
 }
 
 pub type ServiceResult = Result<(), String>;
@@ -45,8 +151,19 @@ pub struct BrowserSession {
 /// (closed by the user).
 pub type BrowserCallback = Box<dyn FnOnce(Result<BrowserSession, String>) + Send>;
 
+/// Called on the UI thread each time the system look changed: dark mode
+/// switched, or the wallpaper colours on Android 12 and newer. The UI reads
+/// [`Services::accent_color_argb`] and [`Services::is_dark_mode`] again in it.
+///
+/// Shared, because the service keeps it until the process ends and calls it
+/// without holding a lock.
+pub type LookChangeHandler = Arc<dyn Fn() + Send + Sync>;
+
 pub trait Services: Send + Sync {
     fn secret_store(&self) -> Arc<dyn SecretStore>;
+    /// The cache database of the app. The UI and the background sync open the
+    /// same one, so the data either of them saves is what the other reads.
+    fn cache(&self) -> Result<Arc<dyn Cache>, StoreError>;
     fn notify(&self, notification: Notification) -> ServiceResult;
     fn open_url(&self, url: &str) -> ServiceResult;
     /// System text share sheet.
@@ -75,9 +192,10 @@ pub trait Services: Send + Sync {
         on_result(Err("browser: not available on this platform".to_owned()));
     }
 
-    /// Takes the deep link the app was asked to open and has not read yet,
-    /// as a URL (`rustnote://grades`). The launcher activity queues them.
-    fn take_deep_link(&self) -> Option<String> {
+    /// Takes the page the app was asked to open and has not read yet: a
+    /// `rustnote://` link, or a notification the user tapped. The latest one
+    /// wins when several arrive before the UI reads it.
+    fn take_deep_link(&self) -> Option<Route> {
         None
     }
 
@@ -88,16 +206,31 @@ pub trait Services: Send + Sync {
         None
     }
 
-    /// Schedules the periodic background sync. Called after a successful
-    /// login; platforms without background work do nothing.
-    fn schedule_background_sync(&self) -> ServiceResult {
+    /// Schedules the periodic background sync, at best every `interval`.
+    /// Called after a successful login and when the user changes the
+    /// interval; platforms without background work do nothing.
+    fn schedule_background_sync(&self, _interval: Duration) -> ServiceResult {
         Ok(())
     }
+
+    /// Stops the periodic background sync. Called when the last account is
+    /// removed.
+    fn cancel_background_sync(&self) -> ServiceResult {
+        Ok(())
+    }
+
+    /// Keeps `handler` for the rest of the process and calls it on the UI
+    /// thread after each look change.
+    fn on_look_changed(&self, _handler: LookChangeHandler) {}
 }
 
 #[cfg(target_os = "android")]
 pub mod android;
 pub mod desktop;
+mod sync;
+
+/// The background sync over the platform services.
+pub use sync::{run, Outcome, Report, REQUEST_BUDGET};
 
 /// Process-wide services, valid after [`init`].
 pub fn services() -> Arc<dyn Services> {
@@ -119,5 +252,47 @@ fn default_services() -> Arc<dyn Services> {
     #[cfg(not(target_os = "android"))]
     {
         Arc::new(desktop::DesktopServices::new())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn links_name_a_page() {
+        assert_eq!(Route::from_link("rustnote://grades"), Some(Route::Grades));
+        assert_eq!(Route::from_link("rustnote://home/"), Some(Route::Home));
+        assert_eq!(
+            Route::from_link("rustnote:///messages?x=1#y"),
+            Some(Route::Messages)
+        );
+        for other in [
+            "https://example.invalid/grades",
+            "rustnote://",
+            "rustnote://report",
+            "RUSTNOTE://grades",
+            "",
+        ] {
+            assert_eq!(Route::from_link(other), None, "{other}");
+        }
+        for route in [
+            Route::Home,
+            Route::Timetable,
+            Route::Homework,
+            Route::Grades,
+            Route::Skills,
+            Route::Reports,
+            Route::Attendance,
+            Route::Messages,
+            Route::News,
+            Route::Menus,
+            Route::Teachers,
+            Route::Identity,
+            Route::Settings,
+        ] {
+            let link = format!("rustnote://{}", route.id());
+            assert_eq!(Route::from_link(&link), Some(route), "{link}");
+        }
     }
 }

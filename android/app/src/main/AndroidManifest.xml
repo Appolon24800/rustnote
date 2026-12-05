@@ -2,9 +2,10 @@
 <!--
   Rustnote. Slint draws the whole main window from the Rust library, so the
   manifest declares NativeActivity with the library name and hands the rest to
-  Kotlin: the browser for ENT logins, the scanner, the boot receiver.
+  Kotlin: the browser for ENT logins and the scanner.
 -->
-<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools">
 
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
@@ -44,6 +45,14 @@
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
+            <!-- Links of the app itself: notifications, and other apps that
+                 name a page of Rustnote. -->
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="rustnote" />
+            </intent-filter>
         </activity>
 
         <!-- A rotation must not reload the sign-in page. -->
@@ -55,13 +64,18 @@
             android:theme="@style/Theme.Rustnote.Browser"
             android:windowSoftInputMode="adjustResize" />
 
-        <!-- Exported because the system sends the broadcast. -->
-        <receiver
-            android:name=".BootReceiver"
-            android:exported="true">
-            <intent-filter>
-                <action android:name="android.intent.action.BOOT_COMPLETED" />
-            </intent-filter>
-        </receiver>
+        <!-- WorkManager starts when the first sync is scheduled, not with the
+             process: its database stays closed while the interface starts.
+             WorkManager reschedules the sync itself after a boot. -->
+        <provider
+            android:name="androidx.startup.InitializationProvider"
+            android:authorities="${applicationId}.androidx-startup"
+            android:exported="false"
+            tools:node="merge">
+            <meta-data
+                android:name="androidx.work.WorkManagerInitializer"
+                android:value="androidx.startup"
+                tools:node="remove" />
+        </provider>
     </application>
 </manifest>

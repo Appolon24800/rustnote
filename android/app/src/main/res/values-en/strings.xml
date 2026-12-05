@@ -2,7 +2,8 @@
 <resources>
     <string name="channel_grades">Grades</string>
     <string name="channel_homework">Homework</string>
-    <string name="channel_absence">Absences</string>
+    <string name="channel_attendance">Absences</string>
+    <string name="channel_timetable">Timetable</string>
     <string name="channel_news">News and information</string>
     <string name="channel_messages">Messages</string>
     <string name="channel_sync">Background sync</string>
