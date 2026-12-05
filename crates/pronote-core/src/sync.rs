@@ -386,7 +386,6 @@ impl Repository {
                         changes.push(Change::NewNews(Box::new(item.clone())));
                     });
                 } else {
-                    let same_session = snapshot.inbox_session == session;
                     snapshot.news = Some(items);
                 }
             }
@@ -401,6 +400,7 @@ impl Repository {
                         kind: SyncFailureKind::Denied,
                     });
                 } else {
+                    let same_session = snapshot.inbox_session == session;
                     let mut threads = Vec::new();
                     for root in discussions
                         .rows

@@ -524,7 +524,8 @@ impl Repository {
             first_monday: first_monday(&params)
                 .ok_or(RepositoryError::Missing("school calendar start"))?,
             last_date: params.last_date,
-            demo_date: parse::date(&params.raw["DateDemo"])
+            demo_date: params.demo_date.map(|date| date.date())
+                .or_else(|| parse::date(&params.raw["DateDemo"]))
                 .or_else(|| parse::date(&params.raw["General"]["DateDemo"])),
         };
         let raw = serde_json::to_string(&calendar)?;
@@ -612,7 +613,8 @@ impl Repository {
             .collect::<HashMap<_, _>>();
         for period in resource.periods.iter_mut().flat_map(|map| &mut map.periods) {
             if !period.reference.id.is_empty() {
-                if let Some(bounds) = instance.periods.iter().find(|known| known.id == period.reference.id) {
+                let id = wire(&period.reference)["N"].clone();
+                if let Some(bounds) = instance.periods.iter().find(|known| known.id_value() == id) {
                     period.start.get_or_insert(bounds.start);
                     period.end.get_or_insert(bounds.end);
                 }

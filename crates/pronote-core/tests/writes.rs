@@ -41,7 +41,7 @@ fn news_row() -> Value {
 #[async_trait]
 impl PronoteApi for Scripted {
     async fn call(&self, mut request: Request, member: Option<&Reference>) -> Result<Value, Error> {
-        request.member = member.map(|member| (member.id.clone(), member.kind.unwrap()));
+        request.member = member.map(|member| (json!(member.id), member.kind.unwrap()));
         self.calls.lock().unwrap().push(request.clone());
         match request.function {
             "SaisieTAFFaitEleve" | "SaisieAccueil" | "SaisieActualites" => Ok(json!({})),
@@ -152,8 +152,7 @@ async fn exact_read_builders_in_both_roles() {
         } else {
             &raw["ressource"]
         };
-        let member =
-            (role == Space::Parent).then(|| (resource["N"].as_str().unwrap().to_owned(), 4));
+        let member = (role == Space::Parent).then(|| (resource["N"].clone(), 4));
         let repo = Repository::new(account, cache, api.clone()).unwrap();
         repo.refresh_home().await.unwrap();
         repo.refresh_timetable_week(4).await.unwrap();
