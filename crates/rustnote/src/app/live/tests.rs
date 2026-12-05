@@ -3,7 +3,7 @@
 //! live provider. Nothing here opens a network connection.
 
 use std::{
-    collections::HashMap,
+    collections::{HashMap, HashSet},
     future::Future,
     path::Path,
     sync::{
@@ -66,7 +66,7 @@ struct Lines {
 }
 
 /// One write as the instance received it.
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, PartialEq)]
 struct Write {
     function: String,
     tab: u64,
@@ -154,6 +154,16 @@ struct Instance {
     window_work: AtomicBool,
     /// Serve a received survey, without its questions, in the student news.
     survey: AtomicBool,
+    /// Serve a discussion that takes replies in the student inbox.
+    thread: AtomicBool,
+    /// Publish the right to messaging in the user parameters.
+    messaging: AtomicBool,
+    /// Leave the message a reply names out of the messages of the discussion.
+    no_reply_context: AtomicBool,
+    /// Possessions the read-state writes marked read.
+    threads_read: Mutex<HashSet<String>>,
+    /// The replies sent to the discussion, as its messages list them.
+    replies: Mutex<Vec<Value>>,
     qr_logins: AtomicUsize,
 }
 
@@ -174,6 +184,11 @@ impl Instance {
             block: AtomicBool::new(false),
             window_work: AtomicBool::new(false),
             survey: AtomicBool::new(false),
+            thread: AtomicBool::new(false),
+            messaging: AtomicBool::new(true),
+            no_reply_context: AtomicBool::new(false),
+            threads_read: Mutex::new(HashSet::new()),
+            replies: Mutex::new(Vec::new()),
             qr_logins: AtomicUsize::new(0),
         }
     }
@@ -403,6 +418,26 @@ impl Instance {
                 wire.key,
                 None,
             ),
+            "ListeMessages" if self.thread.load(Ordering::SeqCst) => {
+                // A discussion is read without marking it read: its read
+                // state is a write of its own.
+                assert_eq!(data["marquerCommeLu"], false);
+                let mut listed = vec![thread_message(
+                    "Bonjour, la sortie au musée est confirmée.",
+                    false,
+                )];
+                listed.extend(self.replies.lock().unwrap().iter().cloned());
+                let mut messages = json!({
+                    "listeMessages": {"_T": 24, "V": listed},
+                    "nbPossessionsMessage": 1,
+                });
+                if !self.no_reply_context.load(Ordering::SeqCst) {
+                    messages["messagePourReponse"] = json!({
+                        "_T": 24, "V": {"N": THREAD_MESSAGE, "G": 0, "nbDestinataires": 1}
+                    });
+                }
+                (messages, wire.key, None)
+            }
             "PageActualites" if data["genreRequeteActualite"] == 1 => {
                 // The detail of an item carries the questions of its survey,
                 // which the list leaves out.
@@ -429,6 +464,10 @@ impl Instance {
                     tab: signature["onglet"].as_u64().unwrap(),
                     data: data.clone(),
                 });
+                // The instance keeps the state an acknowledged write gave the thread.
+                if !self.block.load(Ordering::SeqCst) {
+                    self.keep_thread_state(data);
+                }
                 // The instance reports disabled recipients inside the data.
                 let payload = if self.block.load(Ordering::SeqCst) {
                     json!({"RapportSaisie": {"listeMessagesDesactivation": [
@@ -457,6 +496,23 @@ impl Instance {
                 let tab = signature["onglet"].as_u64();
                 let page = self.page(wire.space, other, tab, data, member);
                 (page, wire.key, None)
+            }
+        }
+    }
+
+    /// Keeps the read state a write gave the discussion it names, and the
+    /// reply it sent to it.
+    fn keep_thread_state(&self, data: &Value) {
+        if data["commande"] == "pourLu" && data["lu"] == true {
+            let mut read = self.threads_read.lock().unwrap();
+            for possession in data["listePossessionsMessages"].as_array().unwrap() {
+                read.insert(possession["N"].as_str().unwrap().to_owned());
+            }
+        }
+        if let Some(body) = data["contenu"].as_str() {
+            if data["messagePourReponse"].is_object() {
+                let mut replies = self.replies.lock().unwrap();
+                replies.push(thread_message(body, true));
             }
         }
     }
@@ -537,6 +593,7 @@ impl Instance {
             // second a distinct label so core can validate both identities.
             user["ressource"]["listeRessources"][1]["L"] = json!("Second student");
         }
+        user["autorisations"]["AvecDiscussion"] = json!(self.messaging.load(Ordering::SeqCst));
         user
     }
 
@@ -639,6 +696,22 @@ impl Instance {
                 }
                 hand_toggleable(&mut value["travailAFaire"]["listeTAF"]["V"][0]);
                 Some(&mut value["travailAFaire"]["listeTAF"]["V"])
+            }
+            "ListeMessagerie_student" if self.thread.load(Ordering::SeqCst) => {
+                let mut row = discussion_row();
+                let read = self.threads_read.lock().unwrap();
+                let read = row["listePossessionsMessages"]["V"]
+                    .as_array()
+                    .unwrap()
+                    .iter()
+                    .all(|possession| read.contains(possession["N"].as_str().unwrap()));
+                if read {
+                    row["nbNonLus"] = json!(0);
+                    row["lu"] = json!(true);
+                }
+                value["listeMessagerie"]["V"] = json!([row]);
+                value["messagerieDesactivee"] = json!(false);
+                None
             }
             "PageActualites_student" => {
                 let mut items = vec![news_row()];
@@ -787,6 +860,46 @@ fn survey_questions() -> Value {
     }]})
 }
 
+/// The message of the discussion that a reply names.
+const THREAD_MESSAGE: &str = "85#fixture-message";
+
+/// A discussion of the student inbox that takes replies and holds a message
+/// not read yet. As on the instance captured, its reference is the
+/// placeholder every discussion shares: its possessions tell it apart.
+fn discussion_row() -> Value {
+    json!({
+        "N": "0",
+        "estUneDiscussion": true,
+        "nombreMessages": 1,
+        "objet": "Sortie au musée",
+        "listePossessionsMessages": {"_T": 24, "V": [{"N": "108#fixture-possession"}]},
+        "avecReponse": true,
+        "messagePourParticipants": {"_T": 24, "V": {"N": "85#fixture-participants"}},
+        "initiateur": "M. PROFESSEUR M.",
+        "dernierPossessionMessage": {"_T": 24, "V": {"N": "108#fixture-possession"}},
+        "messageFenetre": {"_T": 24, "V": {"N": THREAD_MESSAGE, "G": 0}},
+        "nbNonLus": 1,
+        "public": "M. PROFESSEUR M.",
+        "libelleDate": "21/09/26",
+        "estNonPossede": false,
+        "profondeur": 0
+    })
+}
+
+/// A message of the discussion: `mine` tells whether the student sent it.
+fn thread_message(text: &str, mine: bool) -> Value {
+    json!({
+        "N": if mine { "85#fixture-reply" } else { THREAD_MESSAGE },
+        "contenu": text,
+        "estHTML": false,
+        "libelleDate": "lun. 21/09/26 10h00",
+        "date": {"_T": 7, "V": "21/09/2026 10:00:00"},
+        "estUnAparte": false,
+        "emetteur": mine,
+        "public_gauche": if mine { "Fixture text" } else { "M. PROFESSEUR M." }
+    })
+}
+
 /// A QR code as PRONOTE prints it: both fields sealed with the four-digit code.
 fn qr_code(with_login_page: bool) -> String {
     let seal = |text: &str| {
@@ -841,14 +954,22 @@ fn provider(
     Arc::new(provider)
 }
 
-/// A controller booted on a student account of the replayed instance. The
+/// A controller on a student account of the replayed instance, with the
+/// provider it reads and the scope of the student.
+struct Student {
+    screen: Screen,
+    online: Arc<LiveProvider>,
+    scope: Scope,
+}
+
+/// Boots a controller on a student account of the replayed instance. The
 /// account is saved beforehand, and the start opens `route` in its scope.
 fn student_screen(
     instance: &Arc<Instance>,
     services: &Arc<RecordingServices>,
     runtime: &tokio::runtime::Runtime,
     route: SchoolRoute,
-) -> Screen {
+) -> Student {
     let stores = isolated_stores();
     let online = provider(instance.transport(), services, stores.clone());
     let account = call(runtime, async {
@@ -871,7 +992,15 @@ fn student_screen(
         }),
     )
     .unwrap();
-    Screen::boot(online.clone(), None)
+    let screen = Screen::boot(online.clone(), None);
+    Student {
+        screen,
+        online,
+        scope: Scope {
+            account: account.id,
+            child: "student".into(),
+        },
+    }
 }
 
 /// A controller booted with a provider.
@@ -1115,7 +1244,22 @@ pub(in crate::app) fn production_student_records_writes_and_routes(headless: &He
         // Desktop services report no system bars.
         assert_eq!((ui.get_safe_top(), ui.get_safe_bottom()), (0.0, 0.0));
         assert!(session.get_can_send() && session.get_can_mark_homework());
-        assert!(!online.can_reply(), "the repository has no reply command");
+        assert!(
+            online.can_reply(),
+            "the repository answers a discussion from its messages"
+        );
+        let access = &call(&runtime, online.accounts()).unwrap().data[0].children[0].access;
+        assert_eq!(
+            access.writes,
+            [
+                WriteKind::Homework,
+                WriteKind::ReadThread,
+                WriteKind::ReadNews,
+                WriteKind::Send,
+            ]
+            .into_iter()
+            .collect()
+        );
         // A remembered account schedules the background sync.
         assert_eq!(
             *services.scheduled.lock().unwrap(),
@@ -1606,7 +1750,8 @@ pub(in crate::app) fn production_news_asks_for_the_questions_of_a_survey(headles
         .enable_all()
         .build()
         .unwrap();
-    let screen = student_screen(&instance, &services, &runtime, SchoolRoute::News(None));
+    let student = student_screen(&instance, &services, &runtime, SchoolRoute::News(None));
+    let screen = &student.screen;
     let ui = &screen.ui;
     let backend = ui.global::<Backend>();
     let opened =
@@ -1640,7 +1785,7 @@ pub(in crate::app) fn production_news_asks_for_the_questions_of_a_survey(headles
 
     backend.invoke_action("row".into(), survey.clone());
     screen.settle(headless, opened);
-    assert_eq!(article(&screen), questions);
+    assert_eq!(article(screen), questions);
     // A survey is acknowledged by its answers, never by opening it.
     assert!(instance.writes("SaisieActualites").is_empty());
     assert!(screen.snackbar().is_empty());
@@ -1656,8 +1801,180 @@ pub(in crate::app) fn production_news_asks_for_the_questions_of_a_survey(headles
     assert_eq!(screen.records().len(), 2);
     backend.invoke_action("row".into(), survey);
     screen.settle(headless, opened);
-    assert_eq!(article(&screen), questions);
+    assert_eq!(article(screen), questions);
     assert!(instance.writes("SaisieActualites").is_empty());
+}
+
+/// Replays a student account that opens a discussion it has not read and
+/// answers it. Opening marks the discussion read with the request the data
+/// layer builds; the reply names the message the server offers for it.
+pub(in crate::app) fn production_thread_is_marked_read_and_answered(headless: &Headless) {
+    let instance = Arc::new(Instance::new());
+    instance.thread.store(true, Ordering::SeqCst);
+    let services = Arc::new(RecordingServices::default());
+    let runtime = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .unwrap();
+    let student = student_screen(&instance, &services, &runtime, SchoolRoute::Messages(None));
+    let screen = &student.screen;
+    let ui = &screen.ui;
+    let backend = ui.global::<Backend>();
+    let session = ui.global::<UiSession>();
+    let read_state = Write {
+        function: "SaisieMessage".into(),
+        tab: 131,
+        data: json!({
+            "commande": "pourLu",
+            "lu": true,
+            "listePossessionsMessages": [{"N": "108#fixture-possession"}],
+        }),
+    };
+    let bubbles = |view: &Screen| -> Vec<(String, String, bool)> {
+        view.ui
+            .global::<UiSession>()
+            .get_detail()
+            .rows
+            .iter()
+            .map(|row| {
+                (
+                    row.title.to_string(),
+                    row.subtitle.to_string(),
+                    row.outgoing,
+                )
+            })
+            .collect()
+    };
+    screen.settle(headless, |view| {
+        view.destination() == "messages" && view.records().len() == 1
+    });
+    let mut listed = screen.records();
+    let thread = listed.remove(0);
+    assert_eq!(thread.title, "Sortie au musée");
+    assert_eq!(thread.tag, "1", "one message is not read yet");
+    assert!(thread.highlighted);
+
+    // Opening the discussion marks it read, without a message sent for that.
+    backend.invoke_action("row".into(), thread.id.clone());
+    assert_eq!(session.get_detail_page(), DetailKind::Thread);
+    assert_eq!(session.get_detail().action, text("reply"));
+    screen.settle(headless, |view| {
+        view.snackbar() == text("marked-read") && bubbles(view).len() == 1
+    });
+    assert_eq!(instance.writes("SaisieMessage"), vec![read_state.clone()]);
+    assert_eq!(
+        bubbles(screen),
+        vec![(
+            "M. PROFESSEUR M.".to_owned(),
+            "Bonjour, la sortie au musée est confirmée.".to_owned(),
+            false,
+        )]
+    );
+
+    // The reply answers the message the server names for this session.
+    backend.invoke_action("detail-primary".into(), "".into());
+    assert_eq!(session.get_detail_page(), DetailKind::Compose);
+    assert!(session.get_replying());
+    assert_eq!(session.get_recipient(), "M. PROFESSEUR M.");
+    assert_eq!(session.get_subject(), "Sortie au musée");
+    backend.invoke_edit("message".into(), "Merci, nous serons là.".into());
+    backend.invoke_action("send".into(), "".into());
+    screen.settle(headless, |view| {
+        view.destination() == "messages" && view.snackbar() == text("message-sent")
+    });
+    assert_eq!(
+        instance.writes("SaisieMessage"),
+        vec![
+            read_state,
+            Write {
+                function: "SaisieMessage".into(),
+                tab: 131,
+                data: json!({
+                    "contenu": "Merci, nous serons là.",
+                    "messagePourReponse": {"N": THREAD_MESSAGE, "G": 0},
+                }),
+            },
+        ]
+    );
+    // The discussion is read now, and lists the reply among its messages.
+    screen.settle(headless, |view| !view.busy());
+    let mut listed = screen.records();
+    let row = listed.remove(0);
+    assert!(!row.highlighted && row.tag.is_empty());
+    backend.invoke_action("row".into(), thread.id.clone());
+    screen.settle(headless, |view| !view.busy() && bubbles(view).len() == 2);
+    assert_eq!(
+        bubbles(screen),
+        vec![
+            (
+                "M. PROFESSEUR M.".to_owned(),
+                "Bonjour, la sortie au musée est confirmée.".to_owned(),
+                false,
+            ),
+            (
+                "Fixture text".to_owned(),
+                "Merci, nous serons là.".to_owned(),
+                true,
+            ),
+        ]
+    );
+    assert_eq!(instance.writes("SaisieMessage").len(), 2);
+
+    // A discussion whose messages name nothing to answer takes no reply.
+    instance.no_reply_context.store(true, Ordering::SeqCst);
+    let reply = |target: &str| Mutation::Send {
+        target: MessageTarget::Reply(target.into()),
+        subject: String::new(),
+        body: "Sans réponse.".into(),
+    };
+    let scope = &student.scope;
+    assert!(matches!(
+        call(
+            &runtime,
+            student.online.write(scope.clone(), reply(&thread.id))
+        ),
+        Err(ProviderError::Unsupported)
+    ));
+    assert_eq!(instance.writes("SaisieMessage").len(), 2);
+    // Nor does a discussion the inbox does not hold, for a reply or for its read state.
+    assert!(matches!(
+        call(
+            &runtime,
+            student.online.write(scope.clone(), reply("missing"))
+        ),
+        Err(ProviderError::Unavailable)
+    ));
+    assert!(matches!(
+        call(
+            &runtime,
+            student.online.write(
+                scope.clone(),
+                Mutation::ReadThread {
+                    id: "missing".into(),
+                }
+            )
+        ),
+        Err(ProviderError::Unavailable)
+    ));
+
+    // Without the right to messaging, the session offers neither the read
+    // state of a discussion nor a reply.
+    instance.messaging.store(false, Ordering::SeqCst);
+    let silent = student_screen(&instance, &services, &runtime, SchoolRoute::Home);
+    let session = silent.screen.ui.global::<UiSession>();
+    silent.screen.settle(headless, |view| {
+        view.ui.global::<UiSession>().get_name() == "Fixture text"
+    });
+    let roster = call(&runtime, silent.online.accounts()).unwrap().data;
+    let access = &roster[0].children[0].access;
+    assert_eq!(
+        access.writes,
+        [WriteKind::Homework, WriteKind::ReadNews]
+            .into_iter()
+            .collect()
+    );
+    assert!(!access.tabs.contains("messages"));
+    assert!(!session.get_can_send());
 }
 
 #[test]

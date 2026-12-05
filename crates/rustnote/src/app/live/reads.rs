@@ -465,6 +465,25 @@ impl LiveProvider {
                 let row = unique(&rows, |row| mapping::news_id(row) == id)?;
                 repository.mark_news_read(row).await
             }
+            Mutation::ReadThread { id } => {
+                let thread = current_discussion(&repository, &id).await?;
+                repository.set_discussion_read(&thread, true).await
+            }
+            Mutation::Send {
+                target: MessageTarget::Reply(id),
+                body,
+                ..
+            } => {
+                // The server names the message a reply answers in the messages
+                // of the discussion, for this session only.
+                let thread = current_discussion(&repository, &id).await?;
+                let messages = repository.messages(&thread).await.map_err(repo_error)?;
+                let reply = messages
+                    .data
+                    .reply_context
+                    .ok_or(ProviderError::Unsupported)?;
+                repository.reply_to_discussion(&reply, None, &body).await
+            }
             Mutation::Send {
                 target: MessageTarget::Recipient(id),
                 subject,
@@ -744,6 +763,20 @@ async fn current_homework(
         return Ok(rows);
     }
     Ok(repo.refresh_home().await.map_err(repo_error)?.data.homework)
+}
+
+/// The discussion a durable ID names, read again for the current session.
+async fn current_discussion(
+    repo: &Repository,
+    id: &str,
+) -> Result<core::Discussion, ProviderError> {
+    let rows = repo
+        .refresh_discussions(false)
+        .await
+        .map_err(repo_error)?
+        .data
+        .rows;
+    Ok(unique(&rows, |row| mapping::discussion_id(row) == id)?.clone())
 }
 
 async fn lesson_source(

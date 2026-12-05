@@ -704,6 +704,11 @@ fn access(
         if capabilities.allows(8) {
             access.writes.insert(WriteKind::ReadNews);
         }
+        // Opening a thread marks it read wherever the inbox can be read,
+        // which the messaging right of the session decides.
+        if capabilities.allows(131) {
+            access.writes.insert(WriteKind::ReadThread);
+        }
         // A new message goes to teachers or to the staff; the right to write
         // to either is published with the account, not with the inbox.
         let may_send = ["AvecDiscussionProfesseurs", "AvecDiscussionPersonnels"]
@@ -1105,9 +1110,9 @@ impl DataProvider for LiveProvider {
     }
 
     fn can_reply(&self) -> bool {
-        // The repository sends new messages to recipients only. A reply carries
-        // the discussion it answers and needs its own command.
-        false
+        // The repository answers a discussion from the reply context of its
+        // messages, on the one-shot session that sends a new message.
+        ONE_SHOT_AVAILABLE && !self.0.demo
     }
 
     fn login_spaces(&self, address: String) -> Request<'_, Vec<bool>> {
