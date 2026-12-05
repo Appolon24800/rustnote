@@ -416,6 +416,12 @@ async fn message_details_and_send_outcomes_follow_exact_wire_contracts() {
             .unwrap(),
         WriteOutcome::RecipientRefused(_)
     ));
+    *api.send_reply.lock().unwrap() = Some(Ok(json!({"RapportSaisie": {"_erreurSaisie_": 1}})));
+    assert!(matches!(repo.send_message("Subject", "body", &recipients[..1]).await,
+        Err(RepositoryError::Refused(_))));
+    *api.send_reply.lock().unwrap() = Some(Ok(json!({"message": "Sent", "messageToast": "Delivered"})));
+    assert!(matches!(repo.send_message("Subject", "body", &recipients[..1]).await.unwrap(),
+        WriteOutcome::Accepted { notice: Some(notice) } if notice == "Delivered"));
     *api.send_reply.lock().unwrap() = Some(Err(Error::Transport("timeout".into())));
     assert!(matches!(
         repo.send_message("Subject", "a & b", &recipients[..1])

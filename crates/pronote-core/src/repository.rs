@@ -1788,7 +1788,8 @@ fn write_report(value: &Value) -> Result<()> {
             return Err(RepositoryError::Refused(error.into()));
         }
     }
-    if value["_erreurSaisie_"].as_bool() == Some(true) {
+    let failed = parse::typed(&value["_erreurSaisie_"]);
+    if failed.as_bool() == Some(true) || failed.as_i64() == Some(1) {
         return Err(RepositoryError::Refused("server rejected the write".into()));
     }
     let errors: Vec<_> = parse::list(&value["_messagesErreur_"])
