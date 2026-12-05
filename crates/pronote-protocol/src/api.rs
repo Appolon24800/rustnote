@@ -166,6 +166,8 @@ pub mod onglet {
     pub const EQUIPE_PEDAGOGIQUE: u32 = 37;
     pub const INFOS_PERSO: u32 = 49;
     pub const CAHIER_DE_TEXTE: u32 = 88;
+    /// The lesson log, which reads `PageCahierDeTexte` too.
+    pub const LESSON_LOG: u32 = 89;
     pub const NOTES: u32 = 198;
     pub const EVALUATIONS: u32 = 201;
     pub const MESSAGERIE: u32 = 131;
@@ -492,22 +494,26 @@ pub fn timetable(user_params: &Value, week: i64) -> Request {
 }
 
 /// `PageEmploiDuTemps` for the week that contains `date`, in the form the
-/// official mobile client sends (a day, from which the server takes the week).
+/// official mobile client sends: the day without a time part, under both
+/// the lowercase and the capitalized key.
 pub fn timetable_of(user_params: &Value, date: NaiveDate) -> Request {
     let ressource = member(user_params);
+    let day = typed::day(date);
     Request::new(
         "PageEmploiDuTemps",
         onglet::EMPLOI_DU_TEMPS,
         json!({
             "ressource": ressource,
             "Ressource": ressource,
-            "dateDebut": typed::date(date),
-            "estEDTAnnuel": false,
+            "dateDebut": day,
+            "DateDebut": day,
+            "avecAbsencesEleve": false,
             "avecConseilDeClasse": true,
+            "avecRetenuesEleve": true,
+            "estEDTPermanence": false,
             "avecInfosPrefsGrille": true,
             "avecCoursSortiePeda": true,
             "avecAbsencesRessource": true,
-            "avecRetenuesEleve": true,
             "avecDisponibilites": false,
         }),
     )
@@ -592,6 +598,21 @@ pub fn homework(week_from: i64, week_to: i64) -> Request {
         "PageCahierDeTexte",
         onglet::CAHIER_DE_TEXTE,
         json!({ "domaine": typed::domaine(week_from, week_to) }),
+    )
+}
+
+/// `PageCahierDeTexte` on the lesson log tab ([`onglet::LESSON_LOG`]): the
+/// lessons of the weeks from `week_from` to `week_to`, around `date`, for
+/// the current student. This is the shape the official mobile client sends.
+pub fn lesson_log(user_params: &Value, date: NaiveDate, week_from: i64, week_to: i64) -> Request {
+    Request::new(
+        "PageCahierDeTexte",
+        onglet::LESSON_LOG,
+        json!({
+            "date": typed::day(date),
+            "domaine": typed::domaine(week_from, week_to),
+            "eleve": member(user_params),
+        }),
     )
 }
 
@@ -1163,6 +1184,16 @@ pub fn teaching_staff() -> Request {
     )
 }
 
+/// `PageEquipePedagogique` of the current student: the teachers and staff of
+/// their class, with the student context the official page supplies.
+pub fn teaching_staff_for(user_params: &Value) -> Request {
+    let mut data = json!({ "eleve": member(user_params) });
+    if let Some(numero) = class_of(user_params).get("N") {
+        data["classe"] = json!({ "N": numero });
+    }
+    Request::new("PageEquipePedagogique", onglet::EQUIPE_PEDAGOGIQUE, data)
+}
+
 /// `PageEquipePedagogique` of a class (`{"N", "L"}` element) for accounts
 /// that manage several.
 pub fn teaching_staff_of(class: &Value) -> Request {
@@ -1640,10 +1671,14 @@ mod tests {
             data(&request)["ressource"],
             json!({"N": "46#abc", "G": 4, "L": "ÉLÈVE Test"})
         );
+        // The documented daily request: the day alone, under both keys.
         assert_eq!(
             data(&request)["dateDebut"],
-            json!({"_T": 7, "V": "05/01/2026 0:0:0"})
+            json!({"_T": 7, "V": "05/01/2026"})
         );
+        assert_eq!(data(&request)["DateDebut"], data(&request)["dateDebut"]);
+        assert_eq!(data(&request)["avecAbsencesEleve"], false);
+        assert!(data(&request).get("estEDTAnnuel").is_none());
         assert_eq!(data(&request)["avecDisponibilites"], false);
         assert!(data(&request).get("numeroSemaine").is_none());
         assert_eq!(data(&timetable_resources()), json!({}));
@@ -1690,6 +1725,23 @@ mod tests {
             json!({"listeTAF": [{"N": "147#abc", "E": 2, "TAFFait": false}]})
         );
         assert_eq!(set_homework_done(1, true).onglet, Some(88));
+        // The lesson log reads the same page on its own tab, with the day
+        // and the student.
+        let log = lesson_log(
+            &user_params(),
+            NaiveDate::from_ymd_opt(2026, 9, 21).unwrap(),
+            1,
+            52,
+        );
+        assert_eq!((log.function, log.onglet), ("PageCahierDeTexte", Some(89)));
+        assert_eq!(
+            data(&log),
+            json!({
+                "date": {"_T": 7, "V": "21/09/2026"},
+                "domaine": {"_T": 8, "V": "[1..52]"},
+                "eleve": {"N": "46#abc", "G": 4, "L": "ÉLÈVE Test"}
+            })
+        );
         assert_eq!(
             data(&set_homework_file("147#abc", "F1", true)),
             json!({"listeFichiers": [{"idFichier": "F1", "TAF": {"N": "147#abc"}}]})
@@ -2025,6 +2077,19 @@ mod tests {
         );
         assert_eq!(data(&teaching_staff()), json!({}));
         assert_eq!(teaching_staff().onglet, Some(37));
+        assert_eq!(
+            data(&teaching_staff_for(&user_params())),
+            json!({
+                "eleve": {"N": "46#abc", "G": 4, "L": "ÉLÈVE Test"},
+                "classe": {"N": "23#cls"}
+            })
+        );
+        assert_eq!(
+            data(&teaching_staff_for(
+                &json!({"ressource": {"N": "46#x", "G": 4}})
+            )),
+            json!({ "eleve": {"N": "46#x", "G": 4} })
+        );
         assert_eq!(
             data(&teaching_staff_of(&json!({"N": "23#c", "L": "3B"}))),
             json!({"classe": {"N": "23#c", "L": "3B"}})
