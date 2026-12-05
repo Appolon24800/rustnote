@@ -12,6 +12,7 @@ mod theme;
 mod timetable;
 mod worker;
 
+use std::cell::Cell;
 use std::{
     cell::RefCell,
     collections::{HashMap, HashSet},
@@ -1290,13 +1291,33 @@ fn school_route(route: platform::Route) -> Option<SchoolRoute> {
 /// heights in physical pixels; the shell takes them in logical pixels.
 fn apply_safe_area(ui: &App) {
     let services = platform::services();
-    let (top, bottom) = safe_lengths(
-        services.safe_area_top(),
-        services.safe_area_bottom(),
-        ui.window().scale_factor(),
-    );
+    let scale = ui.window().scale_factor();
+    let (top, bottom) = safe_lengths(services.safe_area_top(), services.safe_area_bottom(), scale);
     ui.set_safe_top(top);
     ui.set_safe_bottom(bottom);
+    // On Android the window reports a density of 1 until its first layout.
+    // Taken then, the pixel count would be used as logical pixels and push
+    // the content down several times too far. Apply again shortly until the
+    // density is known, within a bound so a density of 1 cannot loop.
+    if cfg!(target_os = "android") && (top > 0.0 || bottom > 0.0) && scale <= 1.0 {
+        let tries = SAFE_AREA_TRIES.with(Cell::get);
+        if tries < 20 {
+            SAFE_AREA_TRIES.with(|cell| cell.set(tries + 1));
+            let weak = ui.as_weak();
+            slint::Timer::single_shot(std::time::Duration::from_millis(150), move || {
+                if let Some(ui) = weak.upgrade() {
+                    apply_safe_area(&ui);
+                }
+            });
+        }
+    } else {
+        SAFE_AREA_TRIES.with(|cell| cell.set(0));
+    }
+}
+
+thread_local! {
+    /// Re-applications of the safe area still waiting for the window density.
+    static SAFE_AREA_TRIES: Cell<u32> = const { Cell::new(0) };
 }
 
 /// Heights in logical pixels for heights the platform reports in physical
