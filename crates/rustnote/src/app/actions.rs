@@ -7,6 +7,7 @@ impl State {
     pub(super) fn enter_demo(&mut self, ui: &App) {
         if self.mode == Mode::Demo { return; }
         self.startup = None;
+        self.links.stop();
         self.pending_intent = None;
         // An outstanding live command may complete, but cannot update the demo
         // even if the two providers use the same account and record IDs.
@@ -22,10 +23,12 @@ impl State {
     }
 
     fn close_detail(&mut self, ui: &App, animate: bool) {
+        self.file = None;
         self.detail = None;
         self.draft = None;
         self.compose_error = None;
         let session = ui.global::<Session>();
+        session.set_file_loading(false);
         session.set_detail_page(SharedString::default());
         self.detail_exit.stop();
         if animate && !self.appearance.reduced {
@@ -90,7 +93,6 @@ impl State {
     pub(super) fn navigate(&mut self, ui: &App, destination: &str, push: bool) {
         if !self.valid_destination(destination) { return; }
         self.clear_overlays(ui);
-        self.file = None;
         if self.destination != destination {
             if push {
                 self.history.retain(|route| route != destination);
@@ -102,7 +104,9 @@ impl State {
         }
         self.activate_reads(ui);
         self.render(ui);
-        self.persist(ui);
+        if self.pending_route.is_none() {
+            self.persist(ui);
+        }
     }
 
     pub(super) fn back(&mut self, ui: &App) -> bool {
@@ -158,6 +162,7 @@ impl State {
             _ => {}
         }
         self.render(ui);
+        self.persist(ui);
     }
 
     pub(super) fn step(&mut self, ui: &App, offset: i32) {
@@ -165,6 +170,7 @@ impl State {
         self.week = self.week.saturating_add(offset).clamp(-130, 130);
         self.activate_reads(ui);
         self.render(ui);
+        self.persist(ui);
     }
 
     pub(super) fn current_route(&self) -> Option<SchoolRoute> {
@@ -175,8 +181,12 @@ impl State {
         Some(match (self.destination.as_str(), record) {
             (_, Some(record)) if record.kind == "grade" => SchoolRoute::Grades(Some(record.id.clone())),
             (_, Some(record)) if record.kind == "homework" => SchoolRoute::Homework(Some(record.id.clone())),
-            (_, Some(record)) if record.kind == "lesson" => SchoolRoute::Timetable(Some(record.id.clone())),
-            ("timetable", _) => SchoolRoute::Timetable(None),
+            (_, Some(record)) if record.kind == "lesson" => SchoolRoute::Timetable {
+                lesson: Some(record.id.clone()),
+                date: self.data.as_ref()?.timetable.lessons.iter()
+                    .find(|row| row.id == record.id).map(|row| row.starts.date()),
+            },
+            ("timetable", _) => SchoolRoute::Timetable { lesson: None, date: None },
             ("homework", _) => SchoolRoute::Homework(None),
             ("grades", _) => SchoolRoute::Grades(None),
             ("skills", _) => SchoolRoute::Skills(record.map(|route| route.id.clone())),
@@ -210,11 +220,11 @@ impl State {
         }
         if self.scope.is_some() {
             self.pending_route = Some(target.route);
-            self.activate_route(ui);
+            self.activate_route(ui, 0);
         }
     }
 
-    pub(super) fn activate_route(&mut self, ui: &App) {
+    pub(super) fn activate_route(&mut self, ui: &App, filter: usize) {
         let Some(route) = &self.pending_route else { return };
         let (page, _, record) = route_target(route);
         if !self.valid_destination(page) {
@@ -227,12 +237,28 @@ impl State {
             SchoolRoute::Reports(_) => Some(id),
             _ => None,
         }).map(str::to_owned);
-        self.navigate(ui, &page, false);
-        if let (Some(period), Some(tab)) = (period, self.period_tab()) {
-            self.periods.insert(tab, period);
-            self.activate_reads(ui);
+        if let SchoolRoute::Timetable { date: Some(date), .. } = route {
+            self.week = ((timetable::monday(*date) - timetable::monday(self.today())).num_days() / 7)
+                .clamp(-130, 130) as i32;
+            self.day = date.weekday().num_days_from_monday() as usize;
         }
+        let period_tab = match page.as_str() {
+            "grades" => Some(PeriodTab::Grades),
+            "skills" => Some(PeriodTab::Skills),
+            "reports" => Some(PeriodTab::Reports),
+            _ => None,
+        };
+        if let (Some(period), Some(tab)) = (period, period_tab) {
+            self.periods.insert(tab, period);
+        }
+        self.navigate(ui, &page, false);
+        self.filter = filter.min(match page.as_str() {
+            "homework" | "messages" => 2,
+            "attendance" | "news" => 3,
+            _ => 0,
+        });
         self.try_route(ui);
+        self.render(ui);
     }
 
     pub(super) fn try_route(&mut self, ui: &App) {
@@ -240,11 +266,13 @@ impl State {
         let (page, kind, id) = route_target(route);
         if page != self.destination || !self.valid_destination(page) || id.is_none() {
             self.pending_route = None;
+            self.persist(ui);
             return;
         }
         let id = id.unwrap_or_default().to_owned();
         if self.open_record(ui, kind, &id, false) || self.reads.values().all(|state| state.ticket.is_none()) {
             self.pending_route = None;
+            self.persist(ui);
         }
     }
 
@@ -978,7 +1006,7 @@ impl State {
 fn route_target(route: &SchoolRoute) -> (&'static str, &'static str, Option<&str>) {
     match route {
         SchoolRoute::Home => ("home", "", None),
-        SchoolRoute::Timetable(id) => ("timetable", "lesson", id.as_deref()),
+        SchoolRoute::Timetable { lesson, .. } => ("timetable", "lesson", lesson.as_deref()),
         SchoolRoute::Homework(id) => ("homework", "homework", id.as_deref()),
         SchoolRoute::Grades(id) => ("grades", "grade", id.as_deref()),
         SchoolRoute::Skills(id) => ("skills", "skills", id.as_deref()),

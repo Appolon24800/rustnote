@@ -47,7 +47,7 @@ impl DataProvider for TestProvider {
     fn startup(&self) -> Request<'_, Startup> {
         Box::pin(async {
             Ok(Startup {
-                account: Some("student".into()),
+                account: Some("parent".into()),
                 child: Some("lea".into()),
                 language: Some("fr".into()),
                 reduced_motion: true,
@@ -160,6 +160,11 @@ fn injected_controller_keeps_school_scopes_and_terminal_outcomes_separate() {
     ui.window().set_size(LogicalSize::new(412.0, 915.0));
     boot_with_provider(ui, provider.clone()).unwrap();
     let backend = ui.global::<Backend>();
+    let cold_target = NotificationTarget {
+        scope: Scope { account: "student".into(), child: "lea".into() },
+        route: SchoolRoute::Home,
+    };
+    deliver_notification(ui, &cold_target).unwrap();
     let session = ui.global::<Session>();
     let home = ui.global::<HomeData>();
     let page = ui.global::<PageData>();
@@ -342,6 +347,18 @@ fn clock_advances_the_instances_local_date_through_midnight() {
     let clock = SchoolClock::from_instance(&params, observed_at).unwrap();
     assert_eq!(clock.at(observed_at), local);
     assert_eq!(clock.at(observed_at + Duration::from_secs(60)).date(), local.date().succ_opt().unwrap());
+}
+
+#[test]
+fn notification_links_round_trip_scoped_opaque_record_ids() {
+    let target = NotificationTarget {
+        scope: Scope { account: "family & school".into(), child: "Élève/19".into() },
+        route: SchoolRoute::Timetable { lesson: Some("lesson?&=".into()), date: Some(mock::today()) },
+    };
+    let link = format!("rustnote://{}", target.page().unwrap());
+    assert_eq!(NotificationTarget::from_link(&link), Some(target));
+    assert!(NotificationTarget::from_link(&format!("{link}&target=other")).is_none());
+    assert!(NotificationTarget::from_link("rustnote://grades").is_none());
 }
 
 #[test]

@@ -134,6 +134,7 @@ struct State {
     detail_exit: slint::Timer,
     navigation: slint::Timer,
     clock: slint::Timer,
+    links: slint::Timer,
 }
 
 impl State {
@@ -199,6 +200,7 @@ impl State {
             detail_exit: slint::Timer::default(),
             navigation: slint::Timer::default(),
             clock: slint::Timer::default(),
+            links: slint::Timer::default(),
         })
     }
 
@@ -652,18 +654,13 @@ impl State {
                     self.select_scope(ui, account, startup.child);
                     if self.scope.is_some() {
                         self.periods = startup.periods;
-                        if matches!(startup.route, Some(SchoolRoute::Timetable(_))) {
+                        if matches!(startup.route, Some(SchoolRoute::Timetable { .. })) {
                             self.week = startup.week_offset.clamp(-130, 130);
                             self.day = startup.day.min(6);
                             self.day_list = startup.day_list;
                         }
                         self.pending_route = startup.route;
-                        self.activate_route(ui);
-                        self.filter = startup.filter.min(match self.destination.as_str() {
-                            "homework" | "messages" => 2,
-                            "attendance" | "news" => 3,
-                            _ => 0,
-                        });
+                        self.activate_route(ui, startup.filter);
                     }
                 } else if !self.roster.is_empty() {
                     self.setup.clear();
@@ -674,6 +671,16 @@ impl State {
         }
         self.render(ui);
         self.reproject_overlays(ui);
+    }
+
+    fn take_platform_link(&self) -> Option<NotificationTarget> {
+        let mut target = None;
+        while let Some(url) = self.services.take_deep_link() {
+            if let Some(link) = NotificationTarget::from_link(&url) {
+                target = Some(link);
+            }
+        }
+        target
     }
 
     fn persist(&mut self, ui: &App) {
@@ -787,7 +794,9 @@ fn setup_controller(ui: &App, provider: Arc<dyn DataProvider>, mode: Mode, targe
         let language = state.language.clone();
         state.apply_locale(ui, &language);
         state.apply_appearance(ui);
-        state.pending_intent = target;
+        state.pending_intent = target.or_else(|| {
+            if mode == Mode::Production { state.take_platform_link() } else { None }
+        });
     }
     macro_rules! callback {
         ($name:ident, [$($argument:ident),*], $body:expr, $default:expr) => {{
@@ -840,6 +849,18 @@ fn setup_controller(ui: &App, provider: Arc<dyn DataProvider>, mode: Mode, targe
         state.borrow().clock.start(TimerMode::Repeated, Duration::from_secs(30), move || {
             if let (Some(ui), Some(state)) = (weak.upgrade(), controller.upgrade()) {
                 state.borrow_mut().clock_tick(&ui);
+            }
+        });
+    }
+    if state.borrow().mode == Mode::Production {
+        let weak = ui.as_weak();
+        let controller = Rc::downgrade(&state);
+        state.borrow().links.start(TimerMode::Repeated, Duration::from_millis(500), move || {
+            if let (Some(ui), Some(state)) = (weak.upgrade(), controller.upgrade()) {
+                let mut state = state.borrow_mut();
+                if let Some(target) = state.take_platform_link() {
+                    state.receive_intent(&ui, target);
+                }
             }
         });
     }

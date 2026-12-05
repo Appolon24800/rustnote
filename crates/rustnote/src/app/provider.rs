@@ -228,7 +228,7 @@ pub struct Startup {
 #[serde(tag = "page", content = "record", rename_all = "kebab-case")]
 pub enum SchoolRoute {
     Home,
-    Timetable(Option<String>),
+    Timetable { lesson: Option<String>, date: Option<NaiveDate> },
     Homework(Option<String>),
     Grades(Option<String>),
     Skills(Option<String>),
@@ -243,10 +243,39 @@ pub enum SchoolRoute {
 }
 
 /// A cold or warm tap must be validated against the roster and permitted tab.
-#[derive(Clone, Debug, Deserialize, Serialize)]
+#[derive(Clone, Debug, Eq, PartialEq, Deserialize, Serialize)]
 pub struct NotificationTarget {
     pub scope: Scope,
     pub route: SchoolRoute,
+}
+
+impl NotificationTarget {
+    /// The page payload to pass to `Services::notify`. The platform prepends
+    /// `rustnote://` and sends the full URL back when the notification is tapped.
+    pub fn page(&self) -> Result<String, serde_json::Error> {
+        let payload = serde_json::to_string(self)?;
+        let query = url::form_urlencoded::Serializer::new(String::new())
+            .append_pair("target", &payload)
+            .finish();
+        Ok(format!("notification?{query}"))
+    }
+
+    /// Decodes a platform link before the controller validates its scope and rights.
+    pub fn from_link(link: &str) -> Option<Self> {
+        let url = url::Url::parse(link).ok()?;
+        if url.scheme() != "rustnote" || url.host_str() != Some("notification")
+            || !url.path().is_empty() || !url.username().is_empty() || url.password().is_some()
+            || url.port().is_some() || url.fragment().is_some()
+        {
+            return None;
+        }
+        let mut query = url.query_pairs();
+        let (key, payload) = query.next()?;
+        if key != "target" || query.next().is_some() {
+            return None;
+        }
+        serde_json::from_str(&payload).ok()
+    }
 }
 
 /// Provides school resources for a validated scope. Synchronous repository and
