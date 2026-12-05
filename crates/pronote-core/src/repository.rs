@@ -1150,7 +1150,7 @@ impl Repository {
                 required_rows(&payload, "listeEvaluations")?;
             }
             "PagePresence" => {
-                required_rows(&payload, "listeAbsences")?;
+                check_attendance(&payload)?;
             }
             _ => {}
         }
@@ -1171,13 +1171,7 @@ impl Repository {
             None => return Err(RepositoryError::Missing("school-year attendance bounds")),
         };
         let payload = self.simple("PagePresence", 19, data).await?;
-        if let Some(message) = parse::typed(&payload["message"])
-            .as_str()
-            .filter(|value| !value.is_empty())
-        {
-            return Err(RepositoryError::Refused(message.into()));
-        }
-        required_rows(&payload, "listeAbsences")?;
+        check_attendance(&payload)?;
         Ok(parse::attendance(&payload))
     }
 
@@ -2016,6 +2010,17 @@ fn required_rows<'a>(payload: &'a Value, key: &'static str) -> Result<&'a [Value
         })
         .map(Vec::as_slice)
         .ok_or(RepositoryError::Partial(key))
+}
+
+fn check_attendance(payload: &Value) -> Result<()> {
+    if let Some(message) = parse::typed(&payload["message"])
+        .as_str()
+        .filter(|value| !value.trim().is_empty())
+    {
+        return Err(RepositoryError::Refused(message.into()));
+    }
+    required_rows(payload, "listeAbsences")?;
+    Ok(())
 }
 
 fn resource_tab(key: &str) -> Option<u32> {

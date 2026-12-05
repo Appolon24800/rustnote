@@ -753,3 +753,23 @@ async fn sync_keeps_partial_baselines_and_recovers_committed_notifications() {
     restarted.acknowledge_notifications(&ids).unwrap();
     assert!(repository.sync(day).await.unwrap().pending.is_empty());
 }
+
+#[tokio::test]
+async fn attendance_message_takes_precedence_over_an_empty_list() {
+    let samples = FixtureCopy::new();
+    for name in ["PagePresence_student", "PagePresence_annee_student"] {
+        samples.edit(name, |data| {
+            *data = json!({"message": "Attendance withheld", "listeAbsences": []});
+        });
+    }
+    let api = Arc::new(FixtureApi::open(&samples.0, Space::Student).unwrap());
+    let repository = Repository::new(
+        sample_account(Space::Student), Arc::new(SqliteCache::in_memory().unwrap()), api,
+    ).unwrap();
+    assert_eq!(repository.refresh_absences(Default::default()).await.unwrap_err().to_string(),
+        "Attendance withheld");
+    let outcome = repository.sync(NaiveDate::from_ymd_opt(2026, 9, 21).unwrap()).await.unwrap();
+    assert!(outcome.failures.iter().any(|failure| failure.resource == "attendance"
+        && failure.kind == pronote_core::sync::SyncFailureKind::Denied));
+    assert!(!outcome.observed.iter().any(|name| name == "attendance"));
+}
