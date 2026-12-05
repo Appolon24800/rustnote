@@ -2,7 +2,7 @@
 
 use std::collections::BTreeMap;
 
-use chrono::{NaiveDate, NaiveDateTime};
+use chrono::{NaiveDate, NaiveDateTime, NaiveTime};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
@@ -78,6 +78,8 @@ pub struct Period {
     pub start: Option<NaiveDate>,
     /// Last date of this period, when the instance publishes it.
     pub end: Option<NaiveDate>,
+    /// Date on which the period is scheduled to be published.
+    pub publication_date: Option<NaiveDate>,
 }
 
 /// Periods available to a student on a given tab.
@@ -318,6 +320,10 @@ pub struct Lesson {
     pub modified: bool,
     /// Whether the lesson takes place online or has a video link.
     pub online: bool,
+    /// Links to available video sessions, independent of how attendance is scheduled.
+    pub meetings: Vec<VideoMeeting>,
+    /// Whether the server identifies the row as replacement teaching.
+    pub replacement: bool,
     /// Additional server flags attached to this lesson.
     pub status_flags: BTreeMap<String, bool>,
     /// Linked lesson-log reference used when opening content.
@@ -328,6 +334,32 @@ pub struct Lesson {
     pub has_content: bool,
     /// Whether the timetable advertises published homework.
     pub has_homework: bool,
+    /// Live request context; never persisted.
+    #[serde(skip)]
+    pub(crate) action: Option<crate::repository::ActionHandle>,
+}
+
+/// A video link published on a lesson or remote-learning day.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct VideoMeeting {
+    /// Meeting reference supplied by the timetable.
+    pub reference: Reference,
+    /// Label of the meeting link.
+    pub label: Option<String>,
+    /// Destination, when the instance supplies one.
+    pub url: Option<String>,
+    /// Display comment supplied with the link.
+    pub comment: Option<String>,
+}
+
+/// Start and end bounds of a school grid slot, in school-local time.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+pub struct SlotBoundary {
+    /// Start of this slot.
+    pub start: Option<NaiveTime>,
+    /// End of this slot.
+    pub end: Option<NaiveTime>,
 }
 
 /// A scheduled pause at a grid position.
@@ -364,6 +396,8 @@ pub struct Timetable {
     pub grid_preferences: Value,
     /// Day and slot markers used in the timetable.
     pub attendance_overlay: Vec<TimetableDay>,
+    /// Slot boundaries in grid order when the instance publishes them.
+    pub slots: Vec<SlotBoundary>,
 }
 
 /// Attendance markers for a day in a timetable week.
@@ -385,9 +419,20 @@ pub struct TimetableDay {
 #[serde(default)]
 pub struct TimetableMarker {
     /// Instance icon identifier.
-    pub icon: Option<String>,
+    pub icon: Option<MarkerIcon>,
     /// Explanation supplied by the school.
     pub hint: Option<String>,
+}
+
+/// Icon and flags attached to an attendance marker.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+pub struct MarkerIcon {
+    /// Instance icon identifier.
+    pub text: Option<String>,
+    /// Whether the marker carries the check flag.
+    pub check: Option<bool>,
+    /// Whether the marker carries the delete flag.
+    pub delete: Option<bool>,
 }
 
 /// School cycles and day indices on which the selected resource is present.
@@ -473,9 +518,40 @@ pub struct LessonLog {
     /// Entries.
     pub entries: Vec<LessonContent>,
     /// Resources.
-    pub resources: Vec<Attachment>,
+    pub resources: Vec<PedagogicalResource>,
     /// Subjects.
     pub subjects: Vec<Subject>,
+    /// Assignments carried by the lesson log response.
+    pub homework: Vec<Homework>,
+}
+
+/// A resource entry from the lesson-log selector.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+pub struct PedagogicalResource {
+    /// Reference to the actual resource, separate from the selector row.
+    pub reference: Reference,
+    /// Date attached to the resource.
+    pub date: Option<NaiveDateTime>,
+    /// Subject attached to the resource.
+    pub subject: Option<Subject>,
+    /// Themes attached to the resource.
+    pub themes: Vec<Theme>,
+    /// Whether the resource opens the pedagogical forum.
+    pub forum: bool,
+}
+
+/// Homework rows and optional controls supplied on the dedicated page.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct HomeworkPage {
+    /// Assignments due within the requested range.
+    pub items: Vec<Homework>,
+    /// Optional digital resource selector, with its published wire shape.
+    pub digital_resources: Value,
+    /// Optional list of supervised tests.
+    pub exams: Value,
+    /// Optional subject selector.
+    pub subjects: Value,
 }
 
 /// One assignment and the student's submission and completion state.
@@ -495,7 +571,7 @@ pub struct Homework {
     /// Lesson date associated with the assignment.
     pub lesson_date: Option<NaiveDate>,
     /// Whether the student marked the assignment done.
-    pub done: bool,
+    pub done: Option<bool>,
     /// Whether the assignment expects work to be submitted.
     pub has_submission: bool,
     /// Whether the student can still submit work.
@@ -504,8 +580,8 @@ pub struct Homework {
     pub submission_kind: Option<i64>,
     /// Server level used for the estimated difficulty.
     pub difficulty: Option<i64>,
-    /// Duration value supplied by the server.
-    pub duration: Option<i64>,
+    /// Estimated duration in minutes.
+    pub duration: Option<f64>,
     /// Order supplied by the server.
     pub order: Option<i64>,
     /// Subject linked to the record.
@@ -528,6 +604,9 @@ pub struct Homework {
     pub themes: Vec<Theme>,
     /// Theme label.
     pub theme_label: Option<String>,
+    /// Live request context; never persisted.
+    #[serde(skip)]
+    pub(crate) action: Option<crate::repository::ActionHandle>,
 }
 
 /// A subject theme used for an assignment or competency.
@@ -582,6 +661,8 @@ pub struct Grade {
     pub service: Option<Reference>,
     /// Period.
     pub period: Option<Reference>,
+    /// Quiz attempt linked to this mark, if one is published.
+    pub quiz: Option<Reference>,
     /// Date or time supplied by the school.
     pub date: Option<NaiveDate>,
     /// Grade assigned to the student, including special grade states.
@@ -708,8 +789,6 @@ pub struct EvaluationLevel {
     pub domain: Option<Reference>,
     /// Skill assessed for this level.
     pub item: Option<Reference>,
-    /// Assessment axis, when provided.
-    pub axis: Option<Reference>,
 }
 
 /// A competency evaluation spanning one or more skills.
@@ -734,8 +813,6 @@ pub struct Evaluation {
     pub themes: Vec<Theme>,
     /// Frameworks.
     pub frameworks: Vec<Reference>,
-    /// Axes.
-    pub axes: Vec<Reference>,
     /// Acquisition levels in display order.
     pub levels: Vec<EvaluationLevel>,
 }
@@ -804,12 +881,16 @@ pub struct ReportRow {
     pub colour: Option<String>,
     /// Visibility and layout flags returned with the row.
     pub display_flags: BTreeMap<String, bool>,
+    /// Rounding rule as published by the server.
+    pub rounding: Value,
 }
 
 /// A report card and its published subject rows and general comments.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct ReportCard {
+    /// Whether the response establishes availability.
+    pub availability: ReportAvailability,
     /// Rows.
     pub rows: Vec<ReportRow>,
     /// Summary rows published alongside the individual subjects.
@@ -824,12 +905,16 @@ pub struct ReportCard {
     pub student: Option<Reference>,
     /// General comments for the report.
     pub comments: Vec<Appreciation>,
+    /// Permission for the general comment list.
+    pub comments_editable: Option<bool>,
     /// Comment count.
     pub comment_count: Option<i64>,
     /// Pillars.
     pub pillars: Vec<Pillar>,
     /// Mentions.
     pub mentions: Vec<Reference>,
+    /// Print and value metadata on each mention, in list order.
+    pub mention_flags: Vec<BTreeMap<String, bool>>,
     /// Commitments.
     pub commitments: Vec<Reference>,
     /// Certifications.
@@ -844,6 +929,14 @@ pub struct ReportCard {
     pub pathways: Vec<Reference>,
     /// Pathway kinds.
     pub pathway_kinds: Vec<Reference>,
+    /// Whether each corresponding pathway kind is permitted.
+    pub pathway_kind_allowed: Vec<Option<bool>>,
+    /// Optional annotation publication data.
+    pub annotations: Value,
+    /// Optional acknowledgment publication data.
+    pub receipts: Value,
+    /// Optional report grading scale.
+    pub grade_scale: Option<GradeValue>,
     /// Server text describing when the report becomes available.
     pub publication_notice: Option<String>,
     /// Message supplied by the server.
@@ -862,6 +955,29 @@ pub struct ReportCard {
     pub graph: Option<String>,
     /// School-specific report display settings.
     pub display: Value,
+}
+
+/// Availability evidence carried by a report response.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub enum ReportAvailability {
+    /// A partial or placeholder report has no publication evidence.
+    #[default]
+    Unknown,
+    /// The report provides a publication notice or an unavailable message.
+    Unavailable,
+    /// The response contains published grades or comments.
+    Published,
+}
+
+impl ReportAvailability {
+    /// Returns none when the response cannot establish availability.
+    pub fn published(self) -> Option<bool> {
+        match self {
+            Self::Unknown => None,
+            Self::Unavailable => Some(false),
+            Self::Published => Some(true),
+        }
+    }
 }
 
 /// Count of assessed items at one level in a report row.
@@ -883,7 +999,7 @@ pub struct CompetencyRow {
     /// Related teaching or grading service.
     pub service: Option<Reference>,
     /// Service label.
-    pub service_label: Option<String>,
+    pub service_label: RichText,
     /// Display colour supplied by the server.
     pub colour: Option<String>,
     /// Competency.
@@ -965,7 +1081,7 @@ pub struct SchoolEvent {
     /// Requested at.
     pub requested_at: Option<NaiveDateTime>,
     /// Duration value supplied by the server.
-    pub duration: Option<i64>,
+    pub duration: Option<f64>,
     /// Reported duration label, which can exceed one day.
     pub hours: Option<String>,
     /// Number of days reported for the event.
@@ -992,10 +1108,16 @@ pub struct SchoolEvent {
     pub exemption: Option<String>,
     /// Nature.
     pub nature: Option<Reference>,
+    /// Whether the discipline nature asks for acknowledgment.
+    pub nature_acknowledgment: Option<bool>,
     /// Decision by.
     pub decision_by: Option<Reference>,
+    /// Role of the decision maker.
+    pub decision_role: Option<Reference>,
     /// Requested by.
     pub requested_by: Option<Reference>,
+    /// Role of the requester.
+    pub request_role: Option<Reference>,
     /// Whether the event is linked to a witnessed incident.
     pub incident: bool,
     /// Exclusion.
@@ -1006,6 +1128,14 @@ pub struct SchoolEvent {
     pub circumstances: RichText,
     /// Documents.
     pub documents: Vec<Attachment>,
+    /// Documents submitted for the absence or delay, separate from incident documents.
+    pub justification_documents: Vec<Attachment>,
+    /// Message supplied for this event only.
+    pub message: Option<String>,
+    /// Whether this account can edit the event in its current view.
+    pub can_edit: Option<bool>,
+    /// Whether a parent has acknowledged the event.
+    pub parent_acknowledged: Option<bool>,
     /// Server metadata for a ban on entering the school.
     pub access_restriction: Value,
     /// Page.
@@ -1022,6 +1152,8 @@ pub struct PageTarget {
     pub member: Option<Reference>,
     /// Period.
     pub period: Option<Reference>,
+    /// Attendance event discriminator for school-life navigation.
+    pub absence: Option<i64>,
     /// Message supplied by the server.
     pub message: Option<String>,
 }
@@ -1118,8 +1250,8 @@ pub struct NewsItem {
     pub reference: Reference,
     /// Category.
     pub category: Option<Reference>,
-    /// Message body as native text blocks.
-    pub body: RichText,
+    /// Preview supplied by the list, when available.
+    pub preview: RichText,
     /// Author.
     pub author: Option<Reference>,
     /// Publication time in the school's local time.
@@ -1132,34 +1264,45 @@ pub struct NewsItem {
     pub audience_kind: Option<i64>,
     /// Recipient context carried in a read acknowledgment.
     pub audience: Value,
-    /// Files or links associated with the entry.
-    pub attachments: Vec<Attachment>,
-    /// Survey attached to the publication, when present.
-    pub survey: Option<Survey>,
+    /// Whether the list identifies the item as a survey.
+    pub is_survey: bool,
+    /// Details embedded in the response or loaded on demand.
+    pub details: Option<NewsDetails>,
+    /// Live request context; never persisted.
+    #[serde(skip)]
+    pub(crate) action: Option<crate::repository::ActionHandle>,
 }
 
-/// Questions associated with a news item.
+/// Components and audience options loaded for one publication.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
-pub struct Survey {
-    /// Questions.
-    pub questions: Vec<SurveyQuestion>,
+pub struct NewsDetails {
+    /// Components in their published order.
+    pub components: Vec<NewsComponent>,
+    /// Optional audience-specific response options.
+    pub audience_options: Value,
 }
 
-/// One survey prompt and any submitted answer.
+/// A news component with its content and optional answer.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
-pub struct SurveyQuestion {
+pub struct NewsComponent {
     /// Server identity, kind and display label.
     pub reference: Reference,
-    /// Prompt.
-    pub prompt: RichText,
+    /// Title displayed above the body.
+    pub title: RichText,
+    /// Component body.
+    pub body: RichText,
+    /// Files or links associated with the component.
+    pub attachments: Vec<Attachment>,
     /// Response mode.
     pub response_mode: Option<i64>,
     /// Choices.
     pub choices: Vec<Reference>,
     /// Response value whose shape depends on the question mode.
     pub answer: Value,
+    /// Whether this component supports a receipt.
+    pub acknowledges: Option<bool>,
 }
 
 /// One view of the news page, such as received or sent.
@@ -1232,10 +1375,15 @@ pub struct Discussion {
     pub latest_possession: Option<Reference>,
     /// Participant message.
     pub participant_message: Option<Reference>,
+    /// Permission when the server uses the boolean participant field.
+    pub participant_permission: Option<bool>,
     /// Window message.
     pub window_message: Option<Reference>,
     /// Labels.
     pub labels: Vec<Reference>,
+    /// Live request context; never persisted.
+    #[serde(skip)]
+    pub(crate) action: Option<crate::repository::ActionHandle>,
 }
 
 /// Discussion rows and labels in the messaging inbox.
@@ -1256,12 +1404,22 @@ pub struct Discussions {
 pub struct Message {
     /// Server identity, kind and display label.
     pub reference: Reference,
-    /// Sender.
-    pub sender: Option<Reference>,
+    /// Whether this message was sent by the authenticated account.
+    pub sent_by_me: Option<bool>,
     /// Message body as native text blocks.
     pub body: RichText,
     /// Sent at.
     pub sent_at: Option<NaiveDateTime>,
+    /// Date label formatted by the instance.
+    pub date_label: Option<String>,
+    /// Explicit HTML rendering flag when supplied.
+    pub is_html: Option<bool>,
+    /// Source message referenced in a branch.
+    pub source: Option<Reference>,
+    /// Possession of this message by the current account.
+    pub possession: Option<Reference>,
+    /// Participant labels shown by the mobile inbox.
+    pub participants: [Option<String>; 2],
     /// Read.
     pub read: bool,
     /// Files or links associated with the entry.
@@ -1276,10 +1434,23 @@ pub struct Messages {
     pub items: Vec<Message>,
     /// Reply actions authorized by the server.
     pub reply_actions: Vec<Reference>,
+    /// Total possessions available to the conversation.
+    pub possession_count: Option<i64>,
+    /// Reply metadata including recipient count.
+    pub reply_context: Option<ReplyContext>,
     /// Badge decrement if the request changed read state.
     pub read_count: Option<i64>,
     /// Server message reporting a stale or unavailable discussion.
     pub refresh_error: Option<String>,
+}
+
+/// Display metadata about the server's reply target.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+pub struct ReplyContext {
+    /// Reference to the message or discussion being answered.
+    pub reference: Reference,
+    /// Number of eligible recipients.
+    pub recipient_count: Option<i64>,
 }
 
 /// Contents and recipients for a new message or reply.
@@ -1306,6 +1477,8 @@ pub struct MessagingDay {
     pub day: Option<i64>,
     /// Enabled.
     pub enabled: bool,
+    /// Whether this row represents a holiday instead of a weekday.
+    pub holiday: bool,
 }
 
 /// Contact limits and automatic reply settings.
@@ -1343,7 +1516,7 @@ pub struct Food {
     /// Server identity, kind and display label.
     pub reference: Reference,
     /// Labels.
-    pub labels: Vec<Reference>,
+    pub labels: Vec<MenuTag>,
     /// Allergens.
     pub allergens: Vec<Reference>,
 }
@@ -1412,6 +1585,8 @@ pub struct TeachingSubject {
 pub struct StaffMember {
     /// Teacher.
     pub teacher: Teacher,
+    /// Whether this member is the homeroom teacher.
+    pub homeroom: Option<bool>,
     /// Role.
     pub role: Option<String>,
     /// Subjects.
@@ -1460,16 +1635,12 @@ pub struct NotificationCentre {
     pub sections: Vec<NotificationSection>,
 }
 
-/// Parameters for constructing a private iCalendar feed URL.
+/// Display metadata for a calendar article.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct CalendarExport {
     /// Server identity, kind and display label.
     pub reference: Reference,
-    /// Private value used to construct the calendar feed URL.
-    pub secret: Option<String>,
-    /// Supplement.
-    pub supplement: Option<String>,
     /// Name.
     pub name: Option<String>,
     /// Timetable.
@@ -1520,6 +1691,10 @@ pub struct UserInformation {
 pub struct ChildInformation {
     /// French national student identifier (INE).
     pub national_student_number: Option<String>,
+    /// Child's advertised sign-in name, when supplied.
+    pub login: Option<String>,
+    /// Whether a credential was advertised. Its value is never retained.
+    pub has_password: bool,
     /// Whether the selected child is enrolled for meals.
     pub eats_at_school: Option<bool>,
     /// Whether the family consents to image use.
@@ -1616,6 +1791,10 @@ pub struct Agenda {
     pub forecast_end: Option<NaiveDate>,
     /// Calendar export.
     pub calendar_export: Option<bool>,
+    /// Server options for calendar export.
+    pub calendar_options: Value,
+    /// Classes and groups offered in the event selector.
+    pub classes: Vec<Group>,
 }
 
 /// A school appointment available in the appointment page.
@@ -1679,7 +1858,7 @@ pub struct RemoteDay {
     /// Work slots.
     pub work_slots: Option<String>,
     /// Meetings.
-    pub meetings: Vec<Reference>,
+    pub meetings: Vec<VideoMeeting>,
 }
 
 /// A supervised exam listed on the home page.
@@ -1708,6 +1887,10 @@ pub struct Home {
     pub date: Option<NaiveDate>,
     /// Next date.
     pub next_date: Option<NaiveDate>,
+    /// State of each known widget by its wire key.
+    pub widgets: BTreeMap<String, WidgetPresence>,
+    /// Local child identity of the requested dashboard when in parent space.
+    pub child: Option<String>,
     /// Timetable preview for the selected date.
     pub timetable: Timetable,
     /// Homework.
@@ -1749,7 +1932,7 @@ pub struct Home {
     /// Kiosk enabled.
     pub kiosk_enabled: bool,
     /// Kiosk resources.
-    pub kiosk_resources: Vec<Reference>,
+    pub kiosk_resources: Vec<KioskResource>,
     /// Elections.
     pub elections: Vec<Reference>,
     /// Quizzes.
@@ -1764,6 +1947,34 @@ pub struct Home {
     pub other_widgets: BTreeMap<String, Value>,
 }
 
+/// Whether the server included a usable widget, an empty object, or no widget.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub enum WidgetPresence {
+    /// The response omitted the widget.
+    Absent,
+    /// The response included an empty widget object.
+    Placeholder,
+    /// The widget payload was supplied, possibly with an empty list.
+    Supplied,
+}
+
+/// A resource advertised by the school textbook or home kiosk.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+pub struct KioskResource {
+    /// Resource reference.
+    pub reference: Reference,
+    /// Display title.
+    pub title: Option<String>,
+    /// Publisher name.
+    pub publisher: Option<String>,
+    /// Published description.
+    pub description: RichText,
+    /// Whether the resource publishes a link action.
+    pub has_link: Option<bool>,
+    /// Actions offered for the resource.
+    pub supported_actions: Option<String>,
+}
+
 /// Main display status of a lesson. Flags on the lesson preserve overlaps.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 pub enum LessonStatus {
@@ -1776,8 +1987,8 @@ pub enum LessonStatus {
     Modified,
     /// The lesson takes place online.
     Online,
-    /// The server supplied another status label.
-    Other(String),
+    /// The server supplied an informational label for a non-cancelled lesson.
+    Notice(String),
 }
 
 /// An interpreted numeric grade or a special grade state.

@@ -4,24 +4,19 @@ use std::{
     io::{BufReader, Write},
     os::unix::fs::{OpenOptionsExt, PermissionsExt},
     path::{Path, PathBuf},
-    sync::Mutex,
 };
 
-use crate::{lock_error, log_error, SecretStore, StoreError};
+use crate::{log_error, SecretStore, StoreError};
 
 /// Desktop development secret store backed by a mode 0600 JSON file.
 pub struct FileSecretStore {
     path: PathBuf,
-    lock: Mutex<()>,
 }
 
 impl FileSecretStore {
     /// Opens an existing private file or reserves its path for the first write.
     pub fn open(path: impl Into<PathBuf>) -> Result<Self, StoreError> {
-        let store = Self {
-            path: path.into(),
-            lock: Mutex::new(()),
-        };
+        let store = Self { path: path.into() };
         store.read()?;
         Ok(store)
     }
@@ -44,7 +39,16 @@ impl FileSecretStore {
     }
 
     fn update(&self, edit: impl FnOnce(&mut BTreeMap<String, String>)) -> Result<(), StoreError> {
-        let _guard = self.lock.lock().map_err(lock_error)?;
+        // Lock an inode that remains in place when the credential file is replaced.
+        let mut lock_path = self.path.clone().into_os_string();
+        lock_path.push(".lock");
+        let lock = OpenOptions::new()
+            .write(true)
+            .create(true)
+            .truncate(false)
+            .mode(0o600)
+            .open(lock_path)?;
+        lock.lock()?;
         let mut entries = self.read()?;
         edit(&mut entries);
         let parent = self
@@ -65,6 +69,7 @@ impl FileSecretStore {
             file.flush()?;
             file.sync_all()?;
             fs::rename(&temporary, &self.path)?;
+            File::open(parent)?.sync_all()?;
             Ok(())
         })();
         if result.is_err() {
@@ -83,7 +88,6 @@ impl SecretStore for FileSecretStore {
     }
 
     fn try_get(&self, key: &str) -> Result<Option<String>, StoreError> {
-        let _guard = self.lock.lock().map_err(lock_error)?;
         Ok(self.read()?.remove(key))
     }
 
@@ -130,5 +134,31 @@ mod tests {
         reopened.try_delete("account").unwrap();
         assert_eq!(reopened.get("account"), None);
         fs::remove_file(path).unwrap();
+    }
+
+    #[test]
+    fn concurrent_instances_do_not_lose_each_others_credentials() {
+        let directory =
+            std::env::temp_dir().join(format!("rustnote-stores-{}", uuid::Uuid::new_v4()));
+        fs::create_dir(&directory).unwrap();
+        let path = directory.join("credentials");
+        let left = FileSecretStore::open(&path).unwrap();
+        let right = FileSecretStore::open(&path).unwrap();
+        std::thread::scope(|scope| {
+            scope.spawn(|| {
+                for n in 0..15 {
+                    left.set(&format!("left-{n}"), "left").unwrap();
+                }
+            });
+            scope.spawn(|| {
+                for n in 0..15 {
+                    right.set(&format!("right-{n}"), "right").unwrap();
+                }
+            });
+        });
+        assert_eq!(left.read().unwrap().len(), 30);
+        fs::remove_file(path).unwrap();
+        fs::remove_file(directory.join("credentials.lock")).unwrap();
+        fs::remove_dir(directory).unwrap();
     }
 }

@@ -1,9 +1,13 @@
 use std::sync::Arc;
 
 use chrono::Utc;
-use pronote_core::accounts::{Account, AccountManager, Credential};
+use pronote_core::{
+    accounts::{Account, AccountError, AccountManager, Credential},
+    parse,
+};
 use pronote_protocol::Space;
 use pronote_store::{Cache, MemorySecretStore, SecretStore, SqliteCache};
+use serde_json::json;
 
 #[test]
 fn saves_metadata_and_secrets_separately_and_switches_accounts() {
@@ -28,9 +32,9 @@ fn saves_metadata_and_secrets_separately_and_switches_accounts() {
         application_uuid: "application".into(),
     };
     assert!(manager.selected().unwrap().is_none());
-    manager.add(student.clone(), &password).unwrap();
+    let student = manager.add(student, &password).unwrap();
     assert_eq!(manager.selected().unwrap().as_ref(), Some(&student));
-    manager.add(parent.clone(), &token).unwrap();
+    let parent = manager.add(parent, &token).unwrap();
     assert_eq!(
         manager.list().unwrap(),
         vec![student.clone(), parent.clone()]
@@ -39,6 +43,7 @@ fn saves_metadata_and_secrets_separately_and_switches_accounts() {
     assert_eq!(manager.credential(&parent.id).unwrap(), token);
     let metadata = cache.get("accounts/v1").unwrap().0;
     assert!(!metadata.contains("example"));
+    assert!(!metadata.contains("?x=3"));
     assert_eq!(
         parent.mobile_url().unwrap().as_str(),
         "https://test.invalid/pronote/mobile.parent.html"
@@ -48,13 +53,31 @@ fn saves_metadata_and_secrets_separately_and_switches_accounts() {
         "https://test.invalid/pronote/mobile.eleve.html"
     );
     manager.select(&parent.id).unwrap();
-    let child = manager.select_child(&parent.id, 1).unwrap();
+    let roster = parse::user(&json!({"ressource": {"listeRessources": [
+        {"N": "one", "G": 4, "L": "Pat Child", "Etablissement": {"L": "School"}},
+        {"N": "two", "G": 4, "L": "Sam Child", "Etablissement": {"L": "School"}}
+    ]}}));
+    let child = manager.select_child(&parent.id, &roster, 1).unwrap();
     let now = Utc::now();
     manager.record_sync(&child, now).unwrap();
     let selected = manager.selected().unwrap().unwrap();
-    assert_eq!(selected.selected_child, Some(1));
-    assert_eq!(selected.last_sync, Some(now));
-    assert!(manager.select_child(&student.id, 0).is_err());
+    assert_eq!(selected.child_identity, child.child_identity);
+    assert_eq!(selected.last_sync(), Some(now));
+    assert_eq!(
+        manager
+            .select_child(&parent.id, &roster, 0)
+            .unwrap()
+            .last_sync(),
+        None
+    );
+    let again = manager.select_child(&parent.id, &roster, 1).unwrap();
+    assert_eq!(again.child_identity, child.child_identity);
+    assert_eq!(again.last_sync(), Some(now));
+    assert!(manager.select_child(&student.id, &roster, 0).is_err());
+    assert!(matches!(
+        manager.select_child(&parent.id, &roster, 3),
+        Err(AccountError::ReselectChild)
+    ));
     let key = format!("account/{}/child/1/home", parent.id);
     cache.put(&key, "cached", 1).unwrap();
     manager.remove(&parent.id).unwrap();

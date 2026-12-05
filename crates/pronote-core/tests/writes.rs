@@ -1,39 +1,101 @@
 use std::{
     path::PathBuf,
-    sync::{Arc, Mutex},
+    sync::{
+        atomic::{AtomicU64, Ordering},
+        Arc, Mutex,
+    },
 };
 
 use async_trait::async_trait;
 use chrono::NaiveDate;
 use pronote_core::{
-    accounts::Account,
+    accounts::{Account, AccountError},
     api::PronoteApi,
     fixtures::FixtureApi,
-    model::{MessageDraft, NewsItem, Reference},
-    repository::{PeriodSelection, Repository},
+    model::Reference,
+    parse,
+    repository::{PeriodSelection, Repository, RepositoryError, WriteOutcome},
 };
 use pronote_protocol::{Error, InstanceParams, Request, Space};
-use pronote_store::SqliteCache;
+use pronote_store::{Cache, SqliteCache};
 use serde_json::{json, Value};
 use url::Url;
 
 struct Scripted {
     fixtures: FixtureApi,
     calls: Mutex<Vec<Request>>,
+    user: Mutex<Value>,
+    generation: AtomicU64,
+    send_reply: Mutex<Option<Result<Value, Error>>>,
+    stale_detail: AtomicU64,
+}
+
+fn news_row() -> Value {
+    json!({
+        "N": "live-news", "G": 0, "L": "Notice", "estInformation": true,
+        "genrePublic": 0, "public": {"_T": 24, "V": {"N": "audience"}},
+        "listeQuestions": {"_T": 24, "V": [{"N": "question", "genreReponse": 0}]}
+    })
 }
 
 #[async_trait]
 impl PronoteApi for Scripted {
-    async fn call(&self, request: Request, member: Option<&Reference>) -> Result<Value, Error> {
+    async fn call(&self, mut request: Request, member: Option<&Reference>) -> Result<Value, Error> {
+        request.member = member.map(|member| (member.id.clone(), member.kind.unwrap()));
         self.calls.lock().unwrap().push(request.clone());
         match request.function {
-            "SaisieTAFFaitEleve" | "SaisieAccueil" | "SaisieMessage" => Ok(json!({})),
-            "GenerationPDF" => Ok(json!({"url": "files/report.pdf"})),
-            "ListeMessages" => Ok(json!({"listeMessages": {"_T": 24, "V": [
-                {"N": "mail#1", "expediteur": "Teacher", "contenu": "<p>Message</p>"}
-            ]}})),
+            "SaisieTAFFaitEleve" | "SaisieAccueil" | "SaisieActualites" => Ok(json!({})),
+            "SaisieMessage" => self
+                .send_reply
+                .lock()
+                .unwrap()
+                .take()
+                .unwrap_or_else(|| Ok(json!({}))),
+            "GenerationPDF" => Ok(json!({"url": {"_T": 23, "V": "files/report.pdf"}})),
+            "ListeMessages" => {
+                if self.stale_detail.swap(0, Ordering::SeqCst) != 0 {
+                    return Ok(json!({"messageErreurActualisation": "changed"}));
+                }
+                Ok(serde_json::from_str(include_str!(
+                    "../../../fixtures/demo/ListeMessages_parent_thread2.json"
+                ))
+                .unwrap())
+            }
+            "ListeRessourcesPourCommunication" => Ok(json!({"listeRessourcesPourCommunication": [
+                {"N": "allowed", "L": "Teacher", "G": 3, "avecDiscussion": true},
+                {"N": "denied", "L": "Other", "G": 3, "avecDiscussion": false}
+            ]})),
+            "PageActualites" if request.data["genreRequeteActualite"] == 1 => {
+                Ok(json!({"genreRequeteActualite": 1, "detailsActualite": {
+                    "listeQuestions": [{"N": "question", "genreReponse": 0, "titre": "Notice", "texte": "<p>Hello</p>"}]
+                }}))
+            }
+            "PageActualites" => {
+                Ok(json!({"listeModesAff": [{"G": 0, "listeActualites": [news_row()]}]}))
+            }
+            "PageAccueil" => {
+                let mut value = self.fixtures.call(request, member).await?;
+                value["actualites"] =
+                    json!({"listeModesAff": [{"G": 0, "listeActualites": [news_row()]}]});
+                value["travailAFaire"]["listeTAF"]["V"][0]["genreRendu"] = json!(0);
+                Ok(value)
+            }
+            "PageCahierDeTexte" => {
+                let mut value = self.fixtures.call(request, member).await?;
+                if let Some(first) = value["ListeTravauxAFaire"]["V"]
+                    .as_array_mut()
+                    .and_then(|rows| rows.first_mut())
+                {
+                    first["genreRendu"] = json!(0);
+                }
+                Ok(value)
+            }
             _ => self.fixtures.call(request, member).await,
         }
+    }
+
+    fn generation(&self) -> u64 {
+        self.generation.load(Ordering::SeqCst)
     }
 
     async fn params(&self) -> InstanceParams {
@@ -41,7 +103,7 @@ impl PronoteApi for Scripted {
     }
 
     async fn user_params(&self) -> Value {
-        self.fixtures.user_params().await
+        self.user.lock().unwrap().clone()
     }
 
     fn space(&self) -> Space {
@@ -57,105 +119,317 @@ impl PronoteApi for Scripted {
     }
 }
 
-fn repository(space: Space) -> (Repository, Arc<Scripted>) {
+async fn setup(space: Space) -> (Account, Arc<SqliteCache>, Arc<Scripted>) {
     let path = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../fixtures");
-    let api = Arc::new(Scripted {
-        fixtures: FixtureApi::open(path, space).unwrap(),
-        calls: Mutex::new(Vec::new()),
-    });
-    let account = Account::new("School", space, "https://test.invalid/pronote/", "user");
-    let cache = Arc::new(SqliteCache::in_memory().unwrap());
-    (Repository::new(account, cache, api.clone()).unwrap(), api)
+    let fixtures = FixtureApi::open(path, space).unwrap();
+    let raw = fixtures.user_params().await;
+    let mut account = Account::new("School", space, "https://test.invalid/pronote/", "user");
+    if space == Space::Parent {
+        account.choose_child(&parse::user(&raw), 0).unwrap();
+    }
+    (
+        account,
+        Arc::new(SqliteCache::in_memory().unwrap()),
+        Arc::new(Scripted {
+            fixtures,
+            calls: Mutex::new(Vec::new()),
+            user: Mutex::new(raw),
+            generation: AtomicU64::default(),
+            send_reply: Mutex::new(None),
+            stale_detail: AtomicU64::default(),
+        }),
+    )
 }
 
 #[tokio::test]
-async fn writes_use_fixture_references_and_invalidate_affected_reads() {
-    let (repo, api) = repository(Space::Student);
-    let from = NaiveDate::from_ymd_opt(2026, 12, 7).unwrap();
-    let to = NaiveDate::from_ymd_opt(2026, 12, 8).unwrap();
-    let before = repo.homework(from, to).await.unwrap();
-    let task = &before.data[0];
-    repo.set_homework_done(task, true).await.unwrap();
-    repo.homework(from, to).await.unwrap();
-    let announcements = repo.news().await.unwrap();
-    assert_eq!(announcements.data.modes.len(), 4);
-    let news = NewsItem {
-        reference: Reference {
-            id: "news#1".into(),
-            ..Reference::default()
-        },
-        ..NewsItem::default()
-    };
-    repo.mark_news_read(&news).await.unwrap();
-    repo.news().await.unwrap();
+async fn exact_read_builders_in_both_roles() {
+    let date = NaiveDate::from_ymd_opt(2026, 9, 21).unwrap();
+    for role in [Space::Student, Space::Parent] {
+        let (account, cache, api) = setup(role).await;
+        let raw = api.user_params().await;
+        let resource = if role == Space::Parent {
+            &raw["ressource"]["listeRessources"][0]
+        } else {
+            &raw["ressource"]
+        };
+        let member =
+            (role == Space::Parent).then(|| (resource["N"].as_str().unwrap().to_owned(), 4));
+        let repo = Repository::new(account, cache, api.clone()).unwrap();
+        repo.refresh_home().await.unwrap();
+        repo.refresh_timetable_week(4).await.unwrap();
+        repo.refresh_timetable_range(date, date).await.unwrap();
+        repo.refresh_homework(date, date.succ_opt().unwrap())
+            .await
+            .unwrap();
+        repo.refresh_grades(PeriodSelection::Index(0))
+            .await
+            .unwrap();
+        repo.refresh_evaluations(PeriodSelection::Index(0))
+            .await
+            .unwrap();
+        repo.refresh_user_information().await.unwrap();
+        let _ = repo.refresh_appointments(false).await;
+        let calls = api.calls.lock().unwrap();
+        assert!(calls.iter().all(|request| request.member == member));
+        let assert_wire = |index: usize, function, tab, data| {
+            assert_eq!(calls[index].function, function);
+            assert_eq!(calls[index].onglet, Some(tab));
+            assert_eq!(calls[index].data, data);
+        };
+        let student = json!({"N": resource["N"], "G": 4});
+        let day = json!({"_T": 7, "V": "21/09/2026"});
+        assert_wire(0, "PageAccueil", 7, json!({"avecConseilDeClasse": true}));
+        assert_wire(
+            1,
+            "PageEmploiDuTemps",
+            16,
+            json!({
+                "ressource": student, "Ressource": student, "numeroSemaine": 4, "NumeroSemaine": 4,
+                "avecAbsencesEleve": false, "avecConseilDeClasse": true, "estEDTPermanence": false,
+                "avecAbsencesRessource": true, "avecInfosPrefsGrille": true, "avecRetenuesEleve": true
+            }),
+        );
+        assert_wire(
+            2,
+            "PageEmploiDuTemps",
+            16,
+            json!({
+                "ressource": student, "Ressource": student, "dateDebut": day, "DateDebut": day,
+                "avecAbsencesEleve": false, "avecConseilDeClasse": true, "estEDTPermanence": false,
+                "avecAbsencesRessource": true, "avecInfosPrefsGrille": true, "avecRetenuesEleve": true,
+                "avecCoursSortiePeda": true, "avecDisponibilites": false
+            }),
+        );
+        assert_wire(
+            3,
+            "PageCahierDeTexte",
+            88,
+            json!({"date": day, "eleve": student, "domaine": {"_T": 8, "V": "[4..4]"}}),
+        );
+        for (index, function, tab, key) in [
+            (4, "DernieresNotes", 198, "Periode"),
+            (5, "DernieresEvaluations", 201, "periode"),
+        ] {
+            let map = resource["listeOngletsPourPeriodes"]["V"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .find(|map| map["G"] == tab)
+                .unwrap();
+            assert_wire(
+                index,
+                function,
+                tab,
+                json!({(key): {"N": map["listePeriodes"]["V"][0]["N"], "G": 2}}),
+            );
+        }
+        assert_wire(6, "PageInfosPerso", 49, Value::Null);
+        assert_wire(
+            7,
+            "RDV",
+            284,
+            json!({"type": "rdvcr_RDV", "avecRdvPasses": false}),
+        );
+    }
+}
 
-    let mut staff = repo.teaching_staff().await.unwrap().data;
-    let recipient = staff.remove(0).teacher.reference;
-    repo.discussions(false).await.unwrap();
-    repo.send_message(&MessageDraft {
-        subject: "Subject".into(),
-        body: "Message".into(),
-        recipients: vec![recipient.clone()],
-        ..MessageDraft::default()
-    })
-    .await
-    .unwrap();
-    repo.discussions(false).await.unwrap();
+#[tokio::test]
+async fn reordered_or_removed_child_cannot_redirect_a_saved_partition() {
+    let (account, cache, api) = setup(Space::Parent).await;
+    let repo = Repository::new(account.clone(), cache.clone(), api.clone()).unwrap();
+    assert_eq!(
+        repo.refresh_home().await.unwrap().data.child,
+        Some(account.child_identity.as_ref().unwrap().id().to_string())
+    );
+    {
+        let mut user = api.user.lock().unwrap();
+        let children = user["ressource"]["listeRessources"].as_array_mut().unwrap();
+        children.swap(0, 1);
+        children[1]["N"] = json!("current-reference-after-login");
+    }
+    // Fixture playback may not have a response for the rotated N, but the
+    // request must still be addressed to the same child's new member.
+    let _ = repo.refresh_home().await;
+    assert_eq!(
+        api.calls.lock().unwrap().last().unwrap().member,
+        Some(("current-reference-after-login".into(), 4))
+    );
+    let calls = api.calls.lock().unwrap().len();
+    {
+        let mut user = api.user.lock().unwrap();
+        let children = user["ressource"]["listeRessources"].as_array_mut().unwrap();
+        let original = children[1].clone();
+        children[0]["L"] = original["L"].clone();
+    }
+    assert!(matches!(
+        repo.home().await,
+        Err(RepositoryError::Account(AccountError::ReselectChild))
+    ));
+    {
+        let mut user = api.user.lock().unwrap();
+        user["ressource"]["listeRessources"] = json!([]);
+    }
+    assert!(matches!(
+        repo.home().await,
+        Err(RepositoryError::Account(AccountError::ReselectChild))
+    ));
+    assert_eq!(api.calls.lock().unwrap().len(), calls);
+    let mut unselected = account;
+    unselected.child_identity = None;
+    cache
+        .put(
+            &format!("account/{}/child/0/home", unselected.id),
+            "legacy",
+            1,
+        )
+        .unwrap();
+    assert!(matches!(
+        Repository::cached_only(unselected, cache).home().await,
+        Err(RepositoryError::Account(AccountError::ReselectChild))
+    ));
+}
 
+#[tokio::test]
+async fn writes_use_source_tabs_and_reject_cross_session_actions() {
+    let (account, cache, api) = setup(Space::Student).await;
+    let repo = Repository::new(account.clone(), cache.clone(), api.clone()).unwrap();
+    let home = repo.refresh_home().await.unwrap().data;
+    let task = &home.homework[0];
+    let other = Repository::new(account, cache, api.clone()).unwrap();
+    assert!(matches!(
+        other.set_homework_done(task, true).await,
+        Err(RepositoryError::StaleSelection)
+    ));
+    assert!(matches!(
+        repo.set_homework_done(task, true).await.unwrap(),
+        WriteOutcome::Accepted { .. }
+    ));
+    assert!(repo.offline_view().home().await.is_err());
+    repo.mark_news_read(&home.news[0]).await.unwrap();
+    let news = repo.refresh_news().await.unwrap();
+    let selected = repo
+        .news_detail(&news.data.modes[0].items[0])
+        .await
+        .unwrap();
+    assert_eq!(
+        selected.details.as_ref().unwrap().components[0]
+            .body
+            .plain_text(),
+        "Hello"
+    );
+    repo.mark_news_read(&selected).await.unwrap();
+    api.generation.fetch_add(1, Ordering::SeqCst);
+    assert!(matches!(
+        repo.set_homework_done(task, false).await,
+        Err(RepositoryError::StaleSelection)
+    ));
+    assert!(
+        matches!(repo.refresh_child_information().await, Err(RepositoryError::UnavailableTab(22)))
+    );
     let calls = api.calls.lock().unwrap();
-    let find = |function| calls.iter().find(|call| call.function == function).unwrap();
-    let count = |function| {
-        calls
-            .iter()
-            .filter(|call| call.function == function)
-            .count()
-    };
+    let find = |name| calls.iter().find(|call| call.function == name).unwrap();
+    assert_eq!(find("SaisieTAFFaitEleve").onglet, Some(7));
+    let work = &find("SaisieTAFFaitEleve").data["listeTAF"];
+    assert!(work.is_array());
+    assert_eq!(work[0]["N"], task.reference.id);
+    assert_eq!(work[0]["TAFFait"], true);
+    assert_eq!(find("SaisieAccueil").onglet, Some(7));
+    assert_eq!(find("SaisieActualites").onglet, Some(8));
     assert_eq!(
-        find("SaisieTAFFaitEleve").data["listeTAF"],
-        json!({
-            "_T": 24, "V": [{"N": task.reference.id, "E": 2, "TAFFait": true}]
-        })
+        find("SaisieActualites").data["listeActualites"][0]["public"],
+        news_row()["public"]
     );
-    assert_eq!(count("PageCahierDeTexte"), 2);
-    assert_eq!(
-        find("SaisieAccueil").data["listeActualites"]["V"][0]["lue"],
-        true
-    );
-    assert_eq!(count("PageActualites"), 2);
-    assert_eq!(
-        find("SaisieMessage").data["listeDestinataires"]["V"][0]["N"],
-        recipient.id
-    );
-    assert_eq!(count("ListeMessagerie"), 2);
+    assert!(!calls.iter().any(|call| call.function == "PageMesEnfants"));
 }
 
 #[tokio::test]
-async fn requests_read_only_discussion_details_and_downloads_report_pdf() {
-    let (repo, api) = repository(Space::Parent);
-    let inbox = repo.discussions(false).await.unwrap();
+async fn message_details_and_send_outcomes_follow_exact_wire_contracts() {
+    let (account, cache, api) = setup(Space::Parent).await;
+    let repo = Repository::new(account, cache, api.clone()).unwrap();
+    let inbox = repo.refresh_discussions(false).await.unwrap();
     let discussion = &inbox.data.rows[0];
+    api.stale_detail.store(1, Ordering::SeqCst);
     let detail = repo.messages(discussion).await.unwrap();
-    assert_eq!(detail.data.items[0].body.plain_text(), "Message");
+    assert!(detail.data.reply_context.is_some());
+    let recipients = repo.message_recipients().await.unwrap();
+    assert!(recipients
+        .iter()
+        .all(|recipient| recipient.reference.id == "allowed"));
+    *api.send_reply.lock().unwrap() = Some(Ok(
+        json!({"listeMessagesDesactivation": [{"titre": "School", "message": "Unavailable"}]}),
+    ));
+    assert!(matches!(
+        repo.send_message("Subject", "a & b", &recipients[..1])
+            .await
+            .unwrap(),
+        WriteOutcome::DeliveryBlocked(_)
+    ));
+    *api.send_reply.lock().unwrap() = Some(Ok(
+        json!({"RapportSaisie": {"messageRefusDest": {"message": "Recipient refused"}}}),
+    ));
+    assert!(matches!(
+        repo.send_message("Subject", "a & b", &recipients[..1])
+            .await
+            .unwrap(),
+        WriteOutcome::RecipientRefused(_)
+    ));
+    *api.send_reply.lock().unwrap() = Some(Err(Error::Transport("timeout".into())));
+    assert!(matches!(
+        repo.send_message("Subject", "a & b", &recipients[..1])
+            .await,
+        Err(RepositoryError::WriteUncertain(_))
+    ));
     let bytes = repo.report_pdf(PeriodSelection::Index(0)).await.unwrap();
     assert_eq!(bytes, b"%PDF-1.7");
     let calls = api.calls.lock().unwrap();
-    let messages = calls
+    let detail_calls: Vec<_> = calls
         .iter()
-        .find(|call| call.function == "ListeMessages")
-        .unwrap();
-    assert_eq!(messages.data["marquerCommeLu"], false);
-    assert_eq!(messages.data["message"]["N"], "0");
+        .filter(|call| call.function == "ListeMessages")
+        .collect();
+    assert_eq!(detail_calls.len(), 2);
     assert_eq!(
-        messages.data["listePossessionsMessages"]["V"][0]["N"],
-        discussion.possessions[0].id
+        detail_calls[0].data,
+        json!({
+            "message": {"N": 0}, "marquerCommeLu": false, "nbMessagesVus": 20,
+            "estNonPossede": false,
+            "listePossessionsMessages": discussion.possessions.iter().map(|possession| json!({"N": possession.id})).collect::<Vec<_>>(),
+        })
     );
-    let generation = calls
+    assert_eq!(detail_calls[0].data, detail_calls[1].data);
+    let send = calls
         .iter()
-        .find(|call| call.function == "GenerationPDF")
+        .find(|call| call.function == "SaisieMessage")
         .unwrap();
-    assert_eq!(generation.data["genreGenerationPDF"], 2);
-    assert!(generation.data["periode"]["N"]
-        .as_str()
-        .unwrap()
-        .starts_with("105#"));
+    assert_eq!(
+        send.data,
+        json!({"objet": "Subject", "contenu": "a & b",
+        "listeDestinataires": [{"N": "allowed", "G": 3, "L": "Teacher"}]})
+    );
+}
+
+#[tokio::test]
+async fn calendar_secrets_are_never_written_into_display_cache() {
+    for role in [Space::Student, Space::Parent] {
+        let (account, cache, api) = setup(role).await;
+        let repo = Repository::new(account, cache.clone(), api.clone()).unwrap();
+        let info = repo.refresh_user_information().await.unwrap();
+        let serialized = serde_json::to_string(&info.data.calendar_exports).unwrap();
+        assert!(!serialized.contains("fixture-redacted"));
+        let url = repo.ical_link().await.unwrap().unwrap();
+        assert!(url.contains("icalsecurise=fixture-redacted"));
+        assert!(url.contains("param=fixture-redacted"));
+        assert!(url.contains(if role == Space::Parent {
+            "Edt_fixturetext.ics"
+        } else {
+            "fixturetext.ics"
+        }));
+        assert!(matches!(
+            repo.offline_view().ical_link().await,
+            Err(RepositoryError::Offline)
+        ));
+        let stored = repo.offline_view().user_information().await.unwrap();
+        assert!(!serde_json::to_string(&stored.data)
+            .unwrap()
+            .contains("icalsecurise"));
+    }
 }

@@ -2,9 +2,12 @@ use std::{path::Path, sync::Mutex, time::Duration};
 
 use rusqlite::{params, Connection, OptionalExtension};
 
-use crate::{lock_error, log_error, Cache, StoreError};
+use crate::{lock_error, log_error, Cache, CacheTransaction, StoreError};
 
-const SCHEMA_VERSION: i64 = 1;
+const SCHEMA_VERSION: i64 = 2;
+const UPSERT: &str = "INSERT INTO cache(key, value, written_at) VALUES (?1, ?2, ?3)
+                      ON CONFLICT(key) DO UPDATE SET value = excluded.value, written_at = excluded.written_at";
+const REMOVE_PREFIX: &str = "DELETE FROM cache WHERE instr(key, ?1) = 1 OR ?1 = ''";
 
 /// SQLite cache using one connection and write-ahead logging for on-disk databases.
 pub struct SqliteCache {
@@ -25,6 +28,8 @@ impl SqliteCache {
     fn configure(mut connection: Connection) -> Result<Self, StoreError> {
         connection.busy_timeout(Duration::from_secs(5))?;
         connection.pragma_update(None, "journal_mode", "WAL")?;
+        // Old cache entries could contain calendar credentials. Zero deleted cells.
+        connection.pragma_update(None, "secure_delete", "ON")?;
         let transaction =
             connection.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
         let version =
@@ -40,6 +45,10 @@ impl SqliteCache {
                 )?;
                 transaction.pragma_update(None, "user_version", SCHEMA_VERSION)?;
             }
+            1 => {
+                transaction.execute("DELETE FROM cache WHERE instr(key, 'account/') = 1", [])?;
+                transaction.pragma_update(None, "user_version", SCHEMA_VERSION)?;
+            }
             SCHEMA_VERSION => {}
             _ => {
                 return Err(StoreError::Corrupted(format!(
@@ -47,6 +56,7 @@ impl SqliteCache {
                 )))
             }
         }
+        transaction.prepare("SELECT key, value, written_at FROM cache LIMIT 0")?;
         transaction.commit()?;
         Ok(Self {
             connection: Mutex::new(connection),
@@ -84,11 +94,7 @@ impl Cache for SqliteCache {
     }
 
     fn put(&self, key: &str, value: &str, written_at: i64) -> Result<(), StoreError> {
-        self.execute(
-            "INSERT INTO cache(key, value, written_at) VALUES (?1, ?2, ?3)
-             ON CONFLICT(key) DO UPDATE SET value = excluded.value, written_at = excluded.written_at",
-            params![key, value, written_at],
-        )
+        self.execute(UPSERT, params![key, value, written_at])
     }
 
     fn remove(&self, key: &str) {
@@ -104,14 +110,61 @@ impl Cache for SqliteCache {
     }
 
     fn try_remove_prefix(&self, prefix: &str) -> Result<(), StoreError> {
-        self.execute(
-            "DELETE FROM cache WHERE instr(key, ?1) = 1 OR ?1 = ''",
-            [prefix],
-        )
+        self.execute(REMOVE_PREFIX, [prefix])
     }
 
     fn clear(&self) -> Result<(), StoreError> {
         self.execute("DELETE FROM cache", [])
+    }
+
+    fn transaction(
+        &self,
+        edit: &mut dyn FnMut(&dyn CacheTransaction) -> Result<bool, StoreError>,
+    ) -> Result<(), StoreError> {
+        let mut connection = self.connection.lock().map_err(lock_error)?;
+        let transaction =
+            connection.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
+        if edit(&transaction)? {
+            transaction.commit()?;
+        }
+        Ok(())
+    }
+}
+
+impl CacheTransaction for rusqlite::Transaction<'_> {
+    fn get(&self, key: &str) -> Result<Option<(String, i64)>, StoreError> {
+        Ok(self
+            .query_row(
+                "SELECT value, written_at FROM cache WHERE key = ?1",
+                [key],
+                |row| Ok((row.get(0)?, row.get(1)?)),
+            )
+            .optional()?)
+    }
+
+    fn put(&self, key: &str, value: &str, written_at: i64) -> Result<(), StoreError> {
+        self.execute(UPSERT, params![key, value, written_at])?;
+        Ok(())
+    }
+
+    fn remove_prefix(&self, prefix: &str) -> Result<(), StoreError> {
+        self.execute(REMOVE_PREFIX, [prefix])?;
+        Ok(())
+    }
+
+    fn retain_recent(&self, prefix: &str, oldest: i64, limit: u32) -> Result<(), StoreError> {
+        self.execute(
+            "DELETE FROM cache WHERE key IN (
+                 SELECT key FROM cache WHERE instr(key, ?1) = 1 AND written_at < ?2
+                 UNION
+                 SELECT key FROM (
+                     SELECT key FROM cache WHERE instr(key, ?1) = 1
+                     ORDER BY written_at DESC, key LIMIT -1 OFFSET ?3
+                 )
+             )",
+            params![prefix, oldest, limit],
+        )?;
+        Ok(())
     }
 }
 
@@ -154,5 +207,56 @@ mod tests {
         cache.clear().unwrap();
         drop(cache);
         fs::remove_file(path).unwrap();
+    }
+
+    #[test]
+    fn discards_legacy_payloads_but_preserves_account_metadata() {
+        let connection = Connection::open_in_memory().unwrap();
+        connection.execute_batch(
+            "CREATE TABLE cache(key TEXT PRIMARY KEY NOT NULL, value TEXT NOT NULL, written_at INTEGER NOT NULL);
+             PRAGMA user_version=1;
+             INSERT INTO cache VALUES
+               ('accounts/v1', '{}', 0),
+               ('account/old/child/0/home', 'sibling data', 0),
+               ('account/old/child/0/sync/v1', 'legacy snapshot', 0),
+               ('account/old/ical', 'old calendar bearer', 0);"
+        ).unwrap();
+        let cache = SqliteCache::configure(connection).unwrap();
+        assert_eq!(cache.get("accounts/v1"), Some(("{}".into(), 0)));
+        assert!(cache.get("account/old/child/0/home").is_none());
+        assert!(cache.get("account/old/child/0/sync/v1").is_none());
+        assert!(cache.get("account/old/ical").is_none());
+    }
+
+    #[test]
+    fn prunes_history_and_rolls_back_related_invalidations_together() {
+        let cache = SqliteCache::in_memory().unwrap();
+        for (key, timestamp) in [
+            ("metadata/keep", 0),
+            ("data/expired", 0),
+            ("data/trailing", 80),
+            ("data/current", 90),
+            ("data/new", 91),
+        ] {
+            cache.put(key, "value", timestamp).unwrap();
+        }
+        cache
+            .transaction(&mut |tx| {
+                tx.retain_recent("data/", 50, 2)?;
+                Ok(true)
+            })
+            .unwrap();
+        assert!(cache.get("data/expired").is_none());
+        assert!(cache.get("data/trailing").is_none());
+        assert!(cache.get("metadata/keep").is_some());
+        cache
+            .transaction(&mut |tx| {
+                tx.remove_prefix("data/current")?;
+                tx.remove_prefix("data/new")?;
+                Ok(false)
+            })
+            .unwrap();
+        assert!(cache.get("data/current").is_some());
+        assert!(cache.get("data/new").is_some());
     }
 }

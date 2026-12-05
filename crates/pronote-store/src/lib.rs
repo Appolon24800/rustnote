@@ -61,6 +61,12 @@ pub trait Cache: Send + Sync {
     fn remove_prefix(&self, prefix: &str);
     /// Removes every entry.
     fn clear(&self) -> Result<(), StoreError>;
+    /// Runs a short transaction with exclusive write access across connections.
+    /// Returning false rolls back; the callback must not re-enter the cache.
+    fn transaction(
+        &self,
+        edit: &mut dyn FnMut(&dyn CacheTransaction) -> Result<bool, StoreError>,
+    ) -> Result<(), StoreError>;
     /// Reads an entry and reports storage errors when the implementation can distinguish them.
     fn try_get(&self, key: &str) -> Result<Option<(String, i64)>, StoreError> {
         Ok(self.get(key))
@@ -70,6 +76,18 @@ pub trait Cache: Send + Sync {
         self.remove_prefix(prefix);
         Ok(())
     }
+}
+
+/// Operations available inside a cache transaction.
+pub trait CacheTransaction {
+    /// Reads the current value and write time.
+    fn get(&self, key: &str) -> Result<Option<(String, i64)>, StoreError>;
+    /// Replaces a single entry.
+    fn put(&self, key: &str, value: &str, written_at: i64) -> Result<(), StoreError>;
+    /// Removes entries matching a literal key prefix.
+    fn remove_prefix(&self, prefix: &str) -> Result<(), StoreError>;
+    /// Keeps at most `limit` recent entries newer than `oldest` in this partition.
+    fn retain_recent(&self, prefix: &str, oldest: i64, limit: u32) -> Result<(), StoreError>;
 }
 
 /// In-memory secret store for tests and previews.

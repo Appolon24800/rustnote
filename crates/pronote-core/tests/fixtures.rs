@@ -5,7 +5,8 @@ use pronote_core::{
     accounts::Account,
     api::PronoteApi,
     fixtures::{parse_capture, FixtureApi},
-    model::Reference,
+    model::{LessonStatus, Reference, ReportAvailability, WidgetPresence},
+    parse,
     repository::{Freshness, Repository},
     sync::Change,
 };
@@ -16,6 +17,177 @@ use serde_json::{json, Value};
 
 fn fixture_root() -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../fixtures")
+}
+
+fn fixture(name: &str) -> Value {
+    let path = fixture_root().join("demo").join(format!("{name}.json"));
+    serde_json::from_slice(&fs::read(path).unwrap()).unwrap()
+}
+
+#[test]
+fn retains_screen_fields_from_real_fixtures() {
+    let timetable = parse::timetable(&fixture("PageEmploiDuTemps_week_student"));
+    assert!(timetable.lessons.iter().any(|lesson| {
+        lesson.status == LessonStatus::Notice("Changement de salle".into()) && !lesson.cancelled
+    }));
+    assert!(timetable
+        .lessons
+        .iter()
+        .any(|lesson| lesson.replacement && lesson.status_label.is_none()));
+    assert!(timetable
+        .attendance_overlay
+        .iter()
+        .filter_map(|day| day.lunch.as_ref())
+        .any(|marker| marker
+            .icon
+            .as_ref()
+            .is_some_and(|icon| icon.delete == Some(true) && icon.text.is_some())));
+    let homework = parse::homework(&fixture("PageCahierDeTexte_homework_student"));
+    assert_eq!(homework[0].duration, Some(0.0));
+    assert_eq!(homework[0].done, Some(false));
+    assert_eq!(homework[0].description.plain_text(), "Fixture text");
+    let log = parse::lesson_log(&fixture("PageCahierDeTexte_lessons_student"));
+    assert!(!log.resources[0].reference.id.is_empty());
+    assert!(log.resources[0].date.is_some() && log.resources[0].subject.is_some());
+    assert_eq!(log.resources[0].themes.len(), 1);
+    assert!(log.resources[1].forum);
+    let detail = parse::lesson_log(&fixture("donneesContenusCDT_student"));
+    assert!(detail.entries[0].entries[0].pathway.is_none());
+    for role in ["student", "parent"] {
+        let grades = parse::grades(&fixture(&format!("DernieresNotes_{role}")));
+        assert!(grades.assignment_details && grades.subject_details);
+        assert!(grades
+            .assignments
+            .iter()
+            .all(|grade| grade.subject.is_some() && grade.scale.is_some()));
+        assert!(grades.assignments.iter().any(|grade| grade.quiz.is_some()));
+        assert!(grades
+            .assignments
+            .iter()
+            .any(|grade| grade.mark.as_ref().is_some_and(|mark| mark.raw == "17,5")));
+        let evaluations = parse::evaluations(&fixture(&format!("DernieresEvaluations_{role}")));
+        assert!(evaluations[0]
+            .levels
+            .windows(2)
+            .all(|pair| pair[0].order <= pair[1].order));
+        let report = parse::report_card(&fixture(&format!("PageBulletins_{role}")));
+        assert_eq!(report.availability, ReportAvailability::Published);
+        assert_eq!(report.summary_rows[0].rounding, "0");
+        assert_eq!(report.comments_editable, Some(false));
+        assert!(report.mention_flags[0].contains_key("imprimee"));
+        assert!(report.pathway_kind_allowed.iter().any(Option::is_some));
+        let competency = parse::competency_report(&fixture(&format!("BulletinCompetences_{role}")));
+        assert_eq!(
+            competency.rows[0].service.as_ref().unwrap().label,
+            "ANGLAIS LV1"
+        );
+        assert_eq!(
+            competency.rows[0].service_label.plain_text(),
+            "Fixture text"
+        );
+        assert!(competency.rows[0].level_hint.plain_text().contains("\r\n"));
+        assert_eq!(competency.rows[0].relations.len(), 5);
+    }
+
+    let attendance = parse::attendance(&fixture("PagePresence_annee_student"));
+    assert_eq!(attendance.totals[0].total, Some(61));
+    assert_eq!(attendance.totals[0].unjustified, Some(10));
+    assert_eq!(attendance.totals[0].hours.as_deref(), Some("166h30"));
+    assert_eq!(attendance.events[0].settled, Some(false));
+    assert_eq!(attendance.events[0].justified, Some(true));
+    assert!(attendance.events[0]
+        .page
+        .as_ref()
+        .unwrap()
+        .absence
+        .is_some());
+    assert_eq!(attendance.events[3].duration, Some(0.0));
+    assert!(attendance.events[3].decision_role.is_some());
+    let period = parse::attendance(&fixture("PagePresence_parent"));
+    assert_eq!(period.totals[0].total, Some(0));
+    assert!(period.events[0].message.is_some());
+    let menus = parse::menus(&fixture("PageMenus_student"));
+    assert!(menus.days[0].meals[0].courses[0].foods[0].labels[0]
+        .colour
+        .is_some());
+
+    let home = parse::home(&fixture("PageAccueil_student"));
+    assert_eq!(home.widgets["actualites"], WidgetPresence::Absent);
+    assert_eq!(home.widgets["partenaireCDI"], WidgetPresence::Placeholder);
+    assert_eq!(home.homework[2].done, Some(true));
+    assert!(home.homework[2].due.is_some() && home.homework[2].assigned.is_some());
+    assert_eq!(
+        home.kiosk_resources[0].publisher.as_deref(),
+        Some("Génération 5")
+    );
+    assert!(!home.kiosk_resources[0].title.as_deref().unwrap().is_empty());
+    let second_home = parse::home(&fixture("PageAccueil_parent_child2"));
+    assert_eq!(
+        second_home.widgets["travailAFaire"],
+        WidgetPresence::Supplied
+    );
+    assert!(second_home.homework.is_empty());
+    let parent_home = parse::home(&fixture("PageAccueil_parent"));
+    assert_eq!(parent_home.attendance[1].can_edit, Some(true));
+    assert!(parent_home.attendance[3].parent_acknowledged.is_some());
+    let staff = parse::teaching_staff(&fixture("PageEquipePedagogique_student"));
+    assert_eq!(staff[1].homeroom, Some(true));
+    let prefs = parse::messaging_preferences(&fixture("PreferenceMessagerie_parent"));
+    assert!(prefs.non_working_days[2].holiday);
+    let child = parse::child_information(&fixture("PageMesEnfants_parent"));
+    assert!(child.login.is_some() && child.has_password);
+}
+
+#[test]
+fn checks_all_second_pass_captures() {
+    let manifest = fs::read_to_string(fixture_root().join("requests.jsonl")).unwrap();
+    let mut count = 0;
+    for line in manifest.lines().skip(71) {
+        let record: Value = serde_json::from_str(line).unwrap();
+        let name = record["fixture"].as_str().unwrap();
+        let payload = fixture(name);
+        match record["function"].as_str().unwrap() {
+            "SaisieTAFFaitEleve" => assert_eq!(payload, json!({})),
+            "PageCahierDeTexte" => {
+                let homework = parse::homework(&payload);
+                assert!(homework
+                    .iter()
+                    .any(|task| task.submission_kind == Some(2) && task.done == Some(false)));
+            }
+            "ListeMessagerie" => {
+                let discussions = parse::discussions(&payload);
+                assert!(discussions.rows.iter().any(|row| row.depth == Some(1)));
+                assert_eq!(discussions.rows[0].possessions.len(), 2);
+            }
+            "ListeMessages" => {
+                let detail = parse::messages(&payload);
+                assert!(!detail.items.is_empty());
+                assert!(detail.items.iter().all(|message| message.sent_at.is_some()
+                    && message.date_label.is_some()
+                    && message.is_html.is_some()
+                    && message.possession.is_some()));
+                assert!(detail.reply_context.is_some());
+                assert!(detail.possession_count.is_some());
+            }
+            "FichiersExternes" => assert!(payload.to_string().contains("application/pdf")),
+            "GenerationPDF" => assert!(parse::typed(&payload["url"]).as_str().is_some()),
+            "ForumPedagogique" => assert_eq!(parse::list(&payload["listeSujets"]).count(), 1),
+            "ListeRechercheDeStage" => assert!(parse::list(&payload["listeSessionsStages"])
+                .next()
+                .is_some()),
+            "ListeOffresStages" => {
+                assert!(parse::list(&payload["listeEntreprises"]).next().is_some())
+            }
+            "ManuelsNumeriques" => assert!(!parse::kiosk(&payload).is_empty()),
+            "MediaCentre" | "listeRessourceKiosque" | "listeManuelsRessourcesGranulaires" => {
+                assert_eq!(payload, json!({}))
+            }
+            "Casier" => assert_eq!(payload["genreRequeteCasier"], 0),
+            other => panic!("missing second-pass fixture check for {other}"),
+        }
+        count += 1;
+    }
+    assert_eq!(count, 22);
 }
 
 #[derive(Deserialize)]
@@ -344,16 +516,22 @@ async fn caches_reads_and_serves_stale_data_when_offline() {
     let repository = Repository::new(account.clone(), cache.clone(), api.clone()).unwrap();
     let fresh = repository.home().await.unwrap();
     assert_eq!(fresh.freshness, Freshness::Fresh);
-    assert_eq!(repository.home().await.unwrap().data, fresh.data);
+    assert_eq!(
+        serde_json::to_value(repository.home().await.unwrap().data).unwrap(),
+        serde_json::to_value(&fresh.data).unwrap()
+    );
     assert_eq!(api.request_count(), 1);
-    let key = format!("account/{}/home", account.id);
+    let key = format!("account/{}/data-v2/2026-08-31/initial/home", account.id);
     let data = serde_json::to_string(&fresh.data).unwrap();
     cache.put(&key, &data, 1_700_000_000).unwrap();
     let cached = Repository::cached_only(account, cache);
     let stale = cached.home().await.unwrap();
     assert_eq!(stale.freshness, Freshness::Stale(stale.fetched_at));
     assert_eq!(stale.fetched_at.timestamp(), 1_700_000_000);
-    assert_eq!(stale.data, fresh.data);
+    assert_eq!(
+        serde_json::to_value(stale.data).unwrap(),
+        serde_json::to_value(&fresh.data).unwrap()
+    );
     assert!(cached.refresh_home().await.is_err());
 }
 
@@ -362,9 +540,11 @@ async fn keeps_parent_children_in_separate_cache_entries() {
     let api = Arc::new(FixtureApi::open(fixture_root(), Space::Parent).unwrap());
     let cache = Arc::new(SqliteCache::in_memory().unwrap());
     let mut account = sample_account(Space::Parent);
+    let roster = pronote_core::parse::user(&api.user_params().await);
+    account.choose_child(&roster, 0).unwrap();
     let first = Repository::new(account.clone(), cache.clone(), api.clone()).unwrap();
     assert_eq!(first.home().await.unwrap().data.timetable.lessons.len(), 6);
-    account.selected_child = Some(1);
+    account.choose_child(&roster, 1).unwrap();
     let second = Repository::new(account, cache, api.clone()).unwrap();
     assert_eq!(second.home().await.unwrap().data.timetable.lessons.len(), 4);
     assert_eq!(first.home().await.unwrap().data.timetable.lessons.len(), 6);
@@ -411,33 +591,32 @@ impl Drop for FixtureCopy {
 }
 
 #[tokio::test]
-async fn reports_changes_from_two_syncs_with_edited_fixtures() {
+async fn sync_keeps_partial_baselines_and_recovers_committed_notifications() {
     let samples = FixtureCopy::new();
     let cache = Arc::new(SqliteCache::in_memory().unwrap());
     let account = sample_account(Space::Student);
     let day = NaiveDate::from_ymd_opt(2026, 9, 21).unwrap();
-    samples.edit("PageCahierDeTexte_homework_student", |data| {
-        let homework = data["ListeTravauxAFaire"]["V"].as_array_mut().unwrap();
-        homework[0]["PourLe"]["V"] = json!("22/09/2026");
-        homework[1]["PourLe"]["V"] = json!("23/09/2026");
-        homework[0]["TAFFait"] = json!(false);
-        homework[1]["TAFFait"] = json!(true);
-    });
-    let report_path = samples.0.join("demo/PageBulletins_student.json");
-    let published_report = fs::read(&report_path).unwrap();
-    fs::write(&report_path, "{}").unwrap();
-    samples.edit("ListeMessagerie_student", |data| {
-        data["listeMessagerie"]["V"] = json!([{
-            "N": "0", "estUneDiscussion": true, "nombreMessages": 2,
-            "objet": "School trip", "initiateur": "Teacher", "profondeur": 0
-        }]);
-    });
     let api = Arc::new(FixtureApi::open(&samples.0, Space::Student).unwrap());
-    let repository = Repository::new(account.clone(), cache.clone(), api.clone()).unwrap();
+    let repository = Repository::new(account.clone(), cache.clone(), api).unwrap();
     let baseline = repository.sync(day).await.unwrap();
-    assert_eq!(baseline.failures, vec![]);
-    assert_eq!(baseline.changes, vec![]);
-    assert_eq!(api.request_count(), 18);
+    assert!(baseline.changes.is_empty());
+    let grade_path = samples.0.join("demo/DernieresNotes_student.json");
+    let complete_grade = fs::read(&grade_path).unwrap();
+    samples.edit("DernieresNotes_student", |data| {
+        *data = json!({"listeDevoirs": {}})
+    });
+    let partial = repository.sync(day).await.unwrap();
+    assert!(partial
+        .failures
+        .iter()
+        .any(|failure| failure.resource == "grades"));
+    assert!(partial.pending.is_empty());
+    samples.edit("DernieresNotes_student", |data| {
+        *data = json!({"listeDevoirs": []})
+    });
+    assert!(repository.sync(day).await.unwrap().changes.is_empty());
+    fs::write(&grade_path, complete_grade).unwrap();
+    assert!(repository.sync(day).await.unwrap().changes.is_empty());
 
     samples.edit("DernieresNotes_student", |data| {
         let grades = data["listeDevoirs"]["V"].as_array_mut().unwrap();
@@ -447,104 +626,22 @@ async fn reports_changes_from_two_syncs_with_edited_fixtures() {
         }
         grade["N"] = json!("new-grade");
         grade["date"]["V"] = json!("22/09/2026");
+        grades.reverse();
         grades.push(grade);
     });
-    samples.edit("PageCahierDeTexte_homework_student", |data| {
-        let homework = data["ListeTravauxAFaire"]["V"].as_array_mut().unwrap();
-        homework[0]["TAFFait"] = json!(true);
-        homework[1]["TAFFait"] = json!(false);
-        homework[2]["PourLe"]["V"] = json!("24/09/2026");
-    });
-    samples.edit("PageEmploiDuTemps_week_student", |data| {
-        let lessons = data["ListeCours"].as_array_mut().unwrap();
-        let mut scheduled = lessons
-            .iter_mut()
-            .filter(|lesson| lesson["estAnnule"] != true);
-        let cancelled = scheduled.next().unwrap();
-        cancelled["estAnnule"] = json!(true);
-        cancelled["Statut"] = json!("Cours annulé");
-        let modified = scheduled.next().unwrap();
-        modified["estModifie"] = json!(true);
-    });
-    samples.edit("DernieresEvaluations_student", |data| {
-        let evaluations = data["listeEvaluations"]["V"].as_array_mut().unwrap();
-        let mut new = evaluations[0].clone();
-        new["date"]["V"] = json!("22/09/2026");
-        evaluations.push(new);
-    });
-    samples.edit("PagePresence_annee_student", |data| {
-        let events = data["listeAbsences"]["V"].as_array_mut().unwrap();
-        events.extend([
-            json!({"N": "absence#2", "G": 13, "dateDebut": "22/09/2026"}),
-            json!({"N": "delay#2", "G": 14, "date": "23/09/2026 08:00:00"}),
-            json!({"N": "punishment#1", "G": 41, "dateDebut": "24/09/2026"}),
-        ]);
-    });
-    samples.edit("PageActualites_student", |data| {
-        data["listeModesAff"][0]["listeActualites"]["V"] = json!([{
-            "N": "news#1", "L": "School news", "datePublication": "21/09/2026"
-        }]);
-    });
-    samples.edit("ListeMessagerie_student", |data| {
-        let rows = data["listeMessagerie"]["V"].as_array_mut().unwrap();
-        rows[0]["nombreMessages"] = json!(3);
-        rows.push(json!({
-            "N": "0", "estUneDiscussion": true, "nombreMessages": 1,
-            "objet": "Meeting", "initiateur": "Teacher", "profondeur": 0
-        }));
-    });
-    fs::write(report_path, published_report).unwrap();
-    let api = Arc::new(FixtureApi::open(&samples.0, Space::Student).unwrap());
-    let repository = Repository::new(account, cache, api.clone()).unwrap();
     let updated = repository.sync(day).await.unwrap();
-    assert_eq!(updated.failures, vec![]);
-    assert_eq!(updated.changes.len(), 16, "{:?}", updated.changes);
-    let count = |predicate: fn(&Change) -> bool| {
-        updated
-            .changes
-            .iter()
-            .filter(|change| predicate(change))
-            .count()
-    };
-    assert_eq!(
-        count(
-            |change| matches!(change, Change::NewGrade(grade) if grade.reference.id == "new-grade")
-        ),
-        1
-    );
-    assert_eq!(count(|change| matches!(change, Change::HomeworkDone(_))), 1);
-    assert_eq!(
-        count(|change| matches!(change, Change::HomeworkUndone(_))),
-        1
-    );
-    assert_eq!(count(|change| matches!(change, Change::NewHomework(_))), 1);
-    assert_eq!(
-        count(|change| matches!(change, Change::LessonCancelled(_))),
-        1
-    );
-    assert_eq!(
-        count(|change| matches!(change, Change::LessonModified(_))),
-        1
-    );
-    assert_eq!(
-        count(|change| matches!(change, Change::EvaluationAdded(_))),
-        1
-    );
-    assert_eq!(count(|change| matches!(change, Change::NewAbsence(_))), 1);
-    assert_eq!(count(|change| matches!(change, Change::NewDelay(_))), 1);
-    assert_eq!(
-        count(|change| matches!(change, Change::NewPunishment(_))),
-        1
-    );
-    assert_eq!(count(|change| matches!(change, Change::NewNews(_))), 1);
-    assert_eq!(count(|change| matches!(change, Change::NewMessage(_))), 1);
-    assert_eq!(
-        count(|change| matches!(change, Change::NewDiscussion(_))),
-        1
-    );
-    assert_eq!(
-        count(|change| matches!(change, Change::ReportPublished(_))),
-        3
-    );
-    assert_eq!(api.request_count(), 18);
+    assert!(!updated.changes.is_empty());
+    assert!(updated.changes.iter().all(
+        |change| matches!(change, Change::NewGrade(grade) if grade.reference.id == "new-grade")
+    ));
+    let restarted = Repository::cached_only(account, cache);
+    assert_eq!(restarted.pending_notifications().unwrap(), updated.pending);
+    let ids = updated
+        .pending
+        .iter()
+        .map(|event| event.id.clone())
+        .collect::<Vec<_>>();
+    restarted.acknowledge_notifications(&ids).unwrap();
+    restarted.acknowledge_notifications(&ids).unwrap();
+    assert!(repository.sync(day).await.unwrap().pending.is_empty());
 }

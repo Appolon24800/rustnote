@@ -56,7 +56,15 @@ fn string(value: &Value) -> Option<String> {
 
 fn integer(value: &Value) -> Option<i64> {
     let value = typed(value);
-    let parsed = value.as_i64().or_else(|| value.as_str()?.parse().ok());
+    let parsed = value
+        .as_i64()
+        .or_else(|| value.as_str()?.parse().ok())
+        .or_else(|| {
+            let value = value.as_f64()?;
+            (value.fract() == 0.0
+                && (-9_223_372_036_854_775_808.0..9_223_372_036_854_775_808.0).contains(&value))
+            .then_some(value as i64)
+        });
     if parsed.is_none() && !value.is_null() {
         log::warn!("expected PRONOTE integer");
     }
@@ -105,6 +113,11 @@ fn optional<T>(value: &Value, read: impl FnOnce(&Value) -> T) -> Option<T> {
 
 fn rows<T>(value: &Value, mut read: impl FnMut(&Value) -> T) -> Vec<T> {
     list(value)
+        .filter(|row| {
+            !typed(row)
+                .as_object()
+                .is_some_and(serde_json::Map::is_empty)
+        })
         .filter_map(|row| optional(row, &mut read))
         .collect()
 }
@@ -212,13 +225,14 @@ pub fn html(value: &Value) -> RichText {
 }
 
 fn rich(value: &Value) -> RichText {
-    string(value).map_or_else(RichText::default, |value| {
-        if value.contains('<') && value.contains('>') || value.contains('&') {
-            RichText::from_html(&value)
-        } else {
-            RichText::from_plain(&value)
-        }
-    })
+    if value["_T"].as_u64() == Some(21) {
+        return html(value);
+    }
+    plain(value)
+}
+
+fn plain(value: &Value) -> RichText {
+    string(value).map_or_else(RichText::default, |value| RichText::from_plain(&value))
 }
 
 /// Reads the ID, kind, label and position of a server reference.
@@ -300,6 +314,7 @@ fn page_target(value: &Value) -> PageTarget {
         tab: unsigned(&value["Onglet"]),
         member: optional(&value["membre"], reference),
         period: optional(&value["periode"], reference),
+        absence: integer(&value["Absence"]),
         message: string(&value["message"]),
     }
 }

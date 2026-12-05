@@ -2,6 +2,7 @@
 
 use scraper::{ElementRef, Html};
 use serde::{Deserialize, Serialize};
+use url::Url;
 
 /// A document that can be displayed without an HTML renderer.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
@@ -101,6 +102,50 @@ impl RichText {
     pub fn plain_text(&self) -> String {
         plain_blocks(&self.blocks)
     }
+
+    /// Resolves relative links against a trusted document URL and allows only
+    /// same-origin network images for authenticated fetching.
+    pub fn resolve_urls(&mut self, base: &Url) {
+        fn walk(blocks: &mut [Block], base: &Url) {
+            for block in blocks {
+                match block {
+                    Block::Paragraph(runs) | Block::Heading(_, runs) => {
+                        for run in runs {
+                            run.link = run.link.take().and_then(|link| {
+                                base.join(&link)
+                                    .ok()
+                                    .filter(|url| safe_url(url.as_str(), false).is_some())
+                                    .map(|url| url.to_string())
+                            });
+                            run.image = run.image.take().and_then(|image| {
+                                base.join(&image)
+                                    .ok()
+                                    .filter(|url| {
+                                        safe_url(url.as_str(), true).is_some()
+                                            && (url.scheme() == "data"
+                                                || url.origin() == base.origin())
+                                    })
+                                    .map(|url| url.to_string())
+                            });
+                        }
+                    }
+                    Block::List { items, .. } => {
+                        for item in items {
+                            walk(item, base);
+                        }
+                    }
+                    Block::Quote(children) => walk(children, base),
+                    Block::Table(rows) => {
+                        for cell in rows.iter_mut().flatten() {
+                            walk(&mut cell.blocks, base);
+                        }
+                    }
+                    Block::Preformatted(_) | Block::Rule => {}
+                }
+            }
+        }
+        walk(&mut self.blocks, base);
+    }
 }
 
 fn plain_blocks(blocks: &[Block]) -> String {
@@ -130,16 +175,7 @@ fn plain_blocks(blocks: &[Block]) -> String {
                 .map(|line| format!("> {line}"))
                 .collect::<Vec<_>>()
                 .join("\n"),
-            Block::Table(rows) => rows
-                .iter()
-                .map(|row| {
-                    row.iter()
-                        .map(|cell| plain_blocks(&cell.blocks))
-                        .collect::<Vec<_>>()
-                        .join("\t")
-                })
-                .collect::<Vec<_>>()
-                .join("\n"),
+            Block::Table(rows) => plain_table(rows),
             Block::Preformatted(text) => text.clone(),
             Block::Rule => String::new(),
         })
@@ -147,13 +183,61 @@ fn plain_blocks(blocks: &[Block]) -> String {
         .join("\n")
 }
 
-fn safe_url(value: &str) -> Option<String> {
+fn plain_table(rows: &[Vec<Cell>]) -> String {
+    let mut occupied_until = Vec::new();
+    rows.iter()
+        .enumerate()
+        .map(|(index, row)| {
+            let mut fields = Vec::new();
+            for cell in row {
+                while occupied_until
+                    .get(fields.len())
+                    .is_some_and(|end| *end > index)
+                {
+                    fields.push(String::new());
+                }
+                let column = fields.len();
+                let width = cell.columns.clamp(1, 1000) as usize;
+                if occupied_until.len() < column + width {
+                    occupied_until.resize(column + width, 0);
+                }
+                occupied_until[column..column + width]
+                    .fill(index.saturating_add(cell.rows.clamp(1, 1000) as usize));
+                fields.push(plain_blocks(&cell.blocks));
+                fields.resize(column + width, String::new());
+            }
+            fields.join("\t")
+        })
+        .collect::<Vec<_>>()
+        .join("\n")
+}
+
+fn safe_url(value: &str, image: bool) -> Option<String> {
     let value = value.trim();
     if value.is_empty() || value.chars().any(char::is_control) {
         return None;
     }
-    match url::Url::parse(value) {
-        Ok(url) if matches!(url.scheme(), "http" | "https" | "mailto" | "tel") => {
+    match Url::parse(value) {
+        Ok(url)
+            if matches!(url.scheme(), "http" | "https")
+                && url.username().is_empty()
+                && url.password().is_none() =>
+        {
+            Some(value.into())
+        }
+        Ok(url) if !image && matches!(url.scheme(), "mailto" | "tel") => Some(value.into()),
+        Ok(url)
+            if image
+                && url.scheme() == "data"
+                && [
+                    "image/png;base64,",
+                    "image/jpeg;base64,",
+                    "image/gif;base64,",
+                    "image/webp;base64,",
+                ]
+                .iter()
+                .any(|prefix| url.path().starts_with(prefix)) =>
+        {
             Some(value.into())
         }
         Err(url::ParseError::RelativeUrlWithoutBase) => Some(value.into()),
@@ -168,7 +252,12 @@ fn formatting(element: ElementRef<'_>, inherited: &Inline) -> Inline {
         "i" | "em" => run.style.italic = true,
         "u" | "ins" => run.style.underline = true,
         "s" | "strike" | "del" => run.style.strikethrough = true,
-        "a" => run.link = element.value().attr("href").and_then(safe_url),
+        "a" => {
+            run.link = element
+                .value()
+                .attr("href")
+                .and_then(|url| safe_url(url, false))
+        }
         "font" => {
             if let Some(colour) = element.value().attr("color") {
                 run.style.colour = Some(colour.into());
@@ -231,8 +320,35 @@ fn push_text(runs: &mut Vec<Inline>, text: &str, inherited: &Inline) {
 }
 
 fn flush(output: &mut Vec<Block>, runs: &mut Vec<Inline>) {
-    if !runs.is_empty() {
-        output.push(Block::Paragraph(std::mem::take(runs)));
+    let paragraph = std::mem::take(runs);
+    if visible_runs(&paragraph) {
+        output.push(Block::Paragraph(paragraph));
+    }
+}
+
+fn visible_runs(runs: &[Inline]) -> bool {
+    runs.iter()
+        .any(|run| run.image.is_some() || !run.text.trim().is_empty())
+}
+
+fn inert(tag: &str) -> bool {
+    matches!(tag, "script" | "style" | "template" | "iframe" | "noscript")
+}
+
+fn preformatted(element: ElementRef<'_>, output: &mut String, depth: usize) {
+    if depth >= 128 {
+        return;
+    }
+    for node in element.children() {
+        if let Some(text) = node.value().as_text() {
+            output.push_str(text);
+        } else if let Some(child) = ElementRef::wrap(node) {
+            match child.value().name() {
+                tag if inert(tag) => {}
+                "br" => output.push('\n'),
+                _ => preformatted(child, output, depth + 1),
+            }
+        }
     }
 }
 
@@ -266,7 +382,7 @@ fn walk(
         let style = formatting(child, inherited);
         let tag = child.value().name();
         let block = match tag {
-            "script" | "style" | "template" | "iframe" | "noscript" => continue,
+            tag if inert(tag) => continue,
             "br" => {
                 runs.push(Inline {
                     text: "\n".into(),
@@ -275,7 +391,10 @@ fn walk(
                 continue;
             }
             "img" => {
-                let image = child.value().attr("src").and_then(safe_url);
+                let image = child
+                    .value()
+                    .attr("src")
+                    .and_then(|url| safe_url(url, true));
                 let text = child.value().attr("alt").unwrap_or_default().into();
                 runs.push(Inline {
                     text,
@@ -292,6 +411,9 @@ fn walk(
             "h1" | "h2" | "h3" | "h4" | "h5" | "h6" => {
                 let mut heading = Vec::new();
                 walk(child, &style, &mut Vec::new(), &mut heading, depth + 1);
+                if !visible_runs(&heading) {
+                    continue;
+                }
                 Block::Heading(tag.as_bytes()[1] - b'0', heading)
             }
             "ol" | "ul" => Block::List {
@@ -310,18 +432,29 @@ fn walk(
             },
             "blockquote" => Block::Quote(blocks(child, &style, depth + 1)),
             "table" => {
-                let rows = child
+                flush(output, runs);
+                for caption in child
+                    .child_elements()
+                    .filter(|part| part.value().name() == "caption")
+                {
+                    output.extend(blocks(caption, &formatting(caption, &style), depth + 1));
+                }
+                let rows: Vec<Vec<Cell>> = child
                     .child_elements()
                     .flat_map(|group| {
                         if matches!(group.value().name(), "thead" | "tbody" | "tfoot") {
-                            group.child_elements().collect()
+                            let group_style = formatting(group, &style);
+                            group
+                                .child_elements()
+                                .map(|row| (row, group_style.clone()))
+                                .collect()
                         } else {
-                            vec![group]
+                            vec![(group, style.clone())]
                         }
                     })
-                    .filter(|row| row.value().name() == "tr")
-                    .map(|row| {
-                        let style = formatting(row, &style);
+                    .filter(|(row, _)| row.value().name() == "tr")
+                    .map(|(row, group_style)| {
+                        let style = formatting(row, &group_style);
                         row.child_elements()
                             .filter(|cell| matches!(cell.value().name(), "td" | "th"))
                             .map(|cell| {
@@ -329,6 +462,7 @@ fn walk(
                                     cell.value()
                                         .attr(name)
                                         .and_then(|v| v.parse().ok())
+                                        .filter(|value| (1..=1000).contains(value))
                                         .unwrap_or(1)
                                 };
                                 Cell {
@@ -341,9 +475,19 @@ fn walk(
                             .collect()
                     })
                     .collect();
+                if rows.iter().flatten().all(|cell| cell.blocks.is_empty()) {
+                    continue;
+                }
                 Block::Table(rows)
             }
-            "pre" => Block::Preformatted(child.text().collect()),
+            "pre" => {
+                let mut text = String::new();
+                preformatted(child, &mut text, depth + 1);
+                if text.trim().is_empty() {
+                    continue;
+                }
+                Block::Preformatted(text)
+            }
             "hr" => Block::Rule,
             _ => {
                 walk(child, &style, output, runs, depth + 1);
