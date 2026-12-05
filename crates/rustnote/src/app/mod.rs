@@ -1023,8 +1023,13 @@ fn setup_controller(
             }
         }
     );
-    callback!(on_appearance_changed, [], |state: &mut State, ui| state
-        .apply_appearance(ui));
+    callback!(on_appearance_changed, [], |state: &mut State, ui| {
+        state.apply_appearance(ui);
+        if state.destination == "settings" {
+            state.render(ui);
+            state.reproject_overlays(ui);
+        }
+    });
     if mode == Mode::Preview {
         callback!(
             on_capture,

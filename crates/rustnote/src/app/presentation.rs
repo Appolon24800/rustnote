@@ -1354,9 +1354,10 @@ fn settings(state: &State) -> Vec<Entry> {
             "seed",
             "sun",
             t("colour"),
-            t(state.appearance.seed.map_or("wallpaper", |index| {
-                ["seed-blue", "seed-green", "seed-purple", "seed-terracotta"][index]
-            })),
+            t(state.appearance.seed.map_or_else(
+                || wallpaper_label(state),
+                |index| ["seed-blue", "seed-green", "seed-purple", "seed-terracotta"][index],
+            )),
         ),
         Entry {
             toggle: true,
@@ -1387,6 +1388,14 @@ fn settings(state: &State) -> Vec<Entry> {
             "about",
         ),
     ]
+}
+
+fn wallpaper_label(state: &State) -> &'static str {
+    if state.services.accent_color_argb().is_some() {
+        "wallpaper"
+    } else {
+        "wallpaper-unavailable"
+    }
 }
 
 pub fn accounts(state: &State, manage: bool) -> Detail {
@@ -1522,6 +1531,7 @@ pub fn settings_detail(state: &State, key: &str) -> Option<Detail> {
             };
             let text = match key {
                 "language" => pronote_i18n::LOCALES[i].name.into(),
+                "seed" if *option == "wallpaper" => t(wallpaper_label(state)),
                 _ => t(option),
             };
             Entry {
