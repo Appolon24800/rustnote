@@ -1957,7 +1957,7 @@ mod tests {
             ]}
         });
         let request = answer_survey(
-            &[actualite.clone()],
+            std::slice::from_ref(&actualite),
             &[
                 (0, SurveyAnswer::Text("oui".into())),
                 (1, SurveyAnswer::Choice(vec![1, 3])),
@@ -1981,7 +1981,7 @@ mod tests {
             })
         );
         // Without answers, the questions keep what they hold.
-        let request = mark_news_read(&[actualite.clone()]);
+        let request = mark_news_read(std::slice::from_ref(&actualite));
         let kept = &data(&request)["listeActualites"][0]["listeQuestions"];
         assert_eq!(
             kept[0],
@@ -1995,7 +1995,10 @@ mod tests {
             kept[2],
             json!({"reponse": {"avecReponse": true}, "genreReponse": 0})
         );
-        let request = answer_survey(&[actualite.clone()], &[(2, SurveyAnswer::NotAnswered)]);
+        let request = answer_survey(
+            std::slice::from_ref(&actualite),
+            &[(2, SurveyAnswer::NotAnswered)],
+        );
         let cleared = &data(&request)["listeActualites"][0]["listeQuestions"][2];
         assert_eq!(
             *cleared,

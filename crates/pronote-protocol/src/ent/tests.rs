@@ -9,14 +9,9 @@ use crate::transport::{Method, MockReply, MockTransport, Request as HttpRequest}
 use std::sync::Arc;
 
 const ESPACE: &str = "https://inst.example.fr/pronote/mobile.eleve.html";
-const PARENT_ESPACE: &str = "https://inst.example.fr/pronote/mobile.parent.html";
 
 fn espace() -> Url {
     Url::parse(ESPACE).unwrap()
-}
-
-fn parent_espace() -> Url {
-    Url::parse(PARENT_ESPACE).unwrap()
 }
 
 fn instance() -> Url {
@@ -1177,7 +1172,7 @@ async fn flow_kind_keycloak_and_oidc_need_a_browser() {
         ),
     ] {
         assert_eq!(flow_kind(id), Some(kind));
-        assert!(matches!(flow(id), None));
+        assert!(flow(id).is_none());
         let step = login(id, &*transport, &espace(), "a", "b").await.unwrap();
         assert!(matches!(
             &step,
