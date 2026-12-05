@@ -277,6 +277,11 @@ async fn reordered_or_removed_child_cannot_redirect_a_saved_partition() {
         repo.home().await,
         Err(RepositoryError::Account(AccountError::ReselectChild))
     ));
+    api.user.lock().unwrap()["ressource"]["listeRessources"][0]["L"] = Value::Null;
+    assert!(matches!(
+        repo.home().await,
+        Err(RepositoryError::Account(AccountError::ReselectChild))
+    ));
     api.user.lock().unwrap()["ressource"]["listeRessources"][0]["Etablissement"] = Value::Null;
     assert!(matches!(
         repo.home().await,

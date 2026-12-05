@@ -48,7 +48,11 @@ impl ChildIdentity {
             || child.reference.kind != Some(4)
             || child.reference.id.is_empty()
             || user.children.iter().any(|entry| {
-                entry.reference.label.trim() == self.name && Self::evidence(entry).is_none()
+                let name = entry.reference.label.trim();
+                let school = entry.school.as_ref().map(|school| school.label.trim());
+                Self::evidence(entry).is_none()
+                    && (name.is_empty() || name == self.name)
+                    && school.is_none_or(|school| school.is_empty() || school == self.school)
             })
             || user
                 .children
