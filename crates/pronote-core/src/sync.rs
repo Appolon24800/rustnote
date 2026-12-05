@@ -674,13 +674,20 @@ fn homework_changes(
     let (old, new) = unmatched(&before, &after, |old, new| unchanged(old, new));
     let mut old = old.into_iter().copied().collect();
     let mut new = new.into_iter().copied().collect::<Vec<_>>();
-    for (old, new) in pair_unique(&mut old, &mut new, same_homework_subject) {
+    let overlap = previous.from.max(current.from)..=previous.to.min(current.to);
+    let in_overlap = |task: &Homework| task.due.is_some_and(|date| overlap.contains(&date));
+    for (old, new) in pair_unique(&mut old, &mut new, |old, new| {
+        in_overlap(old)
+            && in_overlap(new)
+            && same_homework_subject(old, new)
+            && (old.due == new.due
+                || old.assigned.is_some_and(|assigned| Some(assigned) == new.assigned)
+                || (!old.description.blocks.is_empty() && old.description == new.description))
+    }) {
         homework_done_change(old, new, changes);
     }
     for task in &new {
-        if task.due.is_some_and(|date| {
-            (previous.from.max(current.from)..=previous.to.min(current.to)).contains(&date)
-        }) && task
+        if in_overlap(task) && task
             .assigned
             .is_some_and(|date| previous.from < date && date <= current.from)
             && !old.iter().any(|other| same_homework_subject(other, task))
@@ -1022,6 +1029,32 @@ mod tests {
             [Change::HomeworkUndone(second), Change::HomeworkDone(first)]
                 if second.reference.id == "second" && first.reference.id == "first"
         ));
+    }
+
+    #[test]
+    fn homework_does_not_pair_expiring_and_entering_assignments_across_logins() {
+        let task = |id, due: u32, done| {
+            parse::homework(&json!({"listeTAF": [{
+                "N": id, "matiere": {"L": "Music"}, "descriptif": "Practice",
+                "pourLe": format!("{due:02}/09/2026"), "TAFFait": done
+            }]}))
+            .remove(0)
+        };
+        let before = HomeworkObservation {
+            session: "first".into(),
+            from: date(1),
+            to: date(15),
+            items: vec![task("expires", 1, true)],
+        };
+        let after = HomeworkObservation {
+            session: "second".into(),
+            from: date(2),
+            to: date(16),
+            items: vec![task("enters", 16, false)],
+        };
+        let mut changes = Vec::new();
+        homework_changes(&before, &after, false, &mut changes);
+        assert!(changes.is_empty());
     }
 
     #[test]
