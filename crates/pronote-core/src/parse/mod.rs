@@ -79,6 +79,9 @@ fn unsigned(value: &Value) -> Option<u32> {
 
 fn number(value: &Value) -> Option<f64> {
     let value = typed(value);
+    if value.as_str().is_some_and(|text| text.trim().is_empty()) {
+        return None;
+    }
     let parsed = value
         .as_f64()
         .or_else(|| value.as_str()?.trim().replace(',', ".").parse().ok())
@@ -190,17 +193,9 @@ pub fn time(value: &Value) -> Option<NaiveTime> {
     result
 }
 
-/// Parses and preserves a grade string, including decimal commas and special codes.
-pub fn grade_value(value: &Value) -> Option<GradeValue> {
-    let value = typed(value);
-    let raw = if let Some(number) = value.as_number() {
-        number.to_string()
-    } else {
-        string(value)?
-    };
-    let text = raw.trim();
+fn grade_mark(text: &str) -> GradeMark {
     let code = text.strip_prefix('|').and_then(|code| code.parse().ok());
-    let value = match (code, text.to_lowercase().as_str()) {
+    match (code, text.to_lowercase().as_str()) {
         (Some(1), _) | (_, "abs" | "abs." | "absent") => GradeMark::Absent,
         (Some(2), _) | (_, "disp" | "disp." | "dispensé" | "dispense") => GradeMark::Exempt,
         (Some(3), _) | (_, "n.not" | "n.note" | "non noté" | "n.n.") => GradeMark::NotGraded,
@@ -217,8 +212,29 @@ pub fn grade_value(value: &Value) -> Option<GradeValue> {
             .ok()
             .filter(|number| number.is_finite())
             .map_or(GradeMark::Other, GradeMark::Number),
+    }
+}
+
+/// Parses and preserves a grade string, including decimal commas and special codes.
+pub fn grade_value(value: &Value) -> Option<GradeValue> {
+    let value = typed(value);
+    let raw = if let Some(number) = value.as_number() {
+        number.to_string()
+    } else {
+        string(value)?
     };
+    let value = grade_mark(raw.trim());
     Some(GradeValue { raw, value })
+}
+
+/// Maps a raw grade (`|1` to `|8`, textual aliases, or empty) to a stable
+/// localisation key, or returns the trimmed numeric or literal value otherwise.
+pub fn grade_label(raw: &str) -> GradeLabel {
+    let trimmed = raw.trim();
+    match grade_mark(trimmed).label_key() {
+        Some(key) => GradeLabel::Key(key),
+        None => GradeLabel::Value(trimmed.to_owned()),
+    }
 }
 
 /// Parses HTML text from either a string or a typed string.

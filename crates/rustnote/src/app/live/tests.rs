@@ -263,13 +263,13 @@ impl Instance {
         wire.key = next_key;
         let mut reply = json!({"id": name, "session": id, "no": no, "dataSec": {"data": payload}});
         if let Some(report) = report {
-            reply["RapportSaisie"] = report;
+            reply["dataSec"]["RapportSaisie"] = report;
         }
         MockReply::json(&reply)
     }
 
     /// The data of the answer, the key of the next stage and an optional
-    /// refusal report at the top level of the answer.
+    /// refusal report inside the decoded dataSec object.
     fn answer(
         &self,
         wire: &mut Wire,

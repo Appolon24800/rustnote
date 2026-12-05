@@ -16,7 +16,7 @@ use pronote_core::{
     accounts::{Account, AccountManager, Credential},
     api::PronoteApi,
     fixtures::FixtureApi,
-    repository::{PeriodSelection, Repository, WriteOutcome},
+    repository::{PeriodSelection, QuestionAnswer, Repository, SurveyAnswer, WriteOutcome},
 };
 use pronote_protocol::Space;
 use pronote_store::{Cache, SecretStore, SqliteCache};
@@ -163,6 +163,22 @@ enum Command {
     News,
     /// Mark a received news item read.
     MarkNewsRead { index: usize },
+    /// Answer one question of a received survey.
+    AnswerSurvey {
+        /// Zero-based index in the received news list.
+        index: usize,
+        /// Zero-based index of the question in the survey's details.
+        question: usize,
+        /// Free-text answer for a text question.
+        #[arg(long, conflicts_with_all = ["choice", "clear"])]
+        text: Option<String>,
+        /// One-based choice rank (repeat for multiple-choice questions).
+        #[arg(long, conflicts_with = "clear")]
+        choice: Vec<i64>,
+        /// Clear the answer (mark the question unanswered).
+        #[arg(long)]
+        clear: bool,
+    },
     /// Read discussion and message summaries.
     Discussions {
         #[arg(long)]
@@ -172,6 +188,24 @@ enum Command {
     Messages {
         /// Zero-based index in the discussions result.
         index: usize,
+    },
+    /// Reply to a discussion from the inbox.
+    ReplyDiscussion {
+        /// Zero-based index in the discussions result.
+        index: usize,
+        /// Plain-text reply body.
+        body: String,
+        /// Zero-based index in the discussion's reply actions.
+        #[arg(long)]
+        action: Option<usize>,
+    },
+    /// Mark a discussion read or unread.
+    SetDiscussionRead {
+        /// Zero-based index in the discussions result.
+        index: usize,
+        /// Pass this to mark the discussion unread.
+        #[arg(long)]
+        unread: bool,
     },
     /// Send a new message to a permitted staff contact.
     SendMessage {
@@ -382,7 +416,10 @@ fn requires_session(command: &Command) -> bool {
         Command::Sync { .. }
             | Command::SetHomeworkDone { .. }
             | Command::MarkNewsRead { .. }
+            | Command::AnswerSurvey { .. }
             | Command::SendMessage { .. }
+            | Command::ReplyDiscussion { .. }
+            | Command::SetDiscussionRead { .. }
             | Command::MessageRecipients
             | Command::LessonContent { .. }
             | Command::Messages { .. }
@@ -521,6 +558,52 @@ async fn run(cli: &Cli, repository: &Repository, manager: Option<&AccountManager
                 "refresh_error": refreshed.err().map(|error| error.to_string())}),
             )
         }
+        Command::AnswerSurvey {
+            index,
+            question,
+            text,
+            choice,
+            clear,
+        } => {
+            let answer = if *clear {
+                SurveyAnswer::NotAnswered
+            } else if let Some(text) = text {
+                SurveyAnswer::Text(text.clone())
+            } else if !choice.is_empty() {
+                SurveyAnswer::Choice(choice.clone())
+            } else {
+                bail!("pass --text, --choice, or --clear");
+            };
+            let news = repository.refresh_news().await?;
+            let item = news
+                .data
+                .modes
+                .iter()
+                .filter(|mode| mode.kind == Some(0))
+                .flat_map(|mode| &mode.items)
+                .nth(*index)
+                .context("news index is out of range")?;
+            let item = repository.news_detail(item).await?;
+            let component = item
+                .details
+                .as_ref()
+                .and_then(|details| details.components.get(*question))
+                .context("survey question index is out of range")?;
+            let outcome = repository
+                .answer_survey(
+                    &item,
+                    &[QuestionAnswer {
+                        question: component.reference.clone(),
+                        answer,
+                    }],
+                )
+                .await?;
+            let refreshed = repository.refresh_news().await;
+            print(
+                &serde_json::json!({"outcome": outcome, "news": refreshed.as_ref().ok(),
+                "refresh_error": refreshed.err().map(|error| error.to_string())}),
+            )
+        }
         Command::Discussions { unread } => print(&read!(discussions, refresh_discussions, *unread)),
         Command::Messages { index } => {
             let rows = repository.refresh_discussions(false).await?;
@@ -530,6 +613,50 @@ async fn run(cli: &Cli, repository: &Repository, manager: Option<&AccountManager
                 .get(*index)
                 .context("discussion index is out of range")?;
             print(&read!(messages, refresh_messages, discussion))
+        }
+        Command::ReplyDiscussion {
+            index,
+            body,
+            action,
+        } => {
+            let rows = repository.refresh_discussions(false).await?;
+            let discussion = rows
+                .data
+                .rows
+                .get(*index)
+                .context("discussion index is out of range")?;
+            let detail = repository.messages(discussion).await?.data;
+            let reply = detail
+                .reply_context
+                .as_ref()
+                .context("discussion cannot be replied to")?;
+            let button = match action {
+                Some(idx) => Some(
+                    detail
+                        .reply_actions
+                        .get(*idx)
+                        .context("reply action index is out of range")?,
+                ),
+                None => detail.reply_actions.first(),
+            };
+            let outcome = repository.reply_to_discussion(reply, button, body).await?;
+            print(
+                &serde_json::json!({"accepted": matches!(outcome, WriteOutcome::Accepted { .. }), "outcome": outcome}),
+            )
+        }
+        Command::SetDiscussionRead { index, unread } => {
+            let rows = repository.refresh_discussions(false).await?;
+            let discussion = rows
+                .data
+                .rows
+                .get(*index)
+                .context("discussion index is out of range")?;
+            let outcome = repository.set_discussion_read(discussion, !unread).await?;
+            let refreshed = repository.refresh_discussions(false).await;
+            print(
+                &serde_json::json!({"outcome": outcome, "discussions": refreshed.as_ref().ok(),
+                "refresh_error": refreshed.err().map(|error| error.to_string())}),
+            )
         }
         Command::SendMessage {
             staff,

@@ -1,6 +1,6 @@
 use chrono::{NaiveDate, NaiveTime};
 use pronote_core::{
-    model::GradeMark,
+    model::{GradeLabel, GradeMark},
     parse,
     text::{Block, RichText},
 };
@@ -292,4 +292,93 @@ fn plain_table_keeps_caption_style_and_spanning_columns() {
         panic!("expected heading text");
     };
     assert_eq!(runs[0].style.colour.as_deref(), Some("red"));
+}
+
+#[test]
+fn empty_numeric_strings_parse_as_none_without_error() {
+    let rows = parse::pillars(&json!({
+        "listePiliers": [
+            {"N": "p1", "scoreEleve": ""},
+            {"N": "p2", "scoreEleve": "  "},
+            {"N": "p3", "scoreEleve": "42"},
+            {"N": "p4", "scoreEleve": "12,5"},
+            {"N": "p5", "scoreEleve": 0.0}
+        ]
+    }));
+    assert_eq!(rows.len(), 5);
+    assert_eq!(rows[0].score, None);
+    assert_eq!(rows[1].score, None);
+    assert_eq!(rows[2].score, Some(42.0));
+    assert_eq!(rows[3].score, Some(12.5));
+    assert_eq!(rows[4].score, Some(0.0));
+}
+
+#[test]
+fn maps_grade_code_1_absent() {
+    assert_eq!(parse::grade_label("|1"), GradeLabel::Key("grade-absent"));
+    assert_eq!(
+        parse::grade_value(&json!({"_T": 10, "V": "|1"}))
+            .unwrap()
+            .label(),
+        GradeLabel::Key("grade-absent")
+    );
+}
+
+#[test]
+fn maps_grade_code_2_exempt() {
+    assert_eq!(parse::grade_label("|2"), GradeLabel::Key("grade-excused"));
+}
+
+#[test]
+fn maps_grade_code_3_not_graded() {
+    assert_eq!(parse::grade_label("|3"), GradeLabel::Key("grade-ungraded"));
+}
+
+#[test]
+fn maps_grade_code_4_unfit() {
+    assert_eq!(parse::grade_label("|4"), GradeLabel::Key("grade-unfit"));
+}
+
+#[test]
+fn maps_grade_code_5_not_returned() {
+    assert_eq!(
+        parse::grade_label("|5"),
+        GradeLabel::Key("grade-not-returned")
+    );
+}
+
+#[test]
+fn maps_grade_code_6_absent_zero() {
+    assert_eq!(
+        parse::grade_label("|6"),
+        GradeLabel::Key("grade-absent-zero")
+    );
+}
+
+#[test]
+fn maps_grade_code_7_not_returned_zero() {
+    assert_eq!(
+        parse::grade_label("|7"),
+        GradeLabel::Key("grade-not-returned-zero")
+    );
+}
+
+#[test]
+fn maps_grade_code_8_congratulations() {
+    assert_eq!(
+        parse::grade_label("|8"),
+        GradeLabel::Key("grade-congratulations")
+    );
+}
+
+#[test]
+fn maps_empty_and_numeric_grade_labels() {
+    assert_eq!(parse::grade_label(""), GradeLabel::Key("grade-missing"));
+    assert_eq!(parse::grade_label("   "), GradeLabel::Key("grade-missing"));
+    assert_eq!(
+        parse::grade_label(" 15,5 "),
+        GradeLabel::Value("15,5".into())
+    );
+    assert_eq!(parse::grade_label("19"), GradeLabel::Value("19".into()));
+    assert_eq!(parse::grade_label("|19"), GradeLabel::Value("|19".into()));
 }

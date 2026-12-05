@@ -838,8 +838,13 @@ fn protocol_error(error: Error) -> ProviderError {
         } => ProviderError::Offline,
         Error::AuthFailed(_) | Error::InvalidPin => ProviderError::WrongCredentials,
         Error::IpSuspended => ProviderError::Suspended,
-        Error::Refused(_) => ProviderError::Forbidden,
-        Error::Unsupported(_) | Error::PinRequired => ProviderError::Unsupported,
+        Error::Refused(_) | Error::WriteCancelled { .. } | Error::UnsafeDestination => {
+            ProviderError::Forbidden
+        }
+        Error::Unsupported(_)
+        | Error::PinRequired
+        | Error::DeviceRegistrationRequired
+        | Error::ReEnrollmentRequired => ProviderError::Unsupported,
         _ => ProviderError::Unavailable,
     }
 }
@@ -850,16 +855,19 @@ fn instance_error(error: Error) -> ProviderError {
             status: 301..=399 | 404 | 410,
             ..
         } => ProviderError::InstanceUnavailable,
-        Error::Protocol(_) => ProviderError::InstanceVersion,
+        Error::Protocol(_) | Error::MalformedReply { .. } => ProviderError::InstanceVersion,
         other => protocol_error(other),
     }
 }
 
 fn login_error(error: Error) -> ProviderError {
     match error {
-        Error::SessionExpired | Error::Crypto(_) | Error::Protocol(_) => {
-            ProviderError::InstanceVersion
-        }
+        Error::SessionExpired
+        | Error::ServerSessionExpired { .. }
+        | Error::Desynchronized { .. }
+        | Error::Crypto(_)
+        | Error::Protocol(_)
+        | Error::MalformedReply { .. } => ProviderError::InstanceVersion,
         Error::Refused(_) => ProviderError::WrongCredentials,
         other => protocol_error(other),
     }
@@ -881,8 +889,13 @@ fn repo_error_ref(error: &RepositoryError) -> ProviderError {
                 ..
             } => ProviderError::Offline,
             Error::IpSuspended => ProviderError::Suspended,
-            Error::Unsupported(_) => ProviderError::Unsupported,
-            Error::Refused(_) => ProviderError::Forbidden,
+            Error::Unsupported(_)
+            | Error::PinRequired
+            | Error::DeviceRegistrationRequired
+            | Error::ReEnrollmentRequired => ProviderError::Unsupported,
+            Error::Refused(_) | Error::WriteCancelled { .. } | Error::UnsafeDestination => {
+                ProviderError::Forbidden
+            }
             _ => ProviderError::Unavailable,
         },
         RepositoryError::Offline => ProviderError::Offline,
