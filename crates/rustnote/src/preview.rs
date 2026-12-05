@@ -142,8 +142,19 @@ impl Headless {
         }
     }
 
+    /// Resizes to a logical size. Call it before the first frame when no
+    /// `Shot` is captured, because a window without size cannot be drawn.
+    pub fn resize(&self, width: u32, height: u32) {
+        let physical = |v: u32| (v as f32 * self.scale_factor).round().max(1.0) as u32;
+        self.window
+            .set_size(PhysicalSize::new(physical(width), physical(height)));
+    }
+
     fn render(&self) -> (PhysicalSize, Vec<u8>) {
         let size = self.window.size();
+        if size.width == 0 || size.height == 0 {
+            return (size, Vec::new());
+        }
         let count = (size.width as usize) * (size.height as usize);
         let mut buffer = vec![Rgb565Pixel::from_rgb(0, 0, 0); count];
         self.window.draw_if_needed(|renderer| {
@@ -164,11 +175,7 @@ impl Headless {
 
     /// Resizes to the shot's logical size, settles, and writes `<dir>/<name>.png`.
     pub fn capture(&self, dir: &Path, shot: &Shot) -> anyhow::Result<()> {
-        let physical = |v: u32| (v as f32 * self.scale_factor).round() as u32;
-        self.window.set_size(PhysicalSize::new(
-            physical(shot.width),
-            physical(shot.height),
-        ));
+        self.resize(shot.width, shot.height);
         self.advance(shot.settle_ms);
         std::thread::sleep(Duration::from_millis(4));
         self.flush_events();
@@ -216,6 +223,10 @@ pub fn screenshot_live(dir: &Path) -> anyhow::Result<()> {
     let only = std::env::var("RUSTNOTE_PREVIEW_ONLY").ok();
     let headless = Headless::new(scale)?;
     let ui = headless.ui();
+    // Size the window before the controller projects restored data, so the
+    // first frames have the geometry of the captures.
+    let frame = Shot::new("home-live");
+    headless.resize(frame.width, frame.height);
     crate::app::boot(ui)?;
     let session = ui.global::<Session>();
     let backend = ui.global::<Backend>();
