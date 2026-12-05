@@ -1247,6 +1247,88 @@ impl Session {
         }
         Ok(response.body)
     }
+
+    /// URL that downloads a file published in this session: an attachment
+    /// (`ListePieceJointe` item, `{"N", "G", "L"}`) of a lesson, a homework
+    /// item or a message. `G` is `1` for a file and `0` for a stored link,
+    /// which the instance answers with its target. The reference travels
+    /// encrypted with the session key, so the URL is valid until the session
+    /// ends. Fetch it with [`Session::download`]. Cloud, kiosk and video
+    /// attachments (`G` 2 to 4) open through their own services and have no
+    /// download URL.
+    pub fn attachment_url(&self, attachment: &Value) -> Result<Url> {
+        /// A stored link: the path segment is the literal `link`.
+        const LINK: i64 = 0;
+        /// A file of the instance.
+        const FILE: i64 = 1;
+        let piece = typed::untyped(attachment);
+        let reference = piece
+            .get("N")
+            .and_then(Value::as_str)
+            .filter(|n| !n.is_empty())
+            .ok_or_else(|| Error::Protocol("the attachment has no reference".into()))?;
+        let name = match piece.get("G").and_then(Value::as_i64) {
+            Some(LINK) => "link".to_owned(),
+            Some(FILE) => {
+                decode_entities(piece.get("L").and_then(Value::as_str).unwrap_or_default())
+            }
+            Some(kind) => {
+                return Err(Error::Unsupported(format!(
+                    "attachments of kind {kind} have no download URL"
+                )))
+            }
+            None => return Err(Error::Protocol("the attachment has no kind".into())),
+        };
+        if name.is_empty() {
+            return Err(Error::Protocol("the attachment has no file name".into()));
+        }
+        // The compact JSON the official client encrypts, in its key order.
+        let json = format!(
+            "{{\"N\":{},\"Actif\":true}}",
+            serde_json::to_string(reference)
+                .map_err(|e| Error::Protocol(format!("cannot serialise the reference: {e}")))?
+        );
+        let token = hex_lower(&aes_encrypt(&self.key, &self.iv, json.as_bytes()));
+        let path = format!(
+            "FichiersExternes/{token}/{}?Session={}",
+            encode_segment(&name),
+            self.attributes.session_id
+        );
+        self.root
+            .join(&path)
+            .map_err(|e| Error::Protocol(format!("bad attachment URL: {e}")))
+    }
+}
+
+/// Removes the five HTML entities the official client removes from a file
+/// label before it builds the file URL.
+fn decode_entities(label: &str) -> String {
+    label
+        .replace("&lt;", "<")
+        .replace("&gt;", ">")
+        .replace("&quot;", "\"")
+        .replace("&#039;", "'")
+        .replace("&amp;", "&")
+}
+
+/// Percent-encodes `text` as one URL path segment: letters, digits and
+/// `-._~` stay, every other byte of its UTF-8 form travels as `%XX`.
+fn encode_segment(text: &str) -> String {
+    const HEX: &[u8; 16] = b"0123456789ABCDEF";
+    let mut out = String::with_capacity(text.len());
+    for byte in text.bytes() {
+        match byte {
+            b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'-' | b'.' | b'_' | b'~' => {
+                out.push(byte as char)
+            }
+            other => {
+                out.push('%');
+                out.push(HEX[(other >> 4) as usize] as char);
+                out.push(HEX[(other & 0xf) as usize] as char);
+            }
+        }
+    }
+    out
 }
 
 #[cfg(test)]
@@ -2561,6 +2643,74 @@ mod tests {
             .unwrap_err();
         assert!(matches!(error, Error::Http { status: 404, .. }));
         assert!(session.download("http://[::1").await.is_err());
+    }
+
+    #[tokio::test]
+    async fn attachment_urls_encrypt_the_reference_with_the_session_key() {
+        let fake = Fake::new("", false, false);
+        let transport = new_transport();
+        let session = logged(&fake, &transport).await;
+        let (key, iv) = fake.state(|s| (s.key, s.iv));
+        let token = |json: &str| hex_lower(&aes_encrypt(&key, &iv, json.as_bytes()));
+        // A typed element, as the lesson log lists its attachments.
+        let file = json!({"_T": 24, "V": {
+            "N": "37#pj", "G": 1, "L": "Devoir &amp; cours &#039;1&#039;.pdf", "estUnLienInterne": false
+        }});
+        let url = session.attachment_url(&file).unwrap();
+        assert_eq!(
+            url.as_str(),
+            format!(
+                "https://inst.test/pronote/FichiersExternes/{}/Devoir%20%26%20cours%20%271%27.pdf?Session=1001",
+                token(r#"{"N":"37#pj","Actif":true}"#)
+            )
+        );
+        // Non-ASCII names travel as UTF-8.
+        let file = json!({"N": "37#pj", "G": 1, "L": "Éléve_2.pdf"});
+        assert!(session
+            .attachment_url(&file)
+            .unwrap()
+            .path()
+            .ends_with("/%C3%89l%C3%A9ve_2.pdf"));
+        // A stored link asks for the literal `link` segment.
+        let link = json!({"N": "37#lnk", "G": 0, "L": "https://x.test/a"});
+        assert_eq!(
+            session.attachment_url(&link).unwrap().as_str(),
+            format!(
+                "https://inst.test/pronote/FichiersExternes/{}/link?Session=1001",
+                token(r#"{"N":"37#lnk","Actif":true}"#)
+            )
+        );
+        // What cannot be downloaded is reported, not guessed.
+        let cloud = json!({"N": "37#c", "G": 2, "L": "x"});
+        assert!(matches!(
+            session.attachment_url(&cloud),
+            Err(Error::Unsupported(_))
+        ));
+        assert_eq!(
+            session.attachment_url(&json!({"G": 1, "L": "x"})),
+            Err(Error::Protocol("the attachment has no reference".into()))
+        );
+        assert_eq!(
+            session.attachment_url(&json!({"N": "37#x", "L": "x"})),
+            Err(Error::Protocol("the attachment has no kind".into()))
+        );
+        assert_eq!(
+            session.attachment_url(&json!({"N": "37#x", "G": 1})),
+            Err(Error::Protocol("the attachment has no file name".into()))
+        );
+        // The file is an ordinary GET of the transport: no request number
+        // is spent on it.
+        transport.route_url(
+            "FichiersExternes/",
+            MockReply::status(200)
+                .with_header("Content-Type", "application/pdf")
+                .with_body("%PDF-1.4"),
+        );
+        let file = json!({"N": "37#pj", "G": 1, "L": "Devoir &amp; cours &#039;1&#039;.pdf"});
+        let url = session.attachment_url(&file).unwrap();
+        assert_eq!(session.download(url.as_str()).await.unwrap(), b"%PDF-1.4");
+        assert_eq!(transport.requests().last().unwrap().url, url);
+        assert_eq!(fake.state(|s| s.order), 9);
     }
 
     #[test]
