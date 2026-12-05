@@ -1311,6 +1311,7 @@ pub fn page(ui: &App, state: &State, data: &SchoolData) {
                         ("dessert", &item.dessert),
                     ]
                     .into_iter()
+                    .filter(|(_, name)| !name.is_empty())
                     .map(|(key, name)| {
                         group(
                             entry(

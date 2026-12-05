@@ -507,22 +507,25 @@ pub(super) fn news(rows: Vec<core::NewsItem>) -> Vec<Information> {
 pub(super) fn menus(rows: Vec<core::MenuDay>) -> Vec<Menu> {
     rows.into_iter()
         .filter_map(|row| {
-            let mut courses = row.meals.iter().flat_map(|meal| &meal.courses);
-            let mut course = || {
-                courses
-                    .next()
-                    .map(|row| labels(row.foods.iter().map(|food| &food.reference)))
-                    .unwrap_or_default()
+            let meal = row
+                .meals
+                .iter()
+                .find(|meal| meal.reference.kind == Some(0))
+                .or_else(|| row.meals.first())?;
+            let course = |kinds: &[i64]| {
+                labels(
+                    meal.courses
+                        .iter()
+                        .filter(|row| row.kind.is_some_and(|kind| kinds.contains(&kind)))
+                        .flat_map(|row| row.foods.iter().map(|food| &food.reference)),
+                )
             };
             Some(Menu {
                 date: row.date?,
-                starter: course(),
-                main: course(),
-                side: course(),
-                dessert: courses
-                    .map(|row| labels(row.foods.iter().map(|food| &food.reference)))
-                    .collect::<Vec<_>>()
-                    .join(" · "),
+                starter: course(&[0]),
+                main: course(&[1]),
+                side: course(&[2, 3]),
+                dessert: course(&[5, 4]),
                 vegetarian: false,
             })
         })

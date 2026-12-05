@@ -276,7 +276,15 @@ impl LiveProvider {
             Session::open(config).await
         }
         .map_err(instance_error)?;
-        if session.attributes().space != account.space.mobile_genre() {
+        let major = session
+            .params()
+            .version
+            .as_deref()
+            .and_then(|version| version.split('.').next())
+            .and_then(|major| major.parse::<u32>().ok());
+        if session.attributes().space != account.space.mobile_genre()
+            || major.is_some_and(|version| version < 2026)
+        {
             return Err(ProviderError::InstanceVersion);
         }
         let clock = SchoolClock::from_instance(session.params(), Instant::now());
@@ -529,6 +537,9 @@ impl LiveProvider {
         pin: String,
         remember: bool,
     ) -> Result<ClientInfo, ProviderError> {
+        if text.len() > 8192 || pin.len() != 4 || !pin.bytes().all(|byte| byte.is_ascii_digit()) {
+            return Err(ProviderError::InvalidCode);
+        }
         let qr: QrCode = serde_json::from_str(&text).map_err(|_| ProviderError::InvalidCode)?;
         let url = parse_address(&qr.url)?;
         let space = url
@@ -538,6 +549,12 @@ impl LiveProvider {
             .filter(|space| matches!(space, Space::Student | Space::Parent))
             .ok_or(ProviderError::InstanceVersion)?;
         let (login, jeton) = decrypt_qr_code(&qr, &pin).map_err(|_| ProviderError::InvalidCode)?;
+        if login.trim().is_empty()
+            || jeton.trim().is_empty()
+            || login.chars().chain(jeton.chars()).any(char::is_control)
+        {
+            return Err(ProviderError::InvalidCode);
+        }
         let stores = self.stores().await?;
         let app_uuid = blocking({
             let this = self.clone();
