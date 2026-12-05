@@ -558,50 +558,74 @@ fn homework_changes(
     same_session: bool,
     changes: &mut Vec<Change>,
 ) {
-    let (old, new) = unmatched(&previous.items, &current.items, |old, new| {
-        subject_label(&old.subject) == subject_label(&new.subject)
+    let unchanged = |old: &Homework, new: &Homework| {
+        same_homework_subject(old, new)
             && old.due == new.due
             && old.assigned == new.assigned
             && old.description == new.description
             && old.done == new.done
-    });
+    };
+    let mut before = previous.items.iter().collect::<Vec<_>>();
+    let mut after = current.items.iter().collect::<Vec<_>>();
+    if same_session {
+        let pairs = pair_unique(&mut before, &mut after, |old, new| {
+            same_reference(&old.reference, &new.reference)
+        });
+        for (old, new) in pairs {
+            homework_done_change(old, new, changes);
+        }
+    }
+    let (old, new) = unmatched(&before, &after, |old, new| unchanged(old, new));
+    let mut old = old.into_iter().copied().collect();
+    let mut new = new.into_iter().copied().collect::<Vec<_>>();
+    for (old, new) in pair_unique(&mut old, &mut new, same_homework_subject) {
+        homework_done_change(old, new, changes);
+    }
     for task in &new {
-        let similar = |old: &Homework, new: &Homework| {
-            let subject = subject_label(&old.subject);
-            subject.is_some()
-                && subject == subject_label(&new.subject)
-                && labels(old.teachers.iter().map(|teacher| &teacher.reference))
-                    == labels(new.teachers.iter().map(|teacher| &teacher.reference))
-        };
-        let reference_match = same_session
-            .then(|| {
-                unique(&old, |other| {
-                    same_reference(&other.reference, &task.reference)
-                })
-            })
-            .flatten();
-        let match_by_subject = unique(&old, |other| similar(other, task))
-            .filter(|other| unique(&new, |candidate| similar(other, candidate)).is_some());
-        if let Some(previous) = reference_match.or(match_by_subject) {
-            if let (Some(was_done), Some(done)) = (previous.done, task.done) {
-                if was_done != done {
-                    changes.push(if done {
-                        Change::HomeworkDone(Box::new((*task).clone()))
-                    } else {
-                        Change::HomeworkUndone(Box::new((*task).clone()))
-                    });
-                }
-            }
-        } else if task.due.is_some_and(|date| {
+        if task.due.is_some_and(|date| {
             (previous.from.max(current.from)..=previous.to.min(current.to)).contains(&date)
         }) && task
             .assigned
             .is_some_and(|date| previous.from < date && date <= current.from)
-            && !old.iter().any(|other| similar(other, task))
+            && !old.iter().any(|other| same_homework_subject(other, task))
         {
             changes.push(Change::NewHomework(Box::new((*task).clone())));
         }
     }
+}
+
+fn same_homework_subject(old: &Homework, new: &Homework) -> bool {
+    let subject = subject_label(&old.subject);
+    subject.is_some_and(|name| !name.is_empty() && Some(name) == subject_label(&new.subject))
+        && labels(old.teachers.iter().map(|teacher| &teacher.reference))
+            == labels(new.teachers.iter().map(|teacher| &teacher.reference))
+}
+
+fn homework_done_change(old: &Homework, new: &Homework, changes: &mut Vec<Change>) {
+    match (old.done, new.done) {
+        (Some(false), Some(true)) => changes.push(Change::HomeworkDone(Box::new(new.clone()))),
+        (Some(true), Some(false)) => changes.push(Change::HomeworkUndone(Box::new(new.clone()))),
+        _ => {}
+    }
+}
+
+// Evaluate all candidates before consuming any pair. Otherwise accepting a
+// match can turn an ambiguous candidate into a seemingly unique one.
+fn pair_unique<'old, 'new, T>(
+    before: &mut Vec<&'old T>,
+    after: &mut Vec<&'new T>,
+    matches: impl Fn(&T, &T) -> bool,
+) -> Vec<(&'old T, &'new T)> {
+    let pairs = after
+        .iter()
+        .filter_map(|&new| {
+            let old = unique(before, |old| matches(old, new))?;
+            unique(after, |new| matches(old, new)).map(|_| (old, new))
+        })
+        .collect::<Vec<_>>();
+    before.retain(|old| !pairs.iter().any(|(paired, _)| std::ptr::eq(*old, *paired)));
+    after.retain(|new| !pairs.iter().any(|(_, paired)| std::ptr::eq(*new, *paired)));
+    pairs
 }
 
 fn unique<'a, T>(items: &[&'a T], matching: impl Fn(&T) -> bool) -> Option<&'a T> {
@@ -856,6 +880,32 @@ mod tests {
         edited.items[1].description = crate::text::RichText::from_plain("Updated instructions");
         homework_changes(&current, &edited, false, &mut changes);
         assert!(matches!(changes.as_slice(), [Change::HomeworkUndone(_)]));
+    }
+
+    #[test]
+    fn homework_reference_wins_when_equal_rows_exchange_done_states() {
+        let task = |id, done| {
+            parse::homework(&json!({"listeTAF": [{
+                "N": id, "matiere": {"L": "Music"}, "pourLe": "09/09/2026",
+                "donneLe": "02/09/2026", "descriptif": "Practice", "TAFFait": done
+            }]}))
+            .remove(0)
+        };
+        let observation = |items| HomeworkObservation {
+            session: "same".into(),
+            from: date(2),
+            to: date(16),
+            items,
+        };
+        let before = observation(vec![task("first", false), task("second", true)]);
+        let after = observation(vec![task("second", false), task("first", true)]);
+        let mut changes = Vec::new();
+        homework_changes(&before, &after, true, &mut changes);
+        assert!(matches!(
+            changes.as_slice(),
+            [Change::HomeworkUndone(second), Change::HomeworkDone(first)]
+                if second.reference.id == "second" && first.reference.id == "first"
+        ));
     }
 
     fn lesson(id: &str, when: &str) -> Lesson {
