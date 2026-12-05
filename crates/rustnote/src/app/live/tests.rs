@@ -3,7 +3,7 @@
 //! live provider. Nothing here opens a network connection.
 
 use std::{
-    collections::HashMap,
+    collections::{HashMap, HashSet},
     future::Future,
     path::{Path, PathBuf},
     sync::{
@@ -67,7 +67,7 @@ struct Lines {
 }
 
 /// One write as the instance received it.
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, PartialEq)]
 struct Write {
     function: String,
     tab: u64,
@@ -175,12 +175,26 @@ struct Instance {
     done: Mutex<HashMap<String, bool>>,
     /// Read state by news reference.
     read: Mutex<HashMap<String, bool>>,
+    /// The rank each answer gave a question, by survey and question.
+    answers: Mutex<HashMap<(String, String), i64>>,
     /// Answer the next homework or news write with a refusal report.
     refuse: AtomicBool,
     /// Answer a sent message with a list of disabled recipients.
     block: AtomicBool,
     /// Serve an assignment the student can mark done inside the homework window.
     window_work: AtomicBool,
+    /// Serve a received survey, without its questions, in the student news.
+    survey: AtomicBool,
+    /// Serve a discussion that takes replies in the student inbox.
+    thread: AtomicBool,
+    /// Publish the right to messaging in the user parameters.
+    messaging: AtomicBool,
+    /// Leave the message a reply names out of the messages of the discussion.
+    no_reply_context: AtomicBool,
+    /// Possessions the read-state writes marked read.
+    threads_read: Mutex<HashSet<String>>,
+    /// The replies sent to the discussion, as its messages list them.
+    replies: Mutex<Vec<Value>>,
     qr_logins: AtomicUsize,
 }
 
@@ -197,9 +211,16 @@ impl Instance {
             writes: Mutex::new(Vec::new()),
             done: Mutex::new(HashMap::new()),
             read: Mutex::new(HashMap::new()),
+            answers: Mutex::new(HashMap::new()),
             refuse: AtomicBool::new(false),
             block: AtomicBool::new(false),
             window_work: AtomicBool::new(false),
+            survey: AtomicBool::new(false),
+            thread: AtomicBool::new(false),
+            messaging: AtomicBool::new(true),
+            no_reply_context: AtomicBool::new(false),
+            threads_read: Mutex::new(HashSet::new()),
+            replies: Mutex::new(Vec::new()),
             qr_logins: AtomicUsize::new(0),
         }
     }
@@ -431,7 +452,53 @@ impl Instance {
                 wire.key,
                 None,
             ),
-            "SaisieTAFFaitEleve" | "SaisieActualites" => {
+            "ListeMessages" if self.thread.load(Ordering::SeqCst) => {
+                // A discussion is read without marking it read: its read
+                // state is a write of its own.
+                assert_eq!(data["marquerCommeLu"], false);
+                let mut listed = vec![thread_message(
+                    "Bonjour, la sortie au musée est confirmée.",
+                    false,
+                )];
+                listed.extend(self.replies.lock().unwrap().iter().cloned());
+                let mut messages = json!({
+                    "listeMessages": {"_T": 24, "V": listed},
+                    "nbPossessionsMessage": 1,
+                });
+                if !self.no_reply_context.load(Ordering::SeqCst) {
+                    messages["messagePourReponse"] = json!({
+                        "_T": 24, "V": {"N": THREAD_MESSAGE, "G": 0, "nbDestinataires": 1}
+                    });
+                }
+                (messages, wire.key, None)
+            }
+            "PageActualites" if data["genreRequeteActualite"] == 1 => {
+                // The detail of an item carries its text, and the questions of
+                // its survey with the answers given so far; the list leaves
+                // them out.
+                assert_eq!(data["modeAffActu"], 0);
+                let questions = match data["actualite"]["N"].as_str().unwrap() {
+                    "70#fixture-news" => json!({"_T": 24, "V": [
+                        {"N": "question", "genreReponse": 0, "texte": "<p>Rendez-vous à 8 h au CDI.</p>"}
+                    ]}),
+                    "70#fixture-survey" => {
+                        let answered = self
+                            .answers
+                            .lock()
+                            .unwrap()
+                            .get(&("70#fixture-survey".into(), "fixture-question".into()))
+                            .copied();
+                        survey_questions(answered)
+                    }
+                    other => panic!("no detail for {other}"),
+                };
+                (
+                    json!({"genreRequeteActualite": 1, "detailsActualite": {"listeQuestions": questions}}),
+                    wire.key,
+                    None,
+                )
+            }
+            "SaisieTAFFaitEleve" | "SaisieActualites" | "SaisieAccueil" => {
                 let refused = self.refuse.load(Ordering::SeqCst);
                 if !refused {
                     self.remember(name, data);
@@ -444,6 +511,10 @@ impl Instance {
                     tab: signature["onglet"].as_u64().unwrap(),
                     data: data.clone(),
                 });
+                // The instance keeps the state an acknowledged write gave the thread.
+                if !self.block.load(Ordering::SeqCst) {
+                    self.keep_thread_state(data);
+                }
                 // The instance reports disabled recipients inside the data.
                 let payload = if self.block.load(Ordering::SeqCst) {
                     json!({"RapportSaisie": {"listeMessagesDesactivation": [
@@ -476,6 +547,23 @@ impl Instance {
         }
     }
 
+    /// Keeps the read state a write gave the discussion it names, and the
+    /// reply it sent to it.
+    fn keep_thread_state(&self, data: &Value) {
+        if data["commande"] == "pourLu" && data["lu"] == true {
+            let mut read = self.threads_read.lock().unwrap();
+            for possession in data["listePossessionsMessages"].as_array().unwrap() {
+                read.insert(possession["N"].as_str().unwrap().to_owned());
+            }
+        }
+        if let Some(body) = data["contenu"].as_str() {
+            if data["messagePourReponse"].is_object() {
+                let mut replies = self.replies.lock().unwrap();
+                replies.push(thread_message(body, true));
+            }
+        }
+    }
+
     /// Keeps the state an acknowledged write gave its records.
     fn remember(&self, name: &str, data: &Value) {
         if name == "SaisieTAFFaitEleve" {
@@ -486,14 +574,31 @@ impl Instance {
                     row["TAFFait"].as_bool().unwrap(),
                 );
             }
-        } else {
-            let mut read = self.read.lock().unwrap();
+            return;
+        }
+        if name == "SaisieAccueil" {
+            let mut answers = self.answers.lock().unwrap();
             for row in data["listeActualites"].as_array().unwrap() {
-                read.insert(
-                    row["N"].as_str().unwrap().to_owned(),
-                    row["lue"].as_bool().unwrap(),
-                );
+                for question in row["listeQuestions"].as_array().unwrap() {
+                    let Some(rank) = rank(&question["reponse"]["valeurReponse"]) else {
+                        continue;
+                    };
+                    answers.insert(
+                        (
+                            row["N"].as_str().unwrap().to_owned(),
+                            question["N"].as_str().unwrap().to_owned(),
+                        ),
+                        rank,
+                    );
+                }
             }
+        }
+        let mut read = self.read.lock().unwrap();
+        for row in data["listeActualites"].as_array().unwrap() {
+            read.insert(
+                row["N"].as_str().unwrap().to_owned(),
+                row["lue"].as_bool().unwrap(),
+            );
         }
     }
 
@@ -552,6 +657,7 @@ impl Instance {
             // second a distinct label so core can validate both identities.
             user["ressource"]["listeRessources"][1]["L"] = json!("Second student");
         }
+        user["autorisations"]["AvecDiscussion"] = json!(self.messaging.load(Ordering::SeqCst));
         user
     }
 
@@ -655,8 +761,28 @@ impl Instance {
                 hand_toggleable(&mut value["travailAFaire"]["listeTAF"]["V"][0]);
                 Some(&mut value["travailAFaire"]["listeTAF"]["V"])
             }
+            "ListeMessagerie_student" if self.thread.load(Ordering::SeqCst) => {
+                let mut row = discussion_row();
+                let read = self.threads_read.lock().unwrap();
+                let read = row["listePossessionsMessages"]["V"]
+                    .as_array()
+                    .unwrap()
+                    .iter()
+                    .all(|possession| read.contains(possession["N"].as_str().unwrap()));
+                if read {
+                    row["nbNonLus"] = json!(0);
+                    row["lu"] = json!(true);
+                }
+                value["listeMessagerie"]["V"] = json!([row]);
+                value["messagerieDesactivee"] = json!(false);
+                None
+            }
             "PageActualites_student" => {
-                value["listeModesAff"][0]["listeActualites"] = json!({"_T": 24, "V": [news_row()]});
+                let mut items = vec![news_row()];
+                if self.survey.load(Ordering::SeqCst) {
+                    items.push(survey_row());
+                }
+                value["listeModesAff"][0]["listeActualites"] = json!({"_T": 24, "V": items});
                 Some(&mut value["listeModesAff"][0]["listeActualites"]["V"])
             }
             _ => None,
@@ -771,6 +897,95 @@ fn news_row() -> Value {
     })
 }
 
+/// A received survey. As on an instance, the list names it without its
+/// questions: those come with its detail, as `survey_questions` writes them.
+fn survey_row() -> Value {
+    json!({
+        "N": "70#fixture-survey", "G": 0, "L": "Sortie au musée", "estSondage": true,
+        "dateDebut": {"_T": 7, "V": "18/09/2026 08:00:00"},
+        "informationListeContenu": {"_T": 21, "V": "<p>Choisissez le créneau de visite.</p>"},
+        "elmauteur": "M. PROFESSEUR M.",
+        "genrePublic": 0,
+        "public": {"_T": 24, "V": {"N": "audience"}}
+    })
+}
+
+/// The question of the survey: one choice among three slots, answered with
+/// the rank of the chosen slot when the account answered it.
+fn survey_questions(answered: Option<i64>) -> Value {
+    let mut reponse = json!({"N": "fixture-answer", "avecReponse": false});
+    if let Some(rank) = answered {
+        reponse["avecReponse"] = json!(true);
+        reponse["valeurReponse"] = json!({"_T": 26, "V": format!("[{rank}]")});
+    }
+    json!({"_T": 24, "V": [{
+        "N": "fixture-question", "G": 0, "titre": "Créneau",
+        "texte": "Quel créneau préférez-vous ?", "genreReponse": 2,
+        "listeChoix": {"_T": 24, "V": [
+            {"N": "slot-1", "L": "Lundi 10 h"},
+            {"N": "slot-2", "L": "Mardi 14 h"},
+            {"N": "slot-3", "L": "Vendredi 9 h"}
+        ]},
+        "reponse": reponse
+    }]})
+}
+
+/// The rank a choice answer names, out of the set of numbers a client sends.
+fn rank(value: &Value) -> Option<i64> {
+    let value = pronote_core::parse::typed(value);
+    match value {
+        Value::Array(items) => items.first()?.as_i64(),
+        Value::String(text) => text
+            .trim_matches(|character| character == '[' || character == ']')
+            .split("..")
+            .next()?
+            .parse()
+            .ok(),
+        Value::Number(_) => value.as_i64(),
+        _ => None,
+    }
+}
+
+/// The message of the discussion that a reply names.
+const THREAD_MESSAGE: &str = "85#fixture-message";
+
+/// A discussion of the student inbox that takes replies and holds a message
+/// not read yet. As on the instance captured, its reference is the
+/// placeholder every discussion shares: its possessions tell it apart.
+fn discussion_row() -> Value {
+    json!({
+        "N": "0",
+        "estUneDiscussion": true,
+        "nombreMessages": 1,
+        "objet": "Sortie au musée",
+        "listePossessionsMessages": {"_T": 24, "V": [{"N": "108#fixture-possession"}]},
+        "avecReponse": true,
+        "messagePourParticipants": {"_T": 24, "V": {"N": "85#fixture-participants"}},
+        "initiateur": "M. PROFESSEUR M.",
+        "dernierPossessionMessage": {"_T": 24, "V": {"N": "108#fixture-possession"}},
+        "messageFenetre": {"_T": 24, "V": {"N": THREAD_MESSAGE, "G": 0}},
+        "nbNonLus": 1,
+        "public": "M. PROFESSEUR M.",
+        "libelleDate": "21/09/26",
+        "estNonPossede": false,
+        "profondeur": 0
+    })
+}
+
+/// A message of the discussion: `mine` tells whether the student sent it.
+fn thread_message(text: &str, mine: bool) -> Value {
+    json!({
+        "N": if mine { "85#fixture-reply" } else { THREAD_MESSAGE },
+        "contenu": text,
+        "estHTML": false,
+        "libelleDate": "lun. 21/09/26 10h00",
+        "date": {"_T": 7, "V": "21/09/2026 10:00:00"},
+        "estUnAparte": false,
+        "emetteur": mine,
+        "public_gauche": if mine { "Fixture text" } else { "M. PROFESSEUR M." }
+    })
+}
+
 /// A QR code as PRONOTE prints it: both fields sealed with the four-digit code.
 fn qr_code(with_login_page: bool) -> String {
     let seal = |text: &str| {
@@ -823,6 +1038,55 @@ fn provider(
     let provider = LiveProvider::new(services.clone(), false, move || Ok(transport.clone()));
     assert!(provider.0.stores.set(Ok(stores)).is_ok());
     Arc::new(provider)
+}
+
+/// A controller on a student account of the replayed instance, with the
+/// provider it reads and the scope of the student.
+struct Student {
+    screen: Screen,
+    online: Arc<LiveProvider>,
+    scope: Scope,
+}
+
+/// Boots a controller on a student account of the replayed instance. The
+/// account is saved beforehand, and the start opens `route` in its scope.
+fn student_screen(
+    instance: &Arc<Instance>,
+    services: &Arc<RecordingServices>,
+    runtime: &tokio::runtime::Runtime,
+    route: SchoolRoute,
+) -> Student {
+    let stores = isolated_stores();
+    let online = provider(instance.transport(), services, stores.clone());
+    let account = call(runtime, async {
+        stores
+            .accounts
+            .add(
+                Account::new("Fixture text", Space::Student, ADDRESS, "demo"),
+                &Credential::Password(PASSWORD.into()),
+            )
+            .unwrap()
+    });
+    call(
+        runtime,
+        online.save_startup(Startup {
+            account: Some(account.id.clone()),
+            child: Some("student".into()),
+            route: Some(route),
+            language: Some("fr".into()),
+            ..Startup::default()
+        }),
+    )
+    .unwrap();
+    let screen = Screen::boot(online.clone(), None);
+    Student {
+        screen,
+        online,
+        scope: Scope {
+            account: account.id,
+            child: "student".into(),
+        },
+    }
 }
 
 /// A controller booted with a provider.
@@ -1069,7 +1333,23 @@ pub(in crate::app) fn production_student_records_writes_and_routes(
         // Desktop services report no system bars.
         assert_eq!((ui.get_safe_top(), ui.get_safe_bottom()), (0.0, 0.0));
         assert!(session.get_can_send() && session.get_can_mark_homework());
-        assert!(!online.can_reply(), "the repository has no reply command");
+        assert!(
+            online.can_reply(),
+            "the repository answers a discussion from its messages"
+        );
+        let access = &call(&runtime, online.accounts()).unwrap().data[0].children[0].access;
+        assert_eq!(
+            access.writes,
+            [
+                WriteKind::Homework,
+                WriteKind::ReadThread,
+                WriteKind::ReadNews,
+                WriteKind::Vote,
+                WriteKind::Send,
+            ]
+            .into_iter()
+            .collect()
+        );
         // A remembered account schedules the background sync.
         assert_eq!(
             *services.scheduled.lock().unwrap(),
@@ -1568,6 +1848,497 @@ fn a_long_download_name_is_cut_and_keeps_its_extension() {
     let kept = cache_name(&accented);
     assert!(kept.len() <= 255 && kept.ends_with(".pdf"), "{kept}");
     assert_eq!(cache_name(&"x".repeat(300)).len(), 255);
+}
+
+/// A row of a detail as the replays compare it.
+#[derive(Clone, Debug, Default, PartialEq)]
+struct Row {
+    group: String,
+    title: String,
+    subtitle: String,
+    tag: String,
+    id: String,
+    outgoing: bool,
+}
+
+impl Row {
+    fn new(group: &str, title: &str, subtitle: &str, tag: &str, id: &str) -> Self {
+        Self {
+            group: group.into(),
+            title: title.into(),
+            subtitle: subtitle.into(),
+            tag: tag.into(),
+            id: id.into(),
+            outgoing: false,
+        }
+    }
+}
+
+/// The rows of the open detail.
+fn rows(screen: &Screen) -> Vec<Row> {
+    screen
+        .ui
+        .global::<UiSession>()
+        .get_detail()
+        .rows
+        .iter()
+        .map(|row| Row {
+            group: row.group.to_string(),
+            title: row.title.to_string(),
+            subtitle: row.subtitle.to_string(),
+            tag: row.tag.to_string(),
+            id: row.id.to_string(),
+            outgoing: row.outgoing,
+        })
+        .collect()
+}
+
+/// What the open article shows: its introduction, its paragraphs and its rows.
+fn article(screen: &Screen) -> (String, String, Vec<Row>) {
+    let detail = screen.ui.global::<UiSession>().get_detail();
+    (
+        detail.lead.to_string(),
+        detail.body.to_string(),
+        rows(screen),
+    )
+}
+
+/// The answer the interface sends for the second slot of the survey.
+fn survey_answer(rank: i64) -> Write {
+    Write {
+        function: "SaisieAccueil".into(),
+        tab: 7,
+        data: json!({"listeActualites": [{
+            "N": "70#fixture-survey", "G": 0, "L": "Sortie au musée", "E": 2,
+            "genrePublic": 0, "public": {"_T": 24, "V": {"N": "audience"}}, "lue": true,
+            "listeQuestions": [{
+                "N": "fixture-question", "G": 0, "E": 2, "genreReponse": 2,
+                "reponse": {
+                    "N": "fixture-answer", "avecReponse": true,
+                    "valeurReponse": {"_T": 26, "V": format!("[{rank}]")}
+                }
+            }]
+        }]}),
+    }
+}
+
+/// Replays a student account whose news page holds a survey. As on an
+/// instance, the list names the survey without its questions: the live read
+/// asks for its detail, from the server and again from a page read out of the
+/// cache, and the interface shows the question it can answer. Choosing an
+/// option sends the answer the data layer builds, which acknowledges the
+/// survey, and the page read again shows the answer saved.
+pub(in crate::app) fn production_survey_shows_its_question_and_takes_an_answer(
+    headless: &Headless,
+) {
+    let instance = Arc::new(Instance::new());
+    instance.survey.store(true, Ordering::SeqCst);
+    let services = Arc::new(RecordingServices::default());
+    let runtime = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .unwrap();
+    let student = student_screen(&instance, &services, &runtime, SchoolRoute::News(None));
+    let screen = &student.screen;
+    let ui = &screen.ui;
+    let backend = ui.global::<Backend>();
+    let opened =
+        |view: &Screen| view.ui.global::<UiSession>().get_detail_page() == DetailKind::Article;
+    screen.settle(headless, |view| {
+        view.destination() == "news" && view.records().len() == 2
+    });
+    let mut listed = screen.records();
+    let survey = listed.remove(1);
+    let news = listed.remove(0);
+    assert_eq!(news.tag, text("unread"));
+    assert_eq!(survey.tag, text("survey"));
+    assert!(survey.highlighted, "the survey is not answered yet");
+    let survey = survey.id;
+    let questions = (
+        "Choisissez le créneau de visite.".to_owned(),
+        "Quel créneau préférez-vous ?".to_owned(),
+        vec![
+            Row::new(&text("survey"), "Créneau", &text("survey-hint"), "", ""),
+            Row::new("", "Lundi 10 h", "", "", "vote-0"),
+            Row::new("", "Mardi 14 h", "", "", "vote-1"),
+            Row::new("", "Vendredi 9 h", "", "", "vote-2"),
+        ],
+    );
+    let mut saved = questions.2.clone();
+    saved[2].tag = text("selected");
+
+    // A survey is acknowledged by its answers, never by opening it.
+    backend.invoke_action("row".into(), survey.clone());
+    screen.settle(headless, opened);
+    assert_eq!(article(screen), questions);
+    assert!(instance.writes("SaisieActualites").is_empty());
+    assert!(screen.snackbar().is_empty());
+
+    // A refused answer leaves the survey as it was.
+    instance.refuse.store(true, Ordering::SeqCst);
+    backend.invoke_action("detail-row".into(), "vote-0".into());
+    screen.settle(headless, |view| view.snackbar() == text("access-denied"));
+    assert_eq!(article(screen), questions);
+    instance.refuse.store(false, Ordering::SeqCst);
+
+    // The answer names the question and gives the rank of the option, from one.
+    backend.invoke_action("detail-row".into(), "vote-1".into());
+    screen.settle(headless, |view| view.snackbar() == text("vote-saved"));
+    assert_eq!(
+        instance.writes("SaisieAccueil"),
+        vec![survey_answer(1), survey_answer(2)]
+    );
+    // The page read again shows the answer saved.
+    assert_eq!(rows(screen), saved);
+
+    // The answer acknowledged the survey.
+    assert!(backend.invoke_back());
+    screen.settle(headless, |view| {
+        view.ui.global::<UiSession>().get_detail_page() == DetailKind::None
+    });
+    let mut listed = screen.records();
+    let row = listed.remove(1);
+    assert_eq!(row.tag, text("survey"));
+    assert!(!row.highlighted);
+
+    // Out of the cache, the page names the survey the same way: its
+    // questions are asked for again, and the answer with them.
+    screen.open(headless, "home");
+    screen.open(headless, "news");
+    assert_eq!(screen.records().len(), 2);
+    backend.invoke_action("row".into(), survey.clone());
+    screen.settle(headless, opened);
+    assert_eq!(article(screen).2, saved);
+    assert!(instance.writes("SaisieActualites").is_empty());
+
+    // An item without a survey the interface can answer takes no answer.
+    assert!(matches!(
+        call(
+            &runtime,
+            student.online.write(
+                student.scope.clone(),
+                Mutation::Vote {
+                    id: news.id.to_string(),
+                    option: 0,
+                }
+            )
+        ),
+        Err(ProviderError::Unsupported)
+    ));
+    assert_eq!(instance.writes("SaisieAccueil").len(), 2);
+}
+
+/// Replays a student account that opens a discussion it has not read and
+/// answers it. Opening marks the discussion read with the request the data
+/// layer builds; the reply names the message the server offers for it.
+pub(in crate::app) fn production_thread_is_marked_read_and_answered(headless: &Headless) {
+    let instance = Arc::new(Instance::new());
+    instance.thread.store(true, Ordering::SeqCst);
+    let services = Arc::new(RecordingServices::default());
+    let runtime = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .unwrap();
+    let student = student_screen(&instance, &services, &runtime, SchoolRoute::Messages(None));
+    let screen = &student.screen;
+    let ui = &screen.ui;
+    let backend = ui.global::<Backend>();
+    let session = ui.global::<UiSession>();
+    let read_state = Write {
+        function: "SaisieMessage".into(),
+        tab: 131,
+        data: json!({
+            "commande": "pourLu",
+            "lu": true,
+            "listePossessionsMessages": [{"N": "108#fixture-possession"}],
+        }),
+    };
+    let teacher = Row {
+        title: "M. PROFESSEUR M.".into(),
+        subtitle: "Bonjour, la sortie au musée est confirmée.".into(),
+        ..Row::default()
+    };
+    let mine = Row {
+        title: "Fixture text".into(),
+        subtitle: "Merci, nous serons là.".into(),
+        outgoing: true,
+        ..Row::default()
+    };
+    screen.settle(headless, |view| {
+        view.destination() == "messages" && view.records().len() == 1
+    });
+    let mut listed = screen.records();
+    let thread = listed.remove(0);
+    assert_eq!(thread.title, "Sortie au musée");
+    assert_eq!(thread.tag, "1", "one message is not read yet");
+    assert!(thread.highlighted);
+
+    // Opening the discussion marks it read, without a message sent for that.
+    backend.invoke_action("row".into(), thread.id.clone());
+    assert_eq!(session.get_detail_page(), DetailKind::Thread);
+    assert_eq!(session.get_detail().action, text("reply"));
+    screen.settle(headless, |view| {
+        view.snackbar() == text("marked-read") && rows(view).len() == 1
+    });
+    assert_eq!(instance.writes("SaisieMessage"), vec![read_state.clone()]);
+    assert_eq!(rows(screen), vec![teacher.clone()]);
+
+    // The reply answers the message the server names for this session.
+    backend.invoke_action("detail-primary".into(), "".into());
+    assert_eq!(session.get_detail_page(), DetailKind::Compose);
+    assert!(session.get_replying());
+    assert_eq!(session.get_recipient(), "M. PROFESSEUR M.");
+    assert_eq!(session.get_subject(), "Sortie au musée");
+    backend.invoke_edit("message".into(), "Merci, nous serons là.".into());
+    backend.invoke_action("send".into(), "".into());
+    screen.settle(headless, |view| {
+        view.destination() == "messages" && view.snackbar() == text("message-sent")
+    });
+    assert_eq!(
+        instance.writes("SaisieMessage"),
+        vec![
+            read_state,
+            Write {
+                function: "SaisieMessage".into(),
+                tab: 131,
+                data: json!({
+                    "contenu": "Merci, nous serons là.",
+                    "messagePourReponse": {"N": THREAD_MESSAGE, "G": 0},
+                }),
+            },
+        ]
+    );
+    // The discussion is read now, and lists the reply among its messages.
+    screen.settle(headless, |view| !view.busy());
+    let mut listed = screen.records();
+    let row = listed.remove(0);
+    assert!(!row.highlighted && row.tag.is_empty());
+    backend.invoke_action("row".into(), thread.id.clone());
+    screen.settle(headless, |view| !view.busy() && rows(view).len() == 2);
+    assert_eq!(rows(screen), vec![teacher, mine]);
+    assert_eq!(instance.writes("SaisieMessage").len(), 2);
+
+    // A discussion whose messages name nothing to answer takes no reply.
+    instance.no_reply_context.store(true, Ordering::SeqCst);
+    let reply = |target: &str| Mutation::Send {
+        target: MessageTarget::Reply(target.into()),
+        subject: String::new(),
+        body: "Sans réponse.".into(),
+    };
+    let scope = &student.scope;
+    assert!(matches!(
+        call(
+            &runtime,
+            student.online.write(scope.clone(), reply(&thread.id))
+        ),
+        Err(ProviderError::Unsupported)
+    ));
+    assert_eq!(instance.writes("SaisieMessage").len(), 2);
+    // Nor does a discussion the inbox does not hold, for a reply or for its
+    // read state.
+    assert!(matches!(
+        call(
+            &runtime,
+            student.online.write(scope.clone(), reply("missing"))
+        ),
+        Err(ProviderError::Unavailable)
+    ));
+    assert!(matches!(
+        call(
+            &runtime,
+            student.online.write(
+                scope.clone(),
+                Mutation::ReadThread {
+                    id: "missing".into(),
+                }
+            )
+        ),
+        Err(ProviderError::Unavailable)
+    ));
+
+    // Without the right to messaging, the session offers neither the read
+    // state of a discussion nor a reply.
+    instance.messaging.store(false, Ordering::SeqCst);
+    let silent = student_screen(&instance, &services, &runtime, SchoolRoute::Home);
+    let session = silent.screen.ui.global::<UiSession>();
+    silent.screen.settle(headless, |view| {
+        view.ui.global::<UiSession>().get_name() == "Fixture text"
+    });
+    let roster = call(&runtime, silent.online.accounts()).unwrap().data;
+    let access = &roster[0].children[0].access;
+    assert_eq!(
+        access.writes,
+        [WriteKind::Homework, WriteKind::ReadNews, WriteKind::Vote]
+            .into_iter()
+            .collect()
+    );
+    assert!(!access.tabs.contains("messages"));
+    assert!(!session.get_can_send());
+}
+
+/// A question of a survey as an instance writes it, with the answer given
+/// so far.
+fn question(mode: i64, answer: Value) -> Value {
+    json!({
+        "N": "question", "G": 0, "titre": "Short title",
+        "texte": "<p>Which slot do you prefer?</p>", "genreReponse": mode,
+        "listeChoix": {"_T": 24, "V": [{"L": "Monday"}, {"L": "Tuesday"}, {"L": "Wednesday"}]},
+        "reponse": answer
+    })
+}
+
+/// The questions of a survey, as a list that carries them already writes them.
+fn questions(questions: Vec<Value>) -> Value {
+    json!({"_T": 24, "V": questions})
+}
+
+/// An item of the news as the parser reads it from a list that carries
+/// `questions` already, when it has any.
+fn item(is_survey: bool, questions: Option<Value>) -> pronote_core::model::NewsItem {
+    let mut row = survey_row();
+    row["estSondage"] = json!(is_survey);
+    if let Some(questions) = questions {
+        row["listeQuestions"] = questions;
+    }
+    let mut news = parse::news(&json!({"listeModesAff": [
+        {"G": 0, "listeActualites": [row]}
+    ]}));
+    news.modes.remove(0).items.remove(0)
+}
+
+#[test]
+fn a_survey_shows_only_the_question_the_interface_can_answer() {
+    let article = |is_survey: bool, questions: Option<Value>| {
+        mapping::news(vec![item(is_survey, questions)])
+            .pop()
+            .expect("a published item")
+    };
+    let unanswered = json!({"avecReponse": false, "valeurReponse": {"_T": 26, "V": "[2]"}});
+
+    // One single-choice question beside an introduction: the interface
+    // answers it, and the article keeps both texts.
+    let information = article(
+        true,
+        Some(questions(vec![
+            json!({"N": "text", "texte": "<p>Choose a slot for the visit.</p>", "genreReponse": 0}),
+            question(
+                2,
+                json!({"avecReponse": true, "valeurReponse": {"_T": 26, "V": "[2]"}}),
+            ),
+        ])),
+    );
+    let survey = information.survey.as_ref().expect("an answerable survey");
+    assert_eq!(survey.question, "Short title");
+    assert_eq!(survey.options, ["Monday", "Tuesday", "Wednesday"]);
+    assert_eq!(survey.response, Some(1));
+    assert_eq!(
+        information.paragraphs,
+        ["Choose a slot for the visit.", "Which slot do you prefer?"]
+    );
+
+    // The ranks of an answer arrive typed or plain, and start at one.
+    for (answer, response) in [
+        (json!({"avecReponse": true, "valeurReponse": [3]}), Some(2)),
+        (json!({"avecReponse": true, "valeurReponse": 1}), Some(0)),
+        (json!({"avecReponse": true, "valeurReponse": "2"}), Some(1)),
+        // No answer, or a rank outside the choices, selects nothing.
+        (unanswered.clone(), None),
+        (
+            json!({"avecReponse": true, "valeurReponse": {"_T": 26, "V": "[4]"}}),
+            None,
+        ),
+        (
+            json!({"avecReponse": true, "valeurReponse": {"_T": 26, "V": "[1..2]"}}),
+            None,
+        ),
+        (Value::Null, None),
+    ] {
+        let shown = answer.to_string();
+        assert_eq!(
+            article(true, Some(questions(vec![question(2, answer)])))
+                .survey
+                .expect("one single-choice question")
+                .response,
+            response,
+            "for {shown}"
+        );
+    }
+
+    // Without a short title, the text of the question stands above the
+    // options and is not repeated in the article.
+    let untitled = {
+        let mut untitled = question(2, unanswered.clone());
+        untitled["titre"] = json!("");
+        untitled
+    };
+    let information = article(true, Some(questions(vec![untitled])));
+    assert_eq!(
+        information
+            .survey
+            .as_ref()
+            .map(|survey| survey.question.as_str()),
+        Some("Which slot do you prefer?")
+    );
+    assert!(information.paragraphs.is_empty());
+
+    // Everything the interface has no form for stays plain content.
+    let without_choice = {
+        let mut without_choice = question(2, unanswered.clone());
+        without_choice["listeChoix"] = Value::Null;
+        without_choice
+    };
+    for components in [
+        // Several questions.
+        vec![question(1, Value::Null), question(2, unanswered.clone())],
+        // A free-text answer.
+        vec![question(1, Value::Null)],
+        // Several allowed choices.
+        vec![question(3, unanswered.clone())],
+        // No option to choose from.
+        vec![without_choice],
+    ] {
+        let texts = components.len();
+        let information = article(true, Some(questions(components)));
+        assert!(information.survey.is_none());
+        assert_eq!(information.paragraphs.len(), texts);
+    }
+    // The same question in an item that is not a survey.
+    assert!(article(
+        false,
+        Some(questions(vec![question(2, unanswered.clone())]))
+    )
+    .survey
+    .is_none());
+    // A survey whose detail was not read yet.
+    assert!(article(true, None).survey.is_none());
+}
+
+#[test]
+fn an_answer_names_the_question_and_ranks_the_option_from_one() {
+    use pronote_core::repository::SurveyAnswer;
+
+    let single = || item(true, Some(questions(vec![question(2, Value::Null)])));
+    for (option, rank) in [(0, 1), (2, 3)] {
+        let answer = mapping::answer(&single(), option).expect("an answer");
+        assert_eq!(answer.question.id, "question");
+        assert_eq!(answer.answer, SurveyAnswer::Choice(vec![rank]));
+    }
+    // An option the survey does not list gives no answer.
+    for option in [3, usize::MAX] {
+        assert!(mapping::answer(&single(), option).is_none());
+    }
+    // Nor does an item the interface has no form for.
+    assert!(mapping::answer(
+        &item(true, Some(questions(vec![question(3, Value::Null)]))),
+        0
+    )
+    .is_none());
+    assert!(mapping::answer(
+        &item(false, Some(questions(vec![question(2, Value::Null)]))),
+        0
+    )
+    .is_none());
+    assert!(mapping::answer(&item(true, None), 0).is_none());
 }
 
 /// The transport of a live run, letting one identification through: a lost

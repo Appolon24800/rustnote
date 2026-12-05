@@ -297,15 +297,17 @@ impl LiveProvider {
                     rows.rows.into_iter().map(mapping::discussion).collect()
                 )
             ),
-            ReadKey::News => read!(news, refresh_news, (), |rows: core::News| {
-                SchoolResource::News(mapping::news(
-                    rows.modes
-                        .into_iter()
-                        .filter(|mode| mode.kind == Some(0))
-                        .flat_map(|mode| mode.items)
-                        .collect(),
-                ))
-            }),
+            ReadKey::News => {
+                let fetched = match mode {
+                    ReadMode::Force => repo.refresh_news().await,
+                    _ => repo.news().await,
+                }
+                .map_err(map_error)?;
+                let fetched = survey_details(repo, mode, fetched).await?;
+                projected(fetched, mode, |rows| {
+                    SchoolResource::News(mapping::news(received(rows)))
+                })
+            }
             ReadKey::Menus(date) => {
                 // The server interprets the selected day in the school week.
                 let date = self
@@ -463,6 +465,37 @@ impl LiveProvider {
                 let row = unique(&rows, |row| mapping::news_id(row) == id)?;
                 repository.mark_news_read(row).await
             }
+            Mutation::Vote { id, option } => {
+                let rows = received(repository.refresh_news().await.map_err(repo_error)?.data);
+                let row = unique(&rows, |row| mapping::news_id(row) == id)?;
+                // The questions of a survey come with its detail, as they do for the page.
+                let detail = match row.details {
+                    Some(_) => None,
+                    None => Some(repository.news_detail(row).await.map_err(repo_error)?),
+                };
+                let item = detail.as_ref().unwrap_or(row);
+                let answer = mapping::answer(item, option).ok_or(ProviderError::Unsupported)?;
+                repository.answer_survey(item, &[answer]).await
+            }
+            Mutation::ReadThread { id } => {
+                let thread = current_discussion(&repository, &id).await?;
+                repository.set_discussion_read(&thread, true).await
+            }
+            Mutation::Send {
+                target: MessageTarget::Reply(id),
+                body,
+                ..
+            } => {
+                // The server names the message a reply answers in the messages
+                // of the discussion, for this session only.
+                let thread = current_discussion(&repository, &id).await?;
+                let messages = repository.messages(&thread).await.map_err(repo_error)?;
+                let reply = messages
+                    .data
+                    .reply_context
+                    .ok_or(ProviderError::Unsupported)?;
+                repository.reply_to_discussion(&reply, None, &body).await
+            }
             Mutation::Send {
                 target: MessageTarget::Recipient(id),
                 subject,
@@ -476,7 +509,6 @@ impl LiveProvider {
                     .send_message(&subject, &body, std::slice::from_ref(recipient))
                     .await
             }
-            _ => return Ok(WriteOutcome::Failed(ProviderError::Unsupported)),
         };
         Ok(match result {
             Ok(CoreWrite::Accepted { .. }) => WriteOutcome::Committed { thread: None },
@@ -657,6 +689,74 @@ async fn home_assignments(
     }
 }
 
+/// The items the account received, out of the views of a news page.
+fn received(rows: core::News) -> Vec<core::NewsItem> {
+    rows.modes
+        .into_iter()
+        .filter(|mode| mode.kind == Some(0))
+        .flat_map(|mode| mode.items)
+        .collect()
+}
+
+/// Completes the surveys of a news page with their questions. The page names
+/// a survey without its questions: they come with the item's detail, one
+/// request per survey. A page read from the cache carries no reference a
+/// detail request may name, so it is asked from the server again first; when
+/// that fails, the page is shown as stored, with the failure reported with it.
+async fn survey_details(
+    repo: &Repository,
+    mode: ReadMode,
+    mut fetched: Fetched<core::News>,
+) -> Result<Fetched<core::News>, ProviderError> {
+    // Asks for the questions of every survey of a page. Tells whether the
+    // page came from the cache, which the first survey that needs them shows.
+    async fn complete(repo: &Repository, news: &mut core::News) -> Result<bool, RepositoryError> {
+        for item in news
+            .modes
+            .iter_mut()
+            .filter(|mode| mode.kind == Some(0))
+            .flat_map(|mode| &mut mode.items)
+        {
+            if !item.is_survey || item.details.is_some() {
+                continue;
+            }
+            match repo.news_detail(item).await {
+                Ok(detail) => *item = detail,
+                // The items of a stored page carry no reference of the current session.
+                Err(RepositoryError::StaleSelection) => return Ok(true),
+                Err(error) => return Err(error),
+            }
+        }
+        Ok(false)
+    }
+    let unnamed = |news: &core::News| {
+        news.modes
+            .iter()
+            .filter(|mode| mode.kind == Some(0))
+            .flat_map(|mode| &mode.items)
+            .any(|item| item.is_survey && item.details.is_none())
+    };
+    // A page that could not be refreshed is shown as stored, surveys included.
+    if mode == ReadMode::CacheOnly || fetched.refresh_error.is_some() || !unnamed(&fetched.data) {
+        return Ok(fetched);
+    }
+    if complete(repo, &mut fetched.data)
+        .await
+        .map_err(repo_error)?
+    {
+        match repo.refresh_news().await {
+            Ok(refreshed) => {
+                fetched = refreshed;
+                complete(repo, &mut fetched.data)
+                    .await
+                    .map_err(repo_error)?;
+            }
+            Err(error) => fetched.refresh_error = Some(error.to_string()),
+        }
+    }
+    Ok(fetched)
+}
+
 /// The assignments a durable ID may name, read again for the current session:
 /// those of the window around the school date, or else those of the home page.
 async fn current_homework(
@@ -674,6 +774,20 @@ async fn current_homework(
         return Ok(rows);
     }
     Ok(repo.refresh_home().await.map_err(repo_error)?.data.homework)
+}
+
+/// The discussion a durable ID names, read again for the current session.
+async fn current_discussion(
+    repo: &Repository,
+    id: &str,
+) -> Result<core::Discussion, ProviderError> {
+    let rows = repo
+        .refresh_discussions(false)
+        .await
+        .map_err(repo_error)?
+        .data
+        .rows;
+    Ok(unique(&rows, |row| mapping::discussion_id(row) == id)?.clone())
 }
 
 async fn lesson_source(

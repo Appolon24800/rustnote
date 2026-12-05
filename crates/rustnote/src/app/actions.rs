@@ -573,8 +573,12 @@ impl State {
                     Some(Mutation::ReadThread { id: id.into() })
                 }
                 "news"
+                    // A survey with its form is acknowledged by its answer:
+                    // the repository refuses to mark one read on its own.
                     if self.data.as_ref().is_some_and(|data| {
-                        data.information.iter().any(|row| row.id == id && !row.read)
+                        data.information
+                            .iter()
+                            .any(|row| row.id == id && !row.read && row.survey.is_none())
                     }) =>
                 {
                     Some(Mutation::ReadNews { id: id.into() })
