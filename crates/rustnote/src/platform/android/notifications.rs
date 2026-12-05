@@ -247,11 +247,12 @@ fn pending_intent<'e>(
         jni_sig!(
             "(Landroid/content/Context;ILandroid/content/Intent;I)Landroid/app/PendingIntent;"
         ),
+        // `getActivity(Context, int requestCode, Intent, int flags)`
         &[
             JValue::Object(context),
             id.into(),
-            PENDING_FLAGS.into(),
             JValue::Object(&intent),
+            PENDING_FLAGS.into(),
         ],
     )?
     .l()?)

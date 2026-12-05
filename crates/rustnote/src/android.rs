@@ -4,10 +4,11 @@
 //! and the rest is shared with the desktop build through [`crate::launch`].
 //!
 //! The other functions are the `external` methods of Kotlin's `NativeBridge`
-//! object. They run on the thread Kotlin calls them from, mostly the Java
-//! main thread, and only forward to [`crate::platform::android`]. A failure
-//! there is logged and gives Kotlin the default value, so that a lost report
-//! never takes the interface down.
+//! object, and of its `NativeDebug` object in a debug build. They run on the
+//! thread Kotlin calls them from, mostly the Java main thread, and only
+//! forward to [`crate::platform::android`]. A failure there is logged and
+//! gives Kotlin the default value, so that a lost report never takes the
+//! interface down.
 
 use jni::errors::LogErrorAndDefault;
 use jni::objects::{JObject, JString};
@@ -119,20 +120,63 @@ pub extern "system" fn Java_dev_appolon_rustnote_NativeBridge_onConfigurationCha
         .resolve::<LogErrorAndDefault>();
 }
 
-/// Runs a service probe of a debug build. See `platform::android::probe`.
+/// The activity read the window insets: `top` pixels of status bar and
+/// `bottom` pixels of navigation bar cover the window.
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_dev_appolon_rustnote_NativeBridge_onSafeAreaChanged<'caller>(
+    mut unowned: EnvUnowned<'caller>,
+    _this: JObject<'caller>,
+    top: jint,
+    bottom: jint,
+) {
+    unowned
+        .with_env(|_| -> JavaResult<()> {
+            android::safe_area_changed(top.max(0) as u32, bottom.max(0) as u32);
+            Ok(())
+        })
+        .resolve::<LogErrorAndDefault>();
+}
+
+/// Debug builds only: starts a service probe. See `platform::android::probe`.
 #[cfg(debug_assertions)]
 #[unsafe(no_mangle)]
-pub extern "system" fn Java_dev_appolon_rustnote_NativeBridge_probe<'caller>(
+pub extern "system" fn Java_dev_appolon_rustnote_NativeDebug_probe<'caller>(
     mut unowned: EnvUnowned<'caller>,
     _this: JObject<'caller>,
     spec: JString<'caller>,
+) {
+    unowned
+        .with_env(|env| -> JavaResult<()> {
+            if let Some(spec) = text(env, &spec)? {
+                android::start_probe(spec);
+            }
+            Ok(())
+        })
+        .resolve::<LogErrorAndDefault>();
+}
+
+/// Debug builds only: saves an account for the background sync. Returns
+/// what was saved, or why nothing was.
+#[cfg(debug_assertions)]
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_dev_appolon_rustnote_NativeDebug_addAccount<'caller>(
+    mut unowned: EnvUnowned<'caller>,
+    _this: JObject<'caller>,
+    address: JString<'caller>,
+    space: JString<'caller>,
+    login: JString<'caller>,
+    password: JString<'caller>,
 ) -> JString<'caller> {
     unowned
         .with_env(|env| -> JavaResult<JString<'caller>> {
-            let Some(spec) = text(env, &spec)? else {
-                return Ok(JString::null());
-            };
-            Ok(env.new_string(android::start_probe(spec))?)
+            let read = |value: &JString<'caller>| text(env, value).map(Option::unwrap_or_default);
+            let saved = android::add_account(
+                &read(&address)?,
+                &read(&space)?,
+                &read(&login)?,
+                &read(&password)?,
+            );
+            Ok(env.new_string(saved)?)
         })
         .resolve::<LogErrorAndDefault>()
 }

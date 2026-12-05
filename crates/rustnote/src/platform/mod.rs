@@ -176,6 +176,12 @@ pub type BrowserCallback = Box<dyn FnOnce(Result<BrowserSession, String>) + Send
 /// without holding a lock.
 pub type LookChangeHandler = Arc<dyn Fn() + Send + Sync>;
 
+/// Called on the UI thread each time the safe area changed: a system bar or
+/// the display cutout now covers another part of the window. The UI reads
+/// [`Services::safe_area_top`] and [`Services::safe_area_bottom`] again in
+/// it. Shared for the same reason as [`LookChangeHandler`].
+pub type SafeAreaChangeHandler = Arc<dyn Fn() + Send + Sync>;
+
 pub trait Services: Send + Sync {
     fn secret_store(&self) -> Arc<dyn SecretStore>;
     /// The cache database of the app. The UI and the background sync open the
@@ -239,6 +245,24 @@ pub trait Services: Send + Sync {
     /// Keeps `handler` for the rest of the process and calls it on the UI
     /// thread after each look change.
     fn on_look_changed(&self, _handler: LookChangeHandler) {}
+
+    /// Height, in physical pixels, of the system bars and display cutout
+    /// that cover the top of the window: the status bar. The interface keeps
+    /// its content below it. `0` where nothing covers the window.
+    fn safe_area_top(&self) -> u32 {
+        0
+    }
+
+    /// Height, in physical pixels, of the system bars and display cutout
+    /// that cover the bottom of the window: the navigation bar. `0` where
+    /// nothing covers the window.
+    fn safe_area_bottom(&self) -> u32 {
+        0
+    }
+
+    /// Keeps `handler` for the rest of the process and calls it on the UI
+    /// thread after each change of the safe area.
+    fn on_safe_area_changed(&self, _handler: SafeAreaChangeHandler) {}
 }
 
 #[cfg(target_os = "android")]
