@@ -21,7 +21,7 @@ pub const MOBILE_APP_ID: &str = "0D264427-EEFC-4810-A9E9-346942A862A4";
 pub const GEOLOC_URL: &str = "https://www.index-education.com/swie/geoloc.php";
 
 /// One user space an instance serves.
-#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[derive(Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct InstanceSpace {
     /// Display name, for example "Espace Parents".
     #[serde(rename = "nom")]
@@ -46,7 +46,7 @@ impl InstanceSpace {
 }
 
 /// What `InfoMobileApp.json` says about an instance.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Clone, PartialEq, Eq)]
 pub struct InstanceInfo {
     pub spaces: Vec<InstanceSpace>,
     /// Version numbers, for example `[2026, 2, 9]`.
@@ -170,7 +170,7 @@ pub fn parse_instance_info(document: &Value) -> Result<InstanceInfo> {
 }
 
 /// A school found around a position.
-#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+#[derive(Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct School {
     /// Instance root, for example `https://0131927Z.index-education.net/pronote`.
     pub url: String,
@@ -297,6 +297,8 @@ pub fn parse_schools(document: &Value) -> Result<Vec<School>> {
         })
         .collect())
 }
+
+redacted_debug!(InstanceSpace, InstanceInfo, School);
 
 #[cfg(test)]
 mod tests {

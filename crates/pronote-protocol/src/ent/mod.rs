@@ -67,7 +67,7 @@ pub fn flow_kind(route_id: &str) -> Option<EntFlowKind> {
 }
 
 /// Outcome of an ENT login that needs a browser.
-#[derive(Debug, Clone)]
+#[derive(Clone)]
 pub enum BrowserFlow {
     /// Open `url` in the system browser; the login ends on `redirect_url`
     /// or any URL starting with `redirect_prefix`.
@@ -92,7 +92,7 @@ pub enum EntStep {
 
 /// The headless exchanges, with the addresses they need. [`EntRoute`]
 /// holds the exchange of each route whose catalogue evidence allows one.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Clone, PartialEq, Eq)]
 pub enum EntFlowSpec {
     /// GET `url` and submit its CAS login form.
     Cas { url: Url },
@@ -379,6 +379,8 @@ pub async fn login_at(
         }
     }
 }
+
+redacted_debug!(BrowserFlow, EntFlowSpec);
 
 #[cfg(test)]
 mod tests;

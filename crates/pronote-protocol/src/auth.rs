@@ -136,7 +136,7 @@ pub fn session_key_from_cle(
 }
 
 /// A QR code as printed by PRONOTE: `{"login": "<hex>", "jeton": "<hex>", "url": "<page>"}`.
-#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[derive(Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct QrCode {
     pub login: String,
     pub jeton: String,
@@ -230,6 +230,8 @@ pub fn parse_auth_response(data: &Value) -> Result<AuthInfo> {
             || actions.contains(&double_auth::CHOOSE_PIN_AND_SOURCE),
     })
 }
+
+redacted_debug!(QrCode);
 
 #[cfg(test)]
 mod tests {

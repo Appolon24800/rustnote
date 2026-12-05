@@ -15,7 +15,7 @@ use regex::Regex;
 use crate::error::{Error, Result};
 
 /// Session attributes announced by the espace page.
-#[derive(Debug, Clone, Default, PartialEq, Eq)]
+#[derive(Clone, Default, PartialEq, Eq)]
 pub struct SessionAttributes {
     /// `h`: session number, used in every request URL and body.
     pub session_id: i64,
@@ -213,6 +213,8 @@ pub fn parse_start_attributes(html: &str) -> Result<SessionAttributes> {
         ent_password: text("f"),
     })
 }
+
+redacted_debug!(SessionAttributes);
 
 #[cfg(test)]
 mod tests {

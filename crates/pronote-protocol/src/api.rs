@@ -418,7 +418,7 @@ fn serialise_question(question: &Value, answer: Option<&SurveyAnswer>) -> Value 
 }
 
 /// Answer to one question of a survey.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Clone, PartialEq, Eq)]
 pub enum SurveyAnswer {
     /// Leave the question unanswered.
     NotAnswered,
@@ -1406,6 +1406,8 @@ pub fn locker() -> Request {
 pub fn signatory_link() -> Request {
     Request::general("URLSignataire", json!({}))
 }
+
+redacted_debug!(SurveyAnswer);
 
 #[cfg(test)]
 mod tests {

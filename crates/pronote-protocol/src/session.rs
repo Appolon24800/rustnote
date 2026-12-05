@@ -140,7 +140,7 @@ fn id_parts(value: Option<&Value>) -> Option<(i64, Option<String>)> {
 }
 
 /// Instance-wide settings from `FonctionParametres`.
-#[derive(Debug, Clone, Default)]
+#[derive(Clone, Default)]
 pub struct InstanceParams {
     /// First Monday of the school year (`General.PremierLundi`).
     pub first_monday: Option<NaiveDate>,
@@ -216,20 +216,21 @@ impl InstanceParams {
 }
 
 /// Result of a successful login.
-#[derive(Debug, Clone, Default, serde::Serialize, serde::Deserialize)]
+#[derive(Clone, Default, serde::Serialize, serde::Deserialize)]
 pub struct AuthInfo {
     /// Display name, for example "PARENT Fanny".
     pub label: String,
     pub last_connection: Option<String>,
     /// `jetonConnexionAppliMobile`: reusable password token for QR and
     /// mobile-token logins.
+    #[serde(skip_serializing, default)]
     pub mobile_token: Option<String>,
     /// The account requires PIN verification before data can be read.
     pub needs_pin: bool,
 }
 
 /// How to authenticate.
-#[derive(Debug, Clone)]
+#[derive(Clone)]
 pub enum Credentials {
     /// Identifiant and password, as with the web client.
     Password {
@@ -338,7 +339,7 @@ impl Credentials {
 }
 
 /// Settings for [`Session::open_with`] that [`SessionConfig`] does not carry.
-#[derive(Debug, Clone, Default, PartialEq, Eq)]
+#[derive(Clone, Default, PartialEq, Eq)]
 pub struct SessionOptions {
     /// `identifiantNav` the instance returned for this device on an earlier
     /// session. Sent back so that the instance recognises the device, which
@@ -355,7 +356,7 @@ pub struct SessionOptions {
 }
 
 /// Options of [`Session::login_with`].
-#[derive(Debug, Clone, Default, PartialEq, Eq)]
+#[derive(Clone, Default, PartialEq, Eq)]
 pub struct LoginOptions {
     /// PIN of the account's double authentication, when the account asks for
     /// it and the credentials do not already carry it.
@@ -370,7 +371,7 @@ pub struct LoginOptions {
 
 /// Everything a call returned: `dataSec.data`, the `Signature` block (unread
 /// counts, notifications) and the files the server sent beside the data.
-#[derive(Debug, Clone, Default, PartialEq)]
+#[derive(Clone, Default, PartialEq)]
 pub struct Reply {
     pub data: Value,
     pub signature: Value,
@@ -378,7 +379,7 @@ pub struct Reply {
 }
 
 /// A request to a PRONOTE function.
-#[derive(Debug, Clone)]
+#[derive(Clone)]
 pub struct Request {
     /// Function name, for example `PageEmploiDuTemps`.
     pub function: &'static str,
@@ -534,9 +535,7 @@ pub struct Session {
 impl fmt::Debug for Session {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.debug_struct("Session")
-            .field("root", &self.root)
-            .field("attributes", &self.attributes)
-            .field("order", &self.order)
+            .field("space", &self.config.space)
             .field("logged_in", &self.logged_in)
             .finish()
     }
@@ -1427,6 +1426,8 @@ fn encode_segment(text: &str) -> String {
     }
     out
 }
+
+redacted_debug!(InstanceParams, AuthInfo, Credentials, SessionOptions, LoginOptions, Reply, Request);
 
 #[cfg(test)]
 mod tests {

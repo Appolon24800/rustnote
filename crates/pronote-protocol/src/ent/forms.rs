@@ -12,7 +12,7 @@ use url::Url;
 use crate::transport::Method;
 
 /// One `<form>` of a page, with its named inputs.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Clone, PartialEq, Eq)]
 pub struct HtmlForm {
     /// Absolute URL the form submits to.
     pub action: Url,
@@ -164,6 +164,8 @@ pub fn by_inputs<'a>(forms: &'a [HtmlForm], names: &[&str]) -> Option<&'a HtmlFo
         .iter()
         .find(|form| names.iter().all(|name| form.has_input(name)))
 }
+
+redacted_debug!(HtmlForm);
 
 #[cfg(test)]
 mod tests {

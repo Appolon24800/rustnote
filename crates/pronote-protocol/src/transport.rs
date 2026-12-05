@@ -44,7 +44,7 @@ const RESPONSE_LIMIT: usize = 8 * 1024 * 1024;
 const FILE_LIMIT: usize = 64 * 1024 * 1024;
 
 /// One outgoing request.
-#[derive(Debug, Clone)]
+#[derive(Clone)]
 pub struct Request {
     pub method: Method,
     pub url: Url,
@@ -160,7 +160,7 @@ pub(crate) fn validate_http_url(url: &Url, allow_http: bool) -> Result<()> {
 }
 
 /// One response, after any redirects were followed.
-#[derive(Debug, Clone)]
+#[derive(Clone)]
 pub struct Response {
     pub status: u16,
     pub headers: Vec<(String, String)>,
@@ -217,7 +217,7 @@ pub trait Transport: Send + Sync {
     fn clear_cookies(&self);
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Clone, PartialEq, Eq)]
 struct StoredCookie {
     name: String,
     value: String,
@@ -277,7 +277,7 @@ fn path_matches(request_path: &str, cookie_path: &str) -> bool {
 /// for the protocol: host-only and domain cookies, path matching, the secure
 /// flag and `Max-Age`. Absolute `Expires` dates are ignored; a cookie without
 /// `Max-Age` lives until the jar is cleared.
-#[derive(Debug, Default)]
+#[derive(Default)]
 pub struct CookieJar {
     cookies: Mutex<Vec<StoredCookie>>,
 }
@@ -458,7 +458,7 @@ pub struct ReqwestTransport {
 }
 
 /// Builder of [`ReqwestTransport`].
-#[derive(Debug, Clone)]
+#[derive(Clone)]
 pub struct ReqwestTransportBuilder {
     user_agent: String,
     accept_language: Option<String>,
@@ -678,7 +678,7 @@ fn network_error(error: reqwest::Error) -> Error {
 }
 
 /// One canned answer of a [`MockTransport`].
-#[derive(Debug, Clone)]
+#[derive(Clone)]
 pub struct MockReply {
     pub status: u16,
     pub headers: Vec<(String, String)>,
@@ -987,6 +987,8 @@ impl Transport for MockTransport {
             .clear();
     }
 }
+
+redacted_debug!(Request, Response, StoredCookie, CookieJar, MockReply, ReqwestTransportBuilder);
 
 #[cfg(test)]
 mod tests {
