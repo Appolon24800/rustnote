@@ -179,19 +179,19 @@ pub fn home(ui: &App, state: &State, data: &SchoolData) {
             .into_iter()
             .map(|lesson| lesson_row(lesson, &data.timetable, now, true)),
     ));
-    home.set_homework(list(
-        data.homework
-            .iter()
-            .filter(|item| !item.done && item.due >= today)
-            .take(3)
-            .map(|item| {
-                homework_row(
-                    item,
-                    today,
-                    state.optimistic_homework.get(&item.id).copied(),
-                )
-            }),
-    ));
+    let mut upcoming: Vec<_> = data
+        .homework
+        .iter()
+        .filter(|item| !item.done && item.due >= today)
+        .collect();
+    upcoming.sort_by_key(|item| item.due);
+    home.set_homework(list(upcoming.into_iter().take(3).map(|item| {
+        homework_row(
+            item,
+            today,
+            state.optimistic_homework.get(&item.id).copied(),
+        )
+    })));
     let mut latest: Vec<_> = data
         .grades
         .iter()
@@ -424,9 +424,13 @@ fn lesson_row(item: &Lesson, grid: &Timetable, now: NaiveDateTime, timeline: boo
             "calendar",
             &item.subject.name,
             if timeline {
-                format!("{} · {}", item.room, item.teacher)
+                joined([item.room.as_str().into(), item.teacher.as_str().into()])
             } else {
-                format!("{} · {} · {}", times(item, grid), item.room, item.teacher)
+                joined([
+                    times(item, grid),
+                    item.room.as_str().into(),
+                    item.teacher.as_str().into(),
+                ])
             },
         )
     }
@@ -606,8 +610,27 @@ pub fn homework_detail(item: &Homework, pending: Option<bool>, can_write: bool) 
     }
 }
 
+fn average_number(value: f32) -> SharedString {
+    number(value, 2)
+}
+
 fn mark(score: f32, scale: Option<f32>) -> SharedString {
     let score = decimal(score);
+    scale
+        .filter(|scale| scale.is_finite() && *scale > 0.0)
+        .map_or_else(
+            || score.clone(),
+            |scale| {
+                args(
+                    "grade-mark",
+                    &[("score", &score), ("scale", &decimal(scale))],
+                )
+            },
+        )
+}
+
+fn average_mark(score: f32, scale: Option<f32>) -> SharedString {
+    let score = average_number(score);
     scale
         .filter(|scale| scale.is_finite() && *scale > 0.0)
         .map_or_else(
@@ -626,7 +649,12 @@ fn grade_mark(grade: &Grade) -> SharedString {
         GradeMark::Score(score) if score.is_finite() => mark(score, grade.out_of),
         GradeMark::Missing => t("grade-missing"),
         GradeMark::Absent => t("grade-absent"),
+        GradeMark::AbsentZero => t("grade-absent-zero"),
         GradeMark::Excused => t("grade-excused"),
+        GradeMark::Unfit => t("grade-unfit"),
+        GradeMark::NotReturned => t("grade-not-returned"),
+        GradeMark::NotReturnedZero => t("grade-not-returned-zero"),
+        GradeMark::Congratulations => t("grade-congratulations"),
         GradeMark::Ungraded | GradeMark::Score(_) => t("grade-ungraded"),
     }
 }
@@ -635,7 +663,7 @@ fn class_mark(value: Option<f32>, scale: Option<f32>) -> SharedString {
     value
         .filter(|value| value.is_finite())
         .map_or_else(SharedString::default, |value| {
-            args("class-average", &[("value", &mark(value, scale))])
+            args("class-average", &[("value", &average_mark(value, scale))])
         })
 }
 
@@ -657,10 +685,18 @@ fn statistic(key: &str, value: Option<f32>) -> SharedString {
         })
 }
 
+fn average_statistic(key: &str, value: Option<f32>) -> SharedString {
+    value
+        .filter(|value| value.is_finite())
+        .map_or_else(SharedString::default, |value| {
+            args(key, &[("value", &average_number(value))])
+        })
+}
+
 fn stats(average: &Average, coefficient: Option<f32>) -> SharedString {
     joined([
-        statistic("mark-minimum", average.min),
-        statistic("mark-maximum", average.max),
+        average_statistic("mark-minimum", average.min),
+        average_statistic("mark-maximum", average.max),
         statistic("grade-weight", coefficient),
     ])
 }
@@ -707,7 +743,7 @@ pub fn grade_detail(item: &SubjectGrades) -> Detail {
             item.average
                 .student
                 .map_or_else(SharedString::default, |score| {
-                    mark(score, item.average.scale)
+                    average_mark(score, item.average.scale)
                 }),
             class_mark(item.average.class, item.average.scale),
         ]),
@@ -957,7 +993,7 @@ pub fn report_detail(item: &Report, period: Option<&Period>, files_allowed: bool
                     .average
                     .student
                     .map_or_else(SharedString::default, |score| {
-                        mark(score, subject.average.scale)
+                        average_mark(score, subject.average.scale)
                     }),
                 ..entry(
                     "",
@@ -987,18 +1023,47 @@ pub fn report_detail(item: &Report, period: Option<&Period>, files_allowed: bool
     }
 }
 
-fn group_dates(items: impl IntoIterator<Item = (NaiveDate, SharedString, Entry)>) -> Vec<Entry> {
+fn group_dates<K: PartialEq>(
+    items: impl IntoIterator<Item = (K, SharedString, Entry)>,
+) -> Vec<Entry> {
     let mut previous = None;
     items
         .into_iter()
-        .map(|(date, label, mut entry)| {
-            if previous != Some(date) {
+        .map(|(key, label, mut entry)| {
+            if previous.as_ref() != Some(&key) {
                 entry.group = label;
-                previous = Some(date);
+                previous = Some(key);
             }
             entry
         })
         .collect()
+}
+
+/// Projects assignments in chronological due-date order, merging same-day and
+/// overdue headings so no date group repeats.
+pub(super) fn homework_rows(
+    items: &[Homework],
+    filter: usize,
+    today: NaiveDate,
+    pending: &std::collections::HashMap<String, bool>,
+) -> Vec<Entry> {
+    let mut filtered: Vec<_> = items
+        .iter()
+        .filter(|item| match filter {
+            1 => !item.done,
+            2 => item.done,
+            _ => true,
+        })
+        .collect();
+    filtered.sort_by_key(|item| item.due);
+    group_dates(filtered.into_iter().map(|item| {
+        let key = (item.due >= today).then_some(item.due);
+        (
+            key,
+            due(item, today),
+            homework_row(item, today, pending.get(&item.id).copied()),
+        )
+    }))
 }
 
 fn group(item: Entry, group: &str) -> Entry {
@@ -1074,25 +1139,11 @@ pub fn page(ui: &App, state: &State, data: &SchoolData) {
             let due_count = data.homework.iter().filter(|item| !item.done).count();
             scene.set_summary(count("homework-count", due_count));
             scene.set_summary_meta(count("completed-count", data.homework.len() - due_count));
-            group_dates(
-                data.homework
-                    .iter()
-                    .filter(|item| match state.filter {
-                        1 => !item.done,
-                        2 => item.done,
-                        _ => true,
-                    })
-                    .map(|item| {
-                        (
-                            item.due,
-                            due(item, state.today()),
-                            homework_row(
-                                item,
-                                state.today(),
-                                state.optimistic_homework.get(&item.id).copied(),
-                            ),
-                        )
-                    }),
+            homework_rows(
+                &data.homework,
+                state.filter,
+                state.today(),
+                &state.optimistic_homework,
             )
         }
         "grades" => data
@@ -1106,7 +1157,7 @@ pub fn page(ui: &App, state: &State, data: &SchoolData) {
                         .average
                         .student
                         .map_or_else(SharedString::default, |score| {
-                            mark(score, grades.average.scale)
+                            average_mark(score, grades.average.scale)
                         }),
                 );
                 scene.set_summary_meta(class_mark(grades.average.class, grades.average.scale));
@@ -1123,7 +1174,7 @@ pub fn page(ui: &App, state: &State, data: &SchoolData) {
                         value: item
                             .average
                             .student
-                            .map_or_else(SharedString::default, decimal),
+                            .map_or_else(SharedString::default, average_number),
                         tag: item
                             .average
                             .change
@@ -1215,7 +1266,7 @@ pub fn page(ui: &App, state: &State, data: &SchoolData) {
                             value: subject
                                 .average
                                 .student
-                                .map_or_else(SharedString::default, decimal),
+                                .map_or_else(SharedString::default, average_number),
                             meta: subject.comment.as_str().into(),
                             ..entry(
                                 period,

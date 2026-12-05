@@ -25,7 +25,7 @@ export component Details inherits ListView {
                     Symbol { x: 14px; y: 14px; width: 28px; height: 28px; glyph: root.info.symbol; ink: Palette.on-surface; }
                 }
             }
-            Intro { kicker: root.info.subtitle; title: root.info.title; description: root.info.summary; }
+            Intro { kicker: root.info.subtitle; title: root.in-modal ? root.info.title : ""; description: root.info.summary; }
             if root.info.loading: Label {
                 accessible-role: progress-indicator;
                 accessible-label: self.text;

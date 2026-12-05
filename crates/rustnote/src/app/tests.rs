@@ -695,25 +695,54 @@ fn grade_details_keep_special_marks_and_omit_unpublished_statistics() {
     subject.average = Average::default();
     let cases = [
         (GradeMark::Absent, "grade-absent"),
+        (GradeMark::AbsentZero, "grade-absent-zero"),
         (GradeMark::Missing, "grade-missing"),
         (GradeMark::Excused, "grade-excused"),
+        (GradeMark::Unfit, "grade-unfit"),
+        (GradeMark::NotReturned, "grade-not-returned"),
+        (GradeMark::NotReturnedZero, "grade-not-returned-zero"),
+        (GradeMark::Congratulations, "grade-congratulations"),
         (GradeMark::Ungraded, "grade-ungraded"),
     ];
-    for (grade, (mark, _)) in subject.grades.iter_mut().zip(cases) {
-        grade.mark = mark;
-        grade.out_of = None;
-        grade.class_average = None;
-    }
+    let template = subject.grades[0].clone();
+    subject.grades = cases
+        .iter()
+        .enumerate()
+        .map(|(i, (mark, _))| Grade {
+            id: format!("g-{i}"),
+            mark: *mark,
+            out_of: None,
+            class_average: None,
+            coefficient: if i == 0 { Some(1.25) } else { None },
+            ..template.clone()
+        })
+        .collect();
     let detail = view::grade_detail(subject);
     assert!(detail.summary.is_empty());
     assert_eq!(detail.points.row_count(), 0);
     for (_, key) in cases {
-        assert!(detail.rows.iter().any(|row| row.value == t(key)));
+        let label = t(key);
+        assert!(!label.contains('|'));
+        assert!(detail.rows.iter().any(|row| row.value == label));
     }
     assert!(detail
         .rows
         .iter()
         .any(|row| row.meta.contains(&strings::decimal(1.25).to_string())));
+
+    // Averages format consistently with two decimals in the active locale.
+    let original = pronote_i18n::locale().id;
+    subject.average = Average {
+        student: Some(16.0),
+        class: Some(14.0),
+        scale: Some(20.0),
+        ..Average::default()
+    };
+    assert!(pronote_i18n::set_locale("fr"));
+    assert_eq!(view::grade_detail(subject).summary, "16,00 / 20 · Classe 14,00 / 20");
+    assert!(pronote_i18n::set_locale("en"));
+    assert_eq!(view::grade_detail(subject).summary, "16.00 / 20 · Class 14.00 / 20");
+    assert!(pronote_i18n::set_locale(original));
 }
 
 #[test]
@@ -780,5 +809,60 @@ fn fluent_counts_at_zero_one_and_two_in_every_locale() {
     }
     assert_eq!(count("absent-hours", 1), "1 ora di assenza");
     assert_eq!(count("absent-hours", 2), "2 ore di assenza");
+    assert!(pronote_i18n::set_locale(original));
+}
+
+#[test]
+fn homework_page_sorts_by_due_date_and_merges_date_groups() {
+    let _locale = LOCALE
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner());
+    let original = pronote_i18n::locale().id;
+    assert!(pronote_i18n::set_locale("fr"));
+
+    let today = NaiveDate::from_ymd_opt(2026, 9, 21).unwrap();
+    let item = |id: &str, due: (i32, u32, u32), title: &str| Homework {
+        id: id.into(),
+        subject: Subject {
+            id: id.into(),
+            name: title.into(),
+            short_name: title.into(),
+            color: 0xff1b6ef3,
+        },
+        due: NaiveDate::from_ymd_opt(due.0, due.1, due.2).unwrap(),
+        title: title.into(),
+        description: String::new(),
+        done: false,
+        manual_switch: true,
+        attachments: Vec::new(),
+    };
+    let homework = vec![
+        item("t1", (2026, 9, 22), "Mathématiques"),
+        item("f1", (2026, 9, 25), "Histoire"),
+        item("o1", (2026, 9, 18), "Anglais"),
+        item("w1", (2026, 9, 23), "Français"),
+        item("t2", (2026, 9, 22), "Physique"),
+        item("o2", (2026, 9, 19), "SVT"),
+        item("d0", (2026, 9, 21), "Espagnol"),
+    ];
+
+    let rows = view::homework_rows(&homework, 0, today, &HashMap::new());
+    let ids: Vec<_> = rows.iter().map(|row| row.id.as_str()).collect();
+    let groups: Vec<_> = rows.iter().map(|row| row.group.as_str()).collect();
+
+    assert_eq!(ids, vec!["o1", "o2", "d0", "t1", "t2", "w1", "f1"]);
+    assert_eq!(
+        groups,
+        vec![
+            "En retard",
+            "",
+            "Aujourd'hui",
+            "Demain",
+            "",
+            "Mercredi 23 septembre",
+            "Vendredi 25 septembre",
+        ]
+    );
+
     assert!(pronote_i18n::set_locale(original));
 }
