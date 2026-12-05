@@ -411,9 +411,15 @@ mod tests {
             if route.headless_flow().is_some() {
                 assert_eq!(route.start_url.scheme(), "https");
                 assert_eq!(route.headless, EntHeadless::SourceOnly);
-                assert!(matches!(route.headless_flow(),
-                    Some(EntFlowSpec::Cas { .. } | EntFlowSpec::OpenEntNg { .. }
-                         | EntFlowSpec::Form { .. } | EntFlowSpec::Oidc { .. })));
+                assert!(matches!(
+                    route.headless_flow(),
+                    Some(
+                        EntFlowSpec::Cas { .. }
+                            | EntFlowSpec::OpenEntNg { .. }
+                            | EntFlowSpec::Form { .. }
+                            | EntFlowSpec::Oidc { .. }
+                    )
+                ));
             }
         }
     }
@@ -425,8 +431,15 @@ mod tests {
         let exchange = |id: &str| route(id).headless_flow().unwrap();
         assert!(matches!(exchange("ent-27"), EntFlowSpec::Cas { .. }));
         assert!(matches!(exchange("arsene-76"), EntFlowSpec::Cas { .. }));
-        for id in ["laclasse-educonnect", "mon-bureau-numerique", "academie-reunion",
-            "e-lyco", "hub-educonnect", "ent-hdf", "toutatice"] {
+        for id in [
+            "laclasse-educonnect",
+            "mon-bureau-numerique",
+            "academie-reunion",
+            "e-lyco",
+            "hub-educonnect",
+            "ent-hdf",
+            "toutatice",
+        ] {
             assert!(route(id).needs_browser(), "{id}");
         }
         assert!(matches!(

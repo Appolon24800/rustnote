@@ -307,8 +307,7 @@ pub async fn login(
     identifiant: &str,
     password: &str,
 ) -> Result<EntStep> {
-    let route = route(route_id)
-        .ok_or_else(|| Error::Unsupported("unknown ENT route".into()))?;
+    let route = route(route_id).ok_or_else(|| Error::Unsupported("unknown ENT route".into()))?;
     login_route(
         route,
         transport,

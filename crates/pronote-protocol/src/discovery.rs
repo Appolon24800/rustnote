@@ -92,10 +92,7 @@ pub fn info_url(instance: &Url) -> Result<Url> {
 
 /// Reads `InfoMobileApp.json` of the instance at `url`.
 pub async fn instance_info(transport: &dyn Transport, url: &Url) -> Result<InstanceInfo> {
-    let response = transport
-        .request(Request::get(info_url(url)?))
-        .await
-        ?;
+    let response = transport.request(Request::get(info_url(url)?)).await?;
     if response.status != 200 {
         return Err(Error::Http {
             status: response.status,
@@ -225,10 +222,7 @@ pub async fn search_schools(
     let body = format!("data={}", form_encode(&query));
     let request = Request::post(url, body.into_bytes())
         .with_header("Content-Type", "application/x-www-form-urlencoded");
-    let response = transport
-        .request(request)
-        .await
-        ?;
+    let response = transport.request(request).await?;
     if response.status != 200 {
         return Err(Error::Http {
             status: response.status,

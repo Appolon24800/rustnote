@@ -1063,8 +1063,13 @@ impl Session {
             status: response.status,
         })?;
         if let Some(error) = answer.get("Erreur") {
-            let code = error.get("G").and_then(Value::as_i64)
-                .ok_or(Error::MalformedReply { function, status: response.status })?;
+            let code = error
+                .get("G")
+                .and_then(Value::as_i64)
+                .ok_or(Error::MalformedReply {
+                    function,
+                    status: response.status,
+                })?;
             return Err(Error::from_server_error(code, "", ""));
         }
         let session = answer.get("session").and_then(Value::as_i64).unwrap_or(0);
@@ -1208,14 +1213,20 @@ impl Session {
             .and_then(Value::as_bool)
             == Some(true)
         {
-            return Err(Error::Refused(format!("{} refused (HTTP 200)", request.function)));
+            return Err(Error::Refused(format!(
+                "{} refused (HTTP 200)",
+                request.function
+            )));
         }
         if let Some(report) = answer.get("RapportSaisie") {
             let failed = report
                 .get("_erreurSaisie_")
                 .is_some_and(|v| v.as_bool() == Some(true) || v.as_i64() == Some(1));
             if failed {
-                return Err(Error::Refused(format!("{} refused (HTTP 200)", request.function)));
+                return Err(Error::Refused(format!(
+                    "{} refused (HTTP 200)",
+                    request.function
+                )));
             }
         }
         let signature = answer
@@ -1395,7 +1406,15 @@ fn encode_segment(text: &str) -> String {
     out
 }
 
-redacted_debug!(InstanceParams, AuthInfo, Credentials, SessionOptions, LoginOptions, Reply, Request);
+redacted_debug!(
+    InstanceParams,
+    AuthInfo,
+    Credentials,
+    SessionOptions,
+    LoginOptions,
+    Reply,
+    Request
+);
 
 #[cfg(test)]
 mod tests {
@@ -1511,14 +1530,14 @@ mod tests {
             serde_json::from_slice(&bytes).ok()
         }
 
-        fn answer(state: &mut FakeState, function: &'static str, data_sec: Value) -> Value {
+        fn answer(state: &mut FakeState, function: &str, data_sec: Value) -> Value {
             let no = Self::cipher_hex(state, (state.order + 1).to_string().as_bytes());
             state.order += 2;
             json!({ "id": function, "session": state.session_id, "no": no, "dataSec": data_sec })
         }
 
         /// Encodes `body` as `dataSec` and wraps it into an answer.
-        fn data_answer(state: &mut FakeState, function: &'static str, body: Value) -> Value {
+        fn data_answer(state: &mut FakeState, function: &str, body: Value) -> Value {
             let encoded = Self::encode(state, &body);
             Self::answer(state, function, encoded)
         }
@@ -2050,10 +2069,7 @@ mod tests {
             })
             .await
             .unwrap_err();
-        assert_eq!(
-            denied,
-            Error::AuthFailed("access refused (code 5)".into())
-        );
+        assert_eq!(denied, Error::AuthFailed("access refused (code 5)".into()));
         assert!(!session.is_logged_in());
     }
 
@@ -2586,7 +2602,13 @@ mod tests {
         let error = Session::open(config(transport.clone(), Space::Student))
             .await
             .unwrap_err();
-        assert_eq!(error, Error::MalformedReply { function: "FonctionParametres", status: 200 });
+        assert_eq!(
+            error,
+            Error::MalformedReply {
+                function: "FonctionParametres",
+                status: 200
+            }
+        );
         // A server error on the handshake is mapped, not retried.
         let transport = new_transport();
         transport.push(MockReply::text("<body onload=\"Start ({h:'5',a:6})\">"));

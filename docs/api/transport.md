@@ -18,7 +18,9 @@ decompression, or 64 MiB for file downloads. Protocol DEFLATE has separate
 
 ## Open a session
 
-1. Keep one HTTP cookie jar per session. The official shell discovers spaces
+1. Keep one HTTP cookie jar per account and ENT transaction. The jar accepts
+   host-only cookies and scopes them to the exact origin and path. It rejects
+   Domain attributes, caps cookie size and count, and honors expiry. The official shell discovers spaces
    through `GET InfoMobileApp.json?id=0D264427-EEFC-4810-A9E9-346942A862A4`.
    Use the returned URL relative to the instance root. The demo exposes
    `mobile.eleve.html` for students and `mobile.parent.html` for parents.
