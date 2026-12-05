@@ -7,6 +7,7 @@ export component Details inherits ListView {
     min-width: 0px;
     max-width: 10000px;
     in property <Detail> info;
+    in property <bool> in-modal;
     vertical-scrollbar-policy: always-off;
     private property <int> file-heading: 1 + info.rows.length;
     private property <int> first-file: file-heading + (info.attachments.length > 0 ? 1 : 0);
@@ -32,6 +33,7 @@ export component Details inherits ListView {
             color: Palette.on-surface-variant;
         }
         if root.info.kind == "report" && root.info.action != "": Button {
+            in-modal: root.in-modal;
             label: root.info.action; has-icon: true; glyph: @image-url("../icons/download.svg");
             interactive: !Session.file-loading;
             activated => { Backend.action("detail-primary", root.info.kind); }
@@ -83,17 +85,20 @@ export component Details inherits ListView {
                 }
             }
             if !item.bubble: RecordRow {
+                in-modal: root.in-modal;
                 item: item; wrap-meta: true; interactive: item.id != "";
                 opened(id) => { Backend.action("detail-row", id); }
             }
         }
         if row == root.file-heading && root.info.attachments.length > 0: Heading { title: Tr.text("attachments"); }
         if row >= root.first-file && row < root.footer: RecordRow {
+            in-modal: root.in-modal;
             item: root.info.attachments[row - root.first-file];
             interactive: !Session.file-loading; wrap-meta: true;
             opened(id) => { Backend.action("open-link", id); }
         }
         if row == root.footer && root.info.action != "" && root.info.kind != "report": Button {
+            in-modal: root.in-modal;
             label: root.info.action; style: root.info.checked ? 1 : 0;
             interactive: !root.info.pending && !(root.info.kind == "thread" && (Session.sending || Session.send-uncertain));
             activated => { Backend.action("detail-primary", root.info.kind); }

@@ -1,5 +1,5 @@
 import { Palette, Type, Shape, Motion, Spacing } from "tokens.slint";
-import { Entry, Choice, Tr } from "../viewmodels.slint";
+import { Entry, Choice, Session, Tr } from "../viewmodels.slint";
 
 export component Label inherits Text {
     font-family: Type.family;
@@ -24,32 +24,36 @@ export component ActionArea inherits Rectangle {
     in property <color> ink: Palette.on-surface;
     in property <bool> interactive: true;
     in property <bool> selected;
+    in property <bool> in-modal;
+    in property <bool> tab-stop: true;
+    private property <bool> available: interactive && (in-modal || !Session.modal-open);
     callback activated();
     out property <bool> pressed: input.pressed;
     forward-focus: focus;
     accessible-role: button;
     accessible-label: description;
-    accessible-enabled: interactive;
+    accessible-enabled: available;
     accessible-item-selected: selected;
-    accessible-action-default => { if (interactive) { activated(); } }
+    accessible-action-default => { if (available) { activated(); } }
     clip: true;
     @children
     Rectangle {
         border-radius: root.border-radius;
         background: root.ink;
-        opacity: !root.interactive ? 0 : input.pressed ? Palette.pressed-opacity :
+        opacity: !root.available ? 0 : input.pressed ? Palette.pressed-opacity :
             focus.has-focus ? Palette.focus-opacity : input.has-hover ? Palette.hover-opacity : 0;
         animate opacity { duration: Motion.reduced ? 0ms : Motion.short-2; }
     }
     focus := FocusScope {
-        enabled: root.interactive;
+        enabled: root.available;
+        focus-on-tab-navigation: root.tab-stop;
         key-pressed(event) => {
             if (event.text == Key.Return || event.text == " ") { root.activated(); return accept; }
             reject
         }
     }
     input := TouchArea {
-        enabled: root.interactive;
+        enabled: root.available;
         mouse-cursor: pointer;
         clicked => { focus.focus(); root.activated(); }
     }
@@ -260,6 +264,7 @@ export component RecordRow inherits Rectangle {
     in property <bool> checkable;
     in property <bool> interactive: true;
     in property <bool> wrap-meta;
+    in property <bool> in-modal;
     callback opened(string);
     callback toggled(string);
     min-height: max(item.meta == "" ? 64px : 88px, contents.min-height + 14px);
@@ -272,6 +277,7 @@ export component RecordRow inherits Rectangle {
         spacing: 4px;
         if checkable: CheckBox {
             checked: root.item.checked;
+            in-modal: root.in-modal;
             interactive: !root.item.pending;
             description: Tr.text(root.item.checked ? "mark-undone" : "mark-done") + " " + root.item.title;
             activated => { root.toggled(root.item.id); }
@@ -279,6 +285,7 @@ export component RecordRow inherits Rectangle {
         ActionArea {
             description: root.item.title + (root.item.subtitle == "" ? "" : " · " + root.item.subtitle) + (root.item.tag == "" ? "" : " · " + root.item.tag);
             interactive: root.interactive;
+            in-modal: root.in-modal;
             horizontal-stretch: 1;
             border-radius: Shape.medium;
             accessible-checkable: root.item.toggle;

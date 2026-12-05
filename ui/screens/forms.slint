@@ -11,6 +11,7 @@ export component Field inherits Rectangle {
     in property <string> error;
     in property <string> placeholder;
     in property <bool> interactive: true;
+    in property <bool> in-modal;
     in-out property <bool> reveal;
     in-out property <string> text <=> editor.text;
     callback changed(string);
@@ -56,7 +57,7 @@ export component Field inherits Rectangle {
         font-family: Type.family;
         single-line: !root.multiline;
         read-only: root.read-only || !root.interactive;
-        enabled: root.interactive;
+        enabled: root.interactive && (root.in-modal || !Session.modal-open);
         accessible-label: root.hint;
         accessible-value: root.secret ? "" : self.text;
         wrap: root.multiline ? word-wrap : no-wrap;
@@ -71,6 +72,7 @@ export component Field inherits Rectangle {
         description: Tr.text(root.reveal ? "hide-password" : "show-password");
         tonal: root.reveal;
         interactive: root.interactive;
+        in-modal: root.in-modal;
         activated => { root.reveal = !root.reveal; }
     }
     support := Label {
@@ -212,8 +214,8 @@ export component Scanner inherits VerticalLayout {
             }
         }
     }
-    Field { hint: Tr.text("four-digit-code"); mode: InputType.number; changed(text) => { Backend.edit("qr-code", text); } submitted(text) => { Backend.action("submit-qr", ""); } }
-    Button { label: Tr.text("continue"); activated => { Backend.action("submit-qr", ""); } }
+    Field { in-modal: true; hint: Tr.text("four-digit-code"); mode: InputType.number; changed(text) => { Backend.edit("qr-code", text); } submitted(text) => { Backend.action("submit-qr", ""); } }
+    Button { in-modal: true; label: Tr.text("continue"); activated => { Backend.action("submit-qr", ""); } }
 }
 
 export component Compose inherits Flickable {
