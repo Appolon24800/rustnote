@@ -249,7 +249,9 @@ fn transient(error: &Error) -> bool {
     match error {
         // A session that the instance ended, or whose numbering and keys
         // stopped matching, is left as it is: the next run signs in again
-        // and builds its references from that session.
+        // and builds its references from that session. A reply that cannot
+        // be read is often a transfer that stopped short, so it is read
+        // again; the background sync sends reads only.
         Error::Transport(_)
         | Error::RateLimited(_)
         | Error::SessionExpired
@@ -257,12 +259,13 @@ fn transient(error: &Error) -> bool {
         | Error::Crypto(_)
         | Error::Desynchronized { .. }
         | Error::StaleReference
-        | Error::StaleReferenceOnServer { .. } => true,
+        | Error::StaleReferenceOnServer { .. }
+        | Error::MalformedReply { .. } => true,
         Error::Http { status, .. } => matches!(status, 408 | 429 | 500..=599),
-        // A destination the transport refuses, a reply over its budget and
-        // a reply that cannot be read come back the same way on a later run.
-        // So does a write whose outcome the server did not confirm: a later
-        // run never sends it again.
+        // A destination the transport refuses and a reply over its budget
+        // come back the same way on a later run. So does a write whose
+        // outcome the server did not confirm: a later run never sends it
+        // again.
         Error::Server { .. }
         | Error::AuthFailed(_)
         | Error::IpSuspended
@@ -274,7 +277,6 @@ fn transient(error: &Error) -> bool {
         | Error::UnsafeDestination
         | Error::RedirectLimit
         | Error::ResponseTooLarge { .. }
-        | Error::MalformedReply { .. }
         | Error::WriteOutcomeUnknown { .. }
         | Error::WriteCancelled { .. }
         | Error::DeviceRegistrationRequired
@@ -1411,11 +1413,15 @@ mod tests {
 
     #[tokio::test]
     async fn an_ended_session_tries_again_and_a_fixed_refusal_does_not() {
-        let ended: [fn() -> Error; 4] = [
+        let ended: [fn() -> Error; 5] = [
             || Error::ServerSessionExpired { code: 8 },
             || Error::Desynchronized { code: 12 },
             || Error::StaleReferenceOnServer { code: 22 },
             || Error::StaleReference,
+            || Error::MalformedReply {
+                function: "PageMenus",
+                status: 502,
+            },
         ];
         for build in ended {
             let text = build().to_string();
@@ -1427,14 +1433,10 @@ mod tests {
             assert!(services.notifications().is_empty(), "{text}");
         }
 
-        let fixed: [fn() -> Error; 6] = [
+        let fixed: [fn() -> Error; 5] = [
             || Error::UnsafeDestination,
             || Error::RedirectLimit,
             || Error::ResponseTooLarge { limit: 8 },
-            || Error::MalformedReply {
-                function: "PageMenus",
-                status: 502,
-            },
             || Error::WriteOutcomeUnknown {
                 function: "SaisieMessage",
             },
