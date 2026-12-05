@@ -1,8 +1,8 @@
 //! Deterministic fixtures for a fictional lycée and a short simulated connection.
 
-use std::time::Duration;
+use std::{collections::HashMap, sync::Mutex, time::Duration};
 
-use chrono::{Days, NaiveDate, NaiveDateTime};
+use chrono::{Days, NaiveDate, NaiveDateTime, NaiveTime};
 
 use super::{model::*, provider::*};
 
@@ -68,6 +68,7 @@ fn attachment(name: &str, path: &str) -> Attachment {
     Attachment {
         name: name.into(),
         url: format!("https://jean-moulin.example/{path}"),
+        reference: None,
     }
 }
 
@@ -80,6 +81,14 @@ fn student() -> Student {
         email: "lea.martin@example.org".into(),
         address: "18 rue des Tilleuls\n69003 Lyon".into(),
         ical_url: "https://jean-moulin.example/calendrier/lea.ics".into(),
+        access: Capabilities {
+            tabs: super::view::DESTINATIONS.iter().map(|(id, _)| id.to_string()).collect(),
+            writes: [
+                WriteKind::Homework, WriteKind::ReadThread, WriteKind::ReadNews,
+                WriteKind::Vote, WriteKind::Send,
+            ].into_iter().collect(),
+            files: true,
+        },
     }
 }
 
@@ -110,8 +119,24 @@ fn account(parent: bool) -> ClientInfo {
     }
 }
 
-fn timetable() -> Vec<Lesson> {
+fn grid_slots() -> Vec<GridSlot> {
+    [
+        ((8, 15), (9, 5)),
+        ((9, 5), (9, 55)),
+        ((10, 15), (11, 0)),
+        ((11, 5), (12, 0)),
+        ((13, 30), (14, 25)),
+        ((14, 30), (15, 20)),
+        ((15, 35), (16, 25)),
+    ].into_iter().map(|((sh, sm), (eh, em))| GridSlot {
+        start: NaiveTime::from_hms_opt(sh, sm, 0).expect("fixture slot start"),
+        end: NaiveTime::from_hms_opt(eh, em, 0).expect("fixture slot end"),
+    }).collect()
+}
+
+fn timetable() -> Timetable {
     let start = offset(today(), -3);
+    let slots = grid_slots();
     let schedules = [
         [0, 3, 5, 1, 8],
         [2, 1, 4, 7, 6],
@@ -138,13 +163,15 @@ fn timetable() -> Vec<Lesson> {
                     continue;
                 }
                 let date = offset(start, (week * 7 + day) as i64);
-                let (hour, minute) = [(8, 15), (10, 15), (11, 15), (13, 30), (15, 30)][slot];
-                let starts = at(date, hour, minute);
+                let place = [0, 2, 3, 4, 6][slot];
+                let starts = date.and_time(slots[place].start);
                 lessons.push(Lesson {
                     id: format!("l{week}-{day}-{slot}"),
                     subject: subject(index),
                     starts,
-                    ends: starts + chrono::Duration::minutes(55),
+                    ends: (day == 3 && slot == 1).then(|| at(date, 10, 58)),
+                    place: Some(place),
+                    duration_slots: Some(if slot == 0 && day != 2 { 2 } else { 1 }),
                     teacher: SUBJECTS[index].2.into(),
                     room: if week == 0 && day == 3 && slot == 2 {
                         "Labo 2".into()
@@ -174,7 +201,17 @@ fn timetable() -> Vec<Lesson> {
             }
         }
     }
-    lessons
+    // Two groups meet simultaneously on Monday. Thursday stays a five-lesson day.
+    let mut overlap = lessons[0].clone();
+    overlap.id = "parallel".into();
+    overlap.subject = subject(6);
+    overlap.teacher = SUBJECTS[6].2.into();
+    overlap.group = "2nde 3 B".into();
+    overlap.room = "A206".into();
+    overlap.content = content[6].into();
+    overlap.attachments.clear();
+    lessons.push(overlap);
+    Timetable { slots, lessons }
 }
 
 fn homework() -> Vec<Homework> {
@@ -227,6 +264,8 @@ fn periods() -> Vec<Period> {
         starts,
         ends,
         name_key: key.into(),
+        label: None,
+        current: index == 1,
     })
     .collect()
 }
@@ -290,12 +329,12 @@ fn grades() -> Vec<Grades> {
                                 } else {
                                     format!("{} · {}", titles[s], 4 - i)
                                 },
-                                score: score + delta,
-                                out_of: 20.0,
-                                class_average: score - 1.6,
+                                 mark: GradeMark::Score(score + delta),
+                                 out_of: Some(20.0),
+                                 class_average: Some(score - 1.6),
                                 min: score - 6.5,
                                 max: 19.5,
-                                coefficient: if i == 0 { 2.0 } else { 1.0 },
+                                 coefficient: if i == 0 { 2.0 } else { 1.25 },
                                 comment: comments[s].into(),
                             })
                             .collect(),
@@ -611,7 +650,7 @@ fn teachers() -> Vec<TeachingStaff> {
             id: format!("t{i}"),
             name: (*name).into(),
             subjects: vec![subject(i)],
-            can_message: true,
+            can_message: i != 8,
             head_teacher: i == 0,
         })
         .collect()
@@ -644,17 +683,25 @@ pub enum MockCondition {
 
 /// Supplies fictional records with the same asynchronous path as a live provider.
 #[derive(Default)]
-pub struct MockProvider(pub MockCondition);
+pub struct MockProvider {
+    condition: MockCondition,
+    records: Mutex<HashMap<Scope, SchoolData>>,
+}
 
 impl MockProvider {
-    fn read<T: Send + 'static>(&self, fixture: fn() -> T) -> Request<'static, T> {
-        let condition = self.0;
+    pub fn new(condition: MockCondition) -> Self {
+        Self { condition, ..Self::default() }
+    }
+
+    fn response<'a, T: Send + 'a>(&self, fixture: impl FnOnce() -> T + Send + 'a) -> Request<'a, Resource<T>> {
+        let condition = self.condition;
         Box::pin(async move {
             tokio::time::sleep(Duration::from_millis(220)).await;
             let freshness = match condition {
                 MockCondition::Connected => Freshness::Fresh,
                 MockCondition::Stale => Freshness::Stale {
                     fetched_at: now() - chrono::Duration::minutes(42),
+                    cause: Some(ProviderError::Offline),
                 },
                 MockCondition::Failed => return Err(ProviderError::Unavailable),
             };
@@ -666,57 +713,158 @@ impl MockProvider {
     }
 }
 
+pub fn roster() -> Vec<ClientInfo> {
+    vec![account(false), account(true)]
+}
+
+pub fn snapshot(scope: &Scope) -> SchoolData {
+    let data = SchoolData {
+        timetable: timetable(),
+        homework: homework(),
+        grade_periods: periods(),
+        skill_periods: periods(),
+        report_periods: periods(),
+        grades: grades(),
+        evaluations: evaluations(),
+        reports: reports(),
+        attendance: attendance(),
+        discussions: discussions(),
+        information: information(),
+        menus: menus(),
+        teachers: teachers(),
+    };
+    if scope.account == "student" && scope.child == "lea" {
+        return data;
+    }
+    // Reuse record IDs deliberately: a late read must never match by row ID alone.
+    let is_nina = scope.child == "nina";
+    let mut lesson = data.timetable.lessons[0].clone();
+    lesson.starts = today().and_time(lesson.starts.time());
+    lesson.subject = subject(if is_nina { 7 } else { 6 });
+    lesson.teacher = if is_nina { "M. Diallo" } else { "Mme Ortega" }.into();
+    lesson.content.clear();
+    lesson.attachments.clear();
+    let mut work = data.homework[1].clone();
+    work.title = if is_nina { "Règlement du tournoi" } else { "Compréhension écrite" }.into();
+    work.description.clear();
+    work.attachments.clear();
+    let mut thread = data.discussions[0].clone();
+    thread.subject = if is_nina { "Tournoi interclasses" } else { "Autorisation de sortie" }.into();
+    thread.messages.clear();
+    SchoolData {
+        timetable: Timetable { slots: data.timetable.slots, lessons: vec![lesson] },
+        homework: vec![work],
+        discussions: vec![thread],
+        grade_periods: data.grade_periods,
+        skill_periods: data.skill_periods,
+        report_periods: data.report_periods,
+        menus: data.menus,
+        teachers: data.teachers,
+        ..SchoolData::default()
+    }
+}
+
 impl DataProvider for MockProvider {
-    fn accounts(&self) -> Request<'_, Vec<ClientInfo>> {
-        self.read(|| vec![account(false), account(true)])
-    }
-    fn timetable(&self) -> Request<'_, Vec<Lesson>> {
-        self.read(timetable)
-    }
-    fn homework(&self) -> Request<'_, Vec<Homework>> {
-        self.read(homework)
-    }
-    fn periods(&self) -> Request<'_, Vec<Period>> {
-        self.read(periods)
-    }
-    fn grades(&self) -> Request<'_, Vec<Grades>> {
-        self.read(grades)
-    }
-    fn evaluations(&self) -> Request<'_, Vec<Evaluation>> {
-        self.read(evaluations)
-    }
-    fn reports(&self) -> Request<'_, Vec<Report>> {
-        self.read(reports)
-    }
-    fn absences(&self) -> Request<'_, Vec<Absence>> {
-        self.read(|| attendance().absences)
-    }
-    fn delays(&self) -> Request<'_, Vec<Delay>> {
-        self.read(|| attendance().delays)
-    }
-    fn punishments(&self) -> Request<'_, Vec<Punishment>> {
-        self.read(|| attendance().punishments)
-    }
-    fn discussions(&self) -> Request<'_, Vec<Discussion>> {
-        self.read(discussions)
-    }
-    fn information(&self) -> Request<'_, Vec<Information>> {
-        self.read(information)
-    }
-    fn menus(&self) -> Request<'_, Vec<Menu>> {
-        self.read(menus)
-    }
-    fn teachers(&self) -> Request<'_, Vec<TeachingStaff>> {
-        self.read(teachers)
-    }
-    fn establishments(&self) -> Request<'_, Vec<Establishment>> {
-        self.read(establishments)
+    fn accounts(&self) -> Request<'_, Resource<Vec<ClientInfo>>> {
+        Box::pin(async { Ok(Resource::fresh(roster())) })
     }
 
-    fn connect(&self, credentials: Credentials) -> Request<'_, ClientInfo> {
+    fn read(&self, scope: Scope, key: ReadKey, mode: ReadMode) -> Request<'_, Resource<SchoolResource>> {
+        if mode == ReadMode::CacheOnly {
+            return Box::pin(async { Err(ProviderError::CacheMiss) });
+        }
+        self.response(move || {
+            let mut records = self.records.lock().expect("demo records");
+            let data = records.entry(scope.clone()).or_insert_with(|| snapshot(&scope));
+            match key {
+                ReadKey::Timetable { first, last } => SchoolResource::Timetable(Timetable {
+                    slots: data.timetable.slots.clone(),
+                    lessons: data.timetable.lessons.iter()
+                        .filter(|lesson| (first..=last).contains(&lesson.starts.date()))
+                        .cloned().collect(),
+                }),
+                ReadKey::Homework { .. } => SchoolResource::Homework(data.homework.clone()),
+                ReadKey::Periods(tab) => SchoolResource::Periods(match tab {
+                    PeriodTab::Grades => &data.grade_periods,
+                    PeriodTab::Skills => &data.skill_periods,
+                    PeriodTab::Reports => &data.report_periods,
+                }.clone()),
+                ReadKey::Grades(id) => SchoolResource::Grades(data.grades.iter().filter(|row| matches_period(&id, &row.period_id)).cloned().collect()),
+                ReadKey::Skills(id) => SchoolResource::Skills(data.evaluations.iter().filter(|row| matches_period(&id, &row.period_id)).cloned().collect()),
+                ReadKey::Reports(id) => SchoolResource::Reports(data.reports.iter().filter(|row| matches_period(&id, &row.period_id)).cloned().collect()),
+                ReadKey::Attendance => SchoolResource::Attendance(data.attendance.clone()),
+                ReadKey::Messages => SchoolResource::Messages(data.discussions.clone()),
+                ReadKey::News => SchoolResource::News(data.information.clone()),
+                ReadKey::Menus(_) => SchoolResource::Menus(data.menus.clone()),
+                ReadKey::Teachers => SchoolResource::Teachers(data.teachers.clone()),
+            }
+        })
+    }
+
+    fn write(&self, scope: Scope, mutation: Mutation) -> Request<'_, WriteOutcome> {
+        Box::pin(async move {
+            if !matches!(self.condition, MockCondition::Connected) {
+                return Ok(WriteOutcome::Failed(ProviderError::Offline));
+            }
+            tokio::time::sleep(Duration::from_millis(90)).await;
+            let mut records = self.records.lock().expect("demo records");
+            let data = records.entry(scope.clone()).or_insert_with(|| snapshot(&scope));
+            let result = match mutation {
+                Mutation::Homework { id, done } => data.homework.iter_mut().find(|row| row.id == id).map(|row| row.done = done),
+                Mutation::ReadThread { id } => data.discussions.iter_mut().find(|row| row.id == id).map(|row| row.unread = 0),
+                Mutation::ReadNews { id } => data.information.iter_mut().find(|row| row.id == id).map(|row| row.read = true),
+                Mutation::Vote { id, option } => data.information.iter_mut().find(|row| row.id == id)
+                    .and_then(|row| row.survey.as_mut())
+                    .filter(|survey| option < survey.options.len())
+                    .map(|survey| survey.response = Some(option)),
+                Mutation::Send { target, subject, body } => {
+                    let id = format!("outbox-{}", data.discussions.iter().map(|row| row.messages.len()).sum::<usize>());
+                    let message = Message {
+                        id: id.clone(), author: if scope.child == "nina" { "Nina Martin" } else { "Léa Martin" }.into(),
+                        sent_at: now(), body, outgoing: true, attachments: Vec::new(),
+                    };
+                    let thread = match target {
+                        MessageTarget::Reply(target) => {
+                            let Some(thread) = data.discussions.iter_mut().find(|row| row.id == target && !row.closed) else {
+                                return Ok(WriteOutcome::Failed(ProviderError::Forbidden));
+                            };
+                            thread.messages.push(message);
+                            target
+                        }
+                        MessageTarget::Recipient(target) => {
+                            let Some(teacher) = data.teachers.iter().find(|row| row.id == target && row.can_message) else {
+                                return Ok(WriteOutcome::Failed(ProviderError::Forbidden));
+                            };
+                            data.discussions.insert(0, Discussion {
+                                id: id.clone(), subject, correspondent: teacher.name.clone(),
+                                unread: 0, closed: false, messages: vec![message],
+                            });
+                            id
+                        }
+                    };
+                    return Ok(WriteOutcome::Committed { thread: Some(thread) });
+                }
+            };
+            Ok(result.map_or(WriteOutcome::Failed(ProviderError::Forbidden), |()| WriteOutcome::Committed { thread: None }))
+        })
+    }
+
+    fn startup(&self) -> Request<'_, Startup> {
+        Box::pin(async { Ok(Startup { account: Some("student".into()), child: Some("lea".into()), ..Startup::default() }) })
+    }
+
+    fn school_now(&self, _: Option<&Scope>) -> NaiveDateTime { now() }
+    fn can_connect(&self) -> bool { true }
+    fn can_discover(&self) -> bool { true }
+
+    fn establishments(&self) -> Request<'_, Resource<Vec<Establishment>>> {
+        self.response(establishments)
+    }
+
+    fn connect(&self, credentials: Credentials) -> Request<'_, Resource<ClientInfo>> {
         Box::pin(async move {
             tokio::time::sleep(Duration::from_millis(420)).await;
-            if credentials.address.contains("offline") || matches!(self.0, MockCondition::Failed) {
+            if credentials.address.contains("offline") || matches!(self.condition, MockCondition::Failed) {
                 return Err(ProviderError::Offline);
             }
             if credentials.address.contains("suspended") {
@@ -740,4 +888,12 @@ impl DataProvider for MockProvider {
             })
         })
     }
+}
+
+fn matches_period(requested: &Option<String>, period: &str) -> bool {
+    requested.as_ref().is_none_or(|id| id == period)
+}
+
+pub fn preview_establishments() -> Vec<Establishment> {
+    establishments()
 }

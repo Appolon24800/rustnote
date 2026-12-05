@@ -8,9 +8,9 @@ tab-grades = Voti
 tab-more = Altro
 tab-skills = Competenze
 tab-reports = Pagelle
-tab-attendance = Assenze
+tab-attendance = Vita scolastica
 tab-messages = Messaggi
-tab-news = Notizie
+tab-news = Avvisi e sondaggi
 tab-menus = Menu
 tab-teachers = Docenti
 tab-identity = Dati personali
@@ -24,8 +24,16 @@ today-lessons = Lezioni di oggi
 next-homework = Prossimi compiti
 latest-grades = Ultimi voti
 school-updates = Vita scolastica
-unread-messages = { $count } messaggi non letti
-unread-news = { $count } notizie non lette
+unread-messages = { $count ->
+    [0] Nessun messaggio non letto
+    [one] { $count } messaggio non letto
+   *[other] { $count } messaggi non letti
+    }
+unread-news = { $count ->
+    [0] Nessun avviso non letto
+    [one] { $count } avviso non letto
+   *[other] { $count } avvisi non letti
+    }
 refresh = Aggiorna
 retry = Riprova
 empty-title = Nessun risultato
@@ -74,8 +82,16 @@ all = Tutti
 to-do = Da fare
 done = Fatto
 overdue = In ritardo
-homework-count = { $count } compiti da fare
-completed-count = { $count } completati
+homework-count = { $count ->
+    [0] Nessun compito da fare
+    [one] { $count } compito da fare
+   *[other] { $count } compiti da fare
+    }
+completed-count = { $count ->
+    [0] Nessun compito completato
+    [one] { $count } compito completato
+   *[other] { $count } compiti completati
+    }
 mark-done = Segna come fatto
 mark-undone = Segna come da fare
 homework-done = Compito segnato come fatto
@@ -96,15 +112,30 @@ level-distribution = Distribuzione dei livelli
 evaluations = Valutazioni
 published = Pagella pubblicata
 unpublished = Pagella in attesa
-published-on = Pubblicato il { $date }
+published-on = Pubblicata il { $date }
 unpublished-description = La pagella di questo trimestre non è ancora stata pubblicata.
 published-term = Vedi la pagella pubblicata
 view-report = Apri la pagella
 download-hint = Giudizi e risultati per materia
 download-report = Scarica la pagella
-absent-hours = { $count } ore di assenza
+absent-hours = { $count ->
+    [one] { $count } ora di assenza
+   *[other] { $count } ore di assenza
+    }
 attendance-summary = Riepilogo presenze
-attendance-count = { $absences } assenze · { $delays } ritardi · { $punishments } sanzioni
+attendance-count = { $absences } · { $delays } · { $punishments }
+absence-count = { $count ->
+    [one] { $count } assenza
+   *[other] { $count } assenze
+    }
+delay-count = { $count ->
+    [one] { $count } ritardo
+   *[other] { $count } ritardi
+    }
+punishment-count = { $count ->
+    [one] { $count } sanzione
+   *[other] { $count } sanzioni
+    }
 absence = Assenza
 delay = Ritardo
 punishment = Sanzione
@@ -113,6 +144,39 @@ punishments = Sanzioni
 justified = Giustificata
 unjustified = Non giustificata
 minutes = { $count } min
+cached-age = Dati salvati { $count } min fa
+access-denied = Questo account non può accedere a questi dati.
+feature-unavailable = Questa funzione non è disponibile per questo account.
+request-timeout = La richiesta è scaduta.
+select-child = Seleziona un figlio per visualizzare i suoi dati.
+write-pending = Salvataggio in corso…
+write-cache-failed = Modifica confermata. Impossibile aggiornare la copia locale.
+write-uncertain = Non è stato possibile confermare la modifica.
+send-uncertain = Invio non confermato. Controlla la conversazione prima di inviare di nuovo.
+marked-read = Segnato come letto
+confirm-remove-account = Rimuovere questo account dalla demo?
+school-distance = { $town } · { $distance } km
+lesson-time-range = { $start } – { $end }
+time-format = { $clock }
+grade-mark = { $score } / { $scale }
+grade-missing = Mancante
+grade-absent = Assente
+grade-excused = Esentato
+grade-ungraded = Non valutato
+grade-comment-weight = { $comment } · Peso { $weight }
+absences = Assenze
+empty-homework = Nessun compito in questo periodo.
+empty-grades = Nessun voto pubblicato.
+empty-skills = Nessuna competenza valutata.
+empty-attendance = Nessun evento di assenza o disciplina.
+empty-messages = Nessuna conversazione.
+empty-news = Nessun avviso o sondaggio.
+empty-menus = Nessun menu pubblicato.
+empty-teachers = Nessun docente in elenco.
+empty-records = Nessun dato disponibile.
+refreshing = Aggiornamento in corso…
+opening-file = Apertura del file…
+wallpaper-unavailable = Colore predefinito
 read = Letti
 unread = Non letti
 search-discussions = Cerca una conversazione

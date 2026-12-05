@@ -1,0 +1,138 @@
+//! Runs provider operations with bounded lifetimes and delivers terminal results.
+
+use std::{future::Future, sync::mpsc, time::Duration};
+
+use slint::ComponentHandle;
+use tokio::{runtime::Runtime, task::AbortHandle};
+
+use crate::ui::{App, Backend};
+
+use super::{model::*, provider::*};
+
+type ReadResult = Result<Resource<SchoolResource>, ProviderError>;
+
+pub(super) enum Response {
+    Startup(u64, Result<(Startup, Vec<ClientInfo>), ProviderError>),
+    Read(u64, u64, ReadKey, ReadMode, Box<ReadResult>),
+    Establishments(u64, Result<Resource<Vec<Establishment>>, ProviderError>),
+    Connection(u64, Result<Resource<ClientInfo>, ProviderError>),
+    Write(u64, u64, Scope, WriteReceipt, Result<WriteOutcome, ProviderError>),
+    File(u64, u64, Result<String, ProviderError>),
+    Saved(Result<(), ProviderError>),
+}
+
+/// Carries only routing data back to the UI, never the submitted message body.
+pub(super) struct WriteReceipt {
+    pub kind: WriteKind,
+    pub record: String,
+    pub done: Option<bool>,
+}
+
+pub(super) struct Ticket {
+    id: u64,
+    abort: AbortHandle,
+}
+
+impl Ticket {
+    pub fn abort(&self) {
+        self.abort.abort();
+    }
+}
+
+impl Drop for Ticket {
+    fn drop(&mut self) {
+        self.abort();
+    }
+}
+
+pub(super) fn matches(ticket: &Option<Ticket>, id: u64) -> bool {
+    ticket.as_ref().is_some_and(|ticket| ticket.id == id)
+}
+
+pub(super) struct Worker {
+    runtime: Option<Runtime>,
+    send: mpsc::Sender<Response>,
+    receive: mpsc::Receiver<Response>,
+    generation: u64,
+    timeout: Duration,
+}
+
+impl Worker {
+    pub fn new() -> anyhow::Result<Self> {
+        let (send, receive) = mpsc::channel();
+        Ok(Self {
+            runtime: Some(tokio::runtime::Builder::new_multi_thread()
+                .worker_threads(2)
+                .enable_all()
+                .thread_name("rustnote-data")
+                .build()?),
+            send, receive,
+            generation: 0,
+            timeout: Duration::from_secs(20),
+        })
+    }
+
+    fn spawn<T: Send + 'static>(
+        &mut self,
+        ui: &App,
+        work: impl Future<Output = Result<T, ProviderError>> + Send + 'static,
+        reply: impl FnOnce(u64, Result<T, ProviderError>) -> Response + Send + 'static,
+    ) -> (u64, AbortHandle) {
+        self.generation += 1;
+        let id = self.generation;
+        let runtime = self.runtime.as_ref().expect("worker running");
+        let mut task = runtime.spawn(work);
+        let abort = task.abort_handle();
+        let timeout = self.timeout;
+        let send = self.send.clone();
+        let weak = ui.as_weak();
+        runtime.spawn(async move {
+            let result = match tokio::time::timeout(timeout, &mut task).await {
+                Ok(Ok(result)) => result,
+                Ok(Err(_)) => Err(ProviderError::TaskFailed),
+                Err(_) => {
+                    task.abort();
+                    Err(ProviderError::Timeout)
+                }
+            };
+            if send.send(reply(id, result)).is_ok() {
+                let _ = slint::invoke_from_event_loop(move || {
+                    if let Some(ui) = weak.upgrade() {
+                        ui.global::<Backend>().invoke_received();
+                    }
+                });
+            }
+        });
+        (id, abort)
+    }
+
+    pub fn start<T: Send + 'static>(
+        &mut self, ui: &App,
+        work: impl Future<Output = Result<T, ProviderError>> + Send + 'static,
+        reply: impl FnOnce(u64, Result<T, ProviderError>) -> Response + Send + 'static,
+    ) -> Ticket {
+        let (id, abort) = self.spawn(ui, work, reply);
+        Ticket { id, abort }
+    }
+
+    // Aborting a write cannot undo a possibly committed server operation.
+    pub fn detached<T: Send + 'static>(
+        &mut self, ui: &App,
+        work: impl Future<Output = Result<T, ProviderError>> + Send + 'static,
+        reply: impl FnOnce(u64, Result<T, ProviderError>) -> Response + Send + 'static,
+    ) -> u64 {
+        self.spawn(ui, work, reply).0
+    }
+
+    pub fn receive(&self) -> Option<Response> {
+        self.receive.try_recv().ok()
+    }
+}
+
+impl Drop for Worker {
+    fn drop(&mut self) {
+        if let Some(runtime) = self.runtime.take() {
+            runtime.shutdown_background();
+        }
+    }
+}
