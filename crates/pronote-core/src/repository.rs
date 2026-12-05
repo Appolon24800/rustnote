@@ -284,7 +284,7 @@ pub enum SurveyAnswer {
 }
 
 /// One changed survey answer addressed to a question by its stable reference.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct QuestionAnswer {
     /// Question reference from [`NewsComponent::reference`].
     pub question: Reference,
