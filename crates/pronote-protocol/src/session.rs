@@ -52,8 +52,8 @@ pub struct SessionConfig {
     /// Legacy configuration field. Set the network user agent on the
     /// transport builder.
     pub user_agent: String,
-    /// `Accept-Language` header and the `ielang` cookie sent to the instance,
-    /// so that server-side labels match the UI language.
+    /// Language used for the `ielang` cookie sent to the instance. Configure
+    /// the HTTP `Accept-Language` header on the transport builder.
     pub accept_language: String,
     pub transport: Arc<dyn Transport>,
 }

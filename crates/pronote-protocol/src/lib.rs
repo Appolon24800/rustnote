@@ -74,8 +74,11 @@ mod redaction_tests {
             mobile_token: Some(secret.into()),
             ..AuthInfo::default()
         };
+        let mut route = crate::ent::route("ent-27").unwrap().clone();
+        route.start_url = url.clone();
         let items: Vec<Box<dyn std::fmt::Debug>> = vec![
             Box::new(auth.clone()),
+            Box::new(route),
             Box::new(Credentials::MobileToken {
                 login: secret.into(),
                 token: secret.into(),

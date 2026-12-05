@@ -135,7 +135,7 @@ struct Verification {
 }
 
 /// One login route of the catalogue.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Clone, PartialEq, Eq)]
 pub struct EntRoute {
     /// Stable id for saved accounts, for example `ent-27`.
     pub id: String,
@@ -298,6 +298,8 @@ pub(super) fn routes() -> &'static [EntRoute] {
         load().expect("the embedded ENT catalogue is valid; its unit tests check it")
     })
 }
+
+redacted_debug!(EntRoute);
 
 #[cfg(test)]
 mod tests {

@@ -115,7 +115,7 @@ pub async fn instance_info(transport: &dyn Transport, url: &Url) -> Result<Insta
 
 /// Parses the document, or the text of the page when a browser wrapped it.
 fn decode_document(text: &str) -> Result<Value> {
-    let trimmed = text.trim();
+    let trimmed = text.trim().trim_start_matches('\u{feff}').trim_start();
     if let Ok(value) = serde_json::from_str::<Value>(trimmed) {
         return Ok(value);
     }
@@ -420,6 +420,7 @@ mod tests {
     fn decodes_a_document_wrapped_in_a_page() {
         let wrapped =
             "<html><body><pre>{\"espaces\": [], \"nomEtab\": \"X &amp; Y\"}</pre></body></html>";
+        assert_eq!(decode_document("\u{feff}{\"espaces\": []}").unwrap(), json!({"espaces": []}));
         let value = decode_document(wrapped).unwrap();
         assert_eq!(value["nomEtab"], "X & Y");
         assert!(decode_document("<html>maintenance</html>").is_err());
