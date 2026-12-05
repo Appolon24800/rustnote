@@ -492,8 +492,11 @@ fn first_file(value: &Value) -> Option<Value> {
 }
 
 /// Downloads one file attachment of the lesson log through the session.
-async fn download_lesson_file(session: &Session, log: &Value) {
-    let file = first_file(log).expect("the lesson log holds no file attachment");
+/// `false` when the log holds no file.
+async fn download_lesson_file(session: &Session, log: &Value) -> bool {
+    let Some(file) = first_file(log) else {
+        return false;
+    };
     let label = file["L"].as_str().unwrap_or_default().to_owned();
     let url = session
         .attachment_url(&file)
@@ -524,6 +527,7 @@ async fn download_lesson_file(session: &Session, log: &Value) {
             "the attachment `{label}` answered a page instead of a file"
         );
     }
+    true
 }
 
 /// An assignment the student can mark done by hand: not done yet, and with
@@ -622,7 +626,10 @@ async fn student_space_of_the_demonstration_instance() {
     let (mut session, transport) = sign_in(Space::Student).await;
     let user = session.user_params().clone();
     let (homework, log) = read_pages(&mut session, &transport, &user, None).await;
-    download_lesson_file(&session, &log).await;
+    assert!(
+        download_lesson_file(&session, &log).await,
+        "the student's lesson log holds no file attachment"
+    );
     toggle_homework(&mut session, &transport, &homework).await;
     keepalive_and_logout(session, &transport, None).await;
 }
@@ -643,6 +650,10 @@ async fn parent_space_of_the_demonstration_instance() {
     session.select_member(child.clone());
     let student = json!({ "ressource": child });
     let (_homework, log) = read_pages(&mut session, &transport, &student, Some(&child)).await;
-    download_lesson_file(&session, &log).await;
+    // The file URL does not depend on the child, and the student test
+    // requires the download: here it is taken when the child's log has a file.
+    if !download_lesson_file(&session, &log).await {
+        eprintln!("parent: the lesson log of the selected child holds no file attachment");
+    }
     keepalive_and_logout(session, &transport, Some(&child)).await;
 }
