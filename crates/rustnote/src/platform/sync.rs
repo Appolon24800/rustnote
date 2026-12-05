@@ -886,6 +886,10 @@ fn grade_body(grade: &Grade) -> String {
                 return message("grade-mark", &[("score", &score), ("scale", scale)]);
             }
             score
+        } else if let Some(key) = mark.value.label_key() {
+            // The instance codes a special grade as "|5" and the like. The
+            // notification names it in the language of the interface.
+            pronote_i18n::tr(key)
         } else {
             mark.raw.trim().to_owned()
         }
@@ -1495,6 +1499,24 @@ mod tests {
         assert_eq!(decimal(12.5, "en"), "12.5");
         assert_eq!(decimal(13.333_33, "fr"), "13,33");
         assert_eq!(decimal(-1.0, "fr"), "-1");
+    }
+
+    #[test]
+    fn special_grades_are_named_in_the_language_of_the_interface() {
+        let original = pronote_i18n::locale().id.to_owned();
+        let grade = |raw: &str| Grade {
+            mark: parse::grade_value(&serde_json::json!(raw)),
+            ..Grade::default()
+        };
+        assert!(pronote_i18n::set_locale("fr"));
+        assert_eq!(grade_body(&grade("|5")), "Non rendu");
+        assert_eq!(grade_body(&grade("|8")), "Félicitations");
+        assert_eq!(grade_body(&grade("|1")), "Absent");
+        assert!(pronote_i18n::set_locale("en"));
+        assert_eq!(grade_body(&grade("|5")), "Not returned");
+        assert_eq!(grade_body(&grade("|8")), "Congratulations");
+        assert_eq!(grade_body(&grade("12,5")), "12.5");
+        assert!(pronote_i18n::set_locale(&original));
     }
 
     /// Against the public demonstration instance:
