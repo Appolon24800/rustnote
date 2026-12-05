@@ -380,43 +380,6 @@ pub fn home_on(date: NaiveDate, week: i64) -> Request {
     )
 }
 
-fn serialise_question(question: &Value, answer: Option<&SurveyAnswer>) -> Value {
-    // The client sends the response object as it holds it, with the answer
-    // of the user applied.
-    let response = typed::untyped(question.get("reponse").unwrap_or(&Value::Null));
-    let genre = question.get("genreReponse").cloned().unwrap_or(Value::Null);
-    let mut reponse = json!({});
-    for (key, field) in response.as_object().into_iter().flatten() {
-        if key == "_T" || key == "V" {
-            continue;
-        }
-        reponse[key] = field.clone();
-    }
-    if let Some(answer) = answer {
-        reponse["avecReponse"] = Value::Bool(!matches!(answer, SurveyAnswer::NotAnswered));
-        reponse["valeurReponse"] = match answer {
-            SurveyAnswer::NotAnswered => Value::Null,
-            SurveyAnswer::Text(text) => Value::String(text.clone()),
-            SurveyAnswer::Choice(choices) => typed::ensemble(choices),
-        };
-    } else {
-        reponse["avecReponse"] = Value::Bool(
-            response
-                .get("avecReponse")
-                .and_then(Value::as_bool)
-                .unwrap_or(false),
-        );
-    }
-    // Text, single and multiple choice answers carry their value; an
-    // acknowledgement ("AvecAR", 0) or an empty answer does not.
-    if !reponse["avecReponse"].as_bool().unwrap_or(false) || genre.as_i64().unwrap_or(0) <= 0 {
-        if let Some(object) = reponse.as_object_mut() {
-            object.remove("valeurReponse");
-        }
-    }
-    json!({ "reponse": reponse, "genreReponse": genre })
-}
-
 /// Answer to one question of a survey.
 #[derive(Clone, PartialEq, Eq)]
 pub enum SurveyAnswer {
@@ -428,44 +391,72 @@ pub enum SurveyAnswer {
     Choice(Vec<i64>),
 }
 
-/// `SaisieAccueil`: marks `actualites` (items of a `PageActualites` answer)
-/// as read and records the survey answers. `answers` are indexed by position
-/// in the actuality's `listeQuestions`; questions without an entry keep the
-/// answer they already hold.
-pub fn answer_survey(actualites: &[Value], answers: &[(usize, SurveyAnswer)]) -> Request {
-    let list: Vec<Value> = actualites
-        .iter()
-        .map(|actualite| {
-            let mut out = element(actualite);
-            out["genrePublic"] = actualite.get("genrePublic").cloned().unwrap_or(Value::Null);
-            out["public"] = actualite.get("public").cloned().unwrap_or(Value::Null);
-            out["lue"] = Value::Bool(true);
-            let questions: Vec<Value> =
-                typed::list_items(actualite.get("listeQuestions").unwrap_or(&Value::Null))
-                    .iter()
-                    .enumerate()
-                    .map(|(index, question)| {
-                        let answer = answers
-                            .iter()
-                            .find(|(i, _)| *i == index)
-                            .map(|(_, answer)| answer);
-                        serialise_question(question, answer)
-                    })
-                    .collect();
-            out["listeQuestions"] = Value::Array(questions);
-            out
-        })
-        .collect();
-    Request::new(
-        "SaisieAccueil",
-        onglet::ACCUEIL,
-        json!({ "listeActualites": list }),
-    )
+fn news_edit(actualite: &Value) -> Value {
+    let mut row = element(actualite);
+    row["E"] = json!(2);
+    row["genrePublic"] = actualite["genrePublic"].clone();
+    row["public"] = actualite["public"].clone();
+    row["lue"] = json!(true);
+    row
 }
 
-/// `SaisieAccueil`: marks news items as read without touching any answer.
+/// `SaisieAccueil`: applies explicit answers to one survey. Each answer
+/// names a current question reference, not a row position in an older view.
+pub fn answer_survey(
+    actualite: &Value,
+    answers: &[(Value, SurveyAnswer)],
+) -> crate::Result<Request> {
+    use crate::Error;
+    if actualite["N"].is_null() || answers.is_empty() {
+        return Err(Error::Protocol("a survey reference and at least one answer are required".into()));
+    }
+    let questions = typed::list_items(&actualite["listeQuestions"]);
+    let mut edits = Vec::new();
+    for (reference, answer) in answers {
+        let mut matches = questions.iter().map(typed::untyped)
+            .filter(|question| !reference.is_null() && question.get("N") == Some(reference));
+        let question = matches.next().ok_or(Error::StaleReference)?;
+        if matches.next().is_some() || edits.iter().any(|edit: &Value| edit["N"] == *reference) {
+            return Err(Error::Protocol("duplicate survey question reference".into()));
+        }
+        let genre = question["genreReponse"].as_i64();
+        let response = typed::untyped(&question["reponse"]);
+        let mut updated = element(response);
+        updated["avecReponse"] = json!(!matches!(answer, SurveyAnswer::NotAnswered));
+        match (genre, answer) {
+            (Some(0..=3), SurveyAnswer::NotAnswered) => {}
+            (Some(1), SurveyAnswer::Text(text)) => updated["valeurReponse"] = json!(text),
+            (Some(2), SurveyAnswer::Choice(choices)) if choices.len() == 1 && choices[0] > 0 => {
+                updated["valeurReponse"] = typed::ensemble(choices);
+            }
+            (Some(3), SurveyAnswer::Choice(choices)) if !choices.is_empty() && choices.iter().all(|rank| *rank > 0) => {
+                updated["valeurReponse"] = typed::ensemble(choices);
+            }
+            _ => return Err(Error::Protocol("answer does not match the survey question type".into())),
+        }
+        let mut edit = element(question);
+        edit["E"] = json!(2);
+        edit["reponse"] = updated;
+        edit["genreReponse"] = json!(genre);
+        edits.push(edit);
+    }
+    let mut row = news_edit(actualite);
+    row["listeQuestions"] = json!(edits);
+    Ok(Request::new("SaisieAccueil", onglet::ACCUEIL, json!({"listeActualites": [row]})))
+}
+
+/// `SaisieActualites`: marks received news items as read using the dedicated
+/// read-state flag. No survey questions or answers are included.
 pub fn mark_news_read(actualites: &[Value]) -> Request {
-    answer_survey(actualites, &[])
+    let rows = actualites.iter().map(|actualite| {
+        let mut row = news_edit(actualite);
+        row["marqueLueSeulement"] = json!(true);
+        row["saisieActualite"] = json!(false);
+        row
+    }).collect::<Vec<_>>();
+    Request::new("SaisieActualites", onglet::ACTUALITES, json!({
+        "genreSaisie": 0, "saisieActualite": false, "listeActualites": rows
+    }))
 }
 
 // ---------------------------------------------------------------------------
@@ -2007,63 +1998,29 @@ mod tests {
     }
 
     #[test]
-    fn survey_payloads() {
+    fn survey_payloads_edit_only_the_named_questions() {
         let actualite = json!({
-            "N": "70#q", "G": 2, "L": "Sondage", "genrePublic": 1, "public": {"_T": 24, "V": {"N": 3}}, "lue": false,
+            "N": "70#q", "G": 2, "genrePublic": 1, "public": {"_T": 24, "V": {"N": 3}},
             "listeQuestions": {"_T": 24, "V": [
-                { "N": "1#a", "genreReponse": 1, "reponse": {"avecReponse": false, "valeurReponse": ""} },
-                { "N": "1#b", "genreReponse": 3, "reponse": {"avecReponse": false, "valeurReponse": {"_T": 26, "V": "[]"}} },
-                { "N": "1#c", "genreReponse": 0, "reponse": {"avecReponse": true} }
+                {"N": "1#a", "genreReponse": 1, "reponse": {"N": "2#a", "private": "original"}},
+                {"N": "1#b", "genreReponse": 3, "reponse": {"valeurReponse": "unchanged"}}
             ]}
         });
-        let request = answer_survey(
-            std::slice::from_ref(&actualite),
-            &[
-                (0, SurveyAnswer::Text("oui".into())),
-                (1, SurveyAnswer::Choice(vec![1, 3])),
-            ],
-        );
-        assert_eq!(
-            (request.function, request.onglet),
-            ("SaisieAccueil", Some(7))
-        );
-        let payload = data(&request);
-        let item = &payload["listeActualites"][0];
-        assert_eq!(
-            *item,
-            json!({
-                "N": "70#q", "G": 2, "L": "Sondage", "genrePublic": 1, "public": {"_T": 24, "V": {"N": 3}}, "lue": true,
-                "listeQuestions": [
-                    { "reponse": {"avecReponse": true, "valeurReponse": "oui"}, "genreReponse": 1 },
-                    { "reponse": {"avecReponse": true, "valeurReponse": {"_T": 26, "V": "[1,3]"}}, "genreReponse": 3 },
-                    { "reponse": {"avecReponse": true}, "genreReponse": 0 }
-                ]
-            })
-        );
-        // Without answers, the questions keep what they hold.
-        let request = mark_news_read(std::slice::from_ref(&actualite));
-        let kept = &data(&request)["listeActualites"][0]["listeQuestions"];
-        assert_eq!(
-            kept[0],
-            json!({"reponse": {"avecReponse": false}, "genreReponse": 1})
-        );
-        assert_eq!(
-            kept[1],
-            json!({"reponse": {"avecReponse": false}, "genreReponse": 3})
-        );
-        assert_eq!(
-            kept[2],
-            json!({"reponse": {"avecReponse": true}, "genreReponse": 0})
-        );
-        let request = answer_survey(
-            std::slice::from_ref(&actualite),
-            &[(2, SurveyAnswer::NotAnswered)],
-        );
-        let cleared = &data(&request)["listeActualites"][0]["listeQuestions"][2];
-        assert_eq!(
-            *cleared,
-            json!({"reponse": {"avecReponse": false}, "genreReponse": 0})
-        );
+        let edits = [(json!("1#a"), SurveyAnswer::Text("oui".into()))];
+        let request = answer_survey(&actualite, &edits).unwrap();
+        assert_eq!((request.function, request.onglet), ("SaisieAccueil", Some(7)));
+        assert_eq!(request.data["listeActualites"][0]["listeQuestions"], json!([
+            {"N": "1#a", "E": 2, "genreReponse": 1,
+                "reponse": {"N": "2#a", "avecReponse": true, "valeurReponse": "oui"}}
+        ]));
+        assert!(matches!(answer_survey(&actualite, &[(json!("stale"), SurveyAnswer::NotAnswered)]),
+            Err(crate::Error::StaleReference)));
+        let read = mark_news_read(&[actualite]);
+        assert_eq!((read.function, read.onglet), ("SaisieActualites", Some(8)));
+        assert_eq!(read.data["listeActualites"][0], json!({
+            "N": "70#q", "G": 2, "E": 2, "genrePublic": 1, "public": {"_T": 24, "V": {"N": 3}},
+            "lue": true, "saisieActualite": false, "marqueLueSeulement": true
+        }));
     }
 
     #[test]
