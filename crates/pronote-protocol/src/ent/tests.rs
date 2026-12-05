@@ -193,6 +193,18 @@ async fn interactive_issuer_routes_do_not_send_credentials_or_assertions() {
 }
 
 #[tokio::test]
+async fn caller_cannot_replace_or_duplicate_the_configured_issuer_selection() {
+    let transport = new_transport();
+    let spec = flow("ent-27").unwrap();
+    for query in ["selection=EDU", "selection=ATS_parent_eleve&selection=EDU"] {
+        let target = Url::parse(&format!("https://cas.ent27.fr/login?{query}")).unwrap();
+        let step = spec.login_from(&*transport, &target, &espace(), "user", "password").await.unwrap();
+        assert!(matches!(step, EntStep::Browser(_)));
+    }
+    assert_eq!(transport.request_count(), 0);
+}
+
+#[tokio::test]
 async fn local_portal_credentials_require_a_current_post_form() {
     let transport = new_transport();
     route(

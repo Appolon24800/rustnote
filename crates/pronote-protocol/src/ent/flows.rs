@@ -110,6 +110,7 @@ pub(super) async fn local_login(
     if validate_http_url(provider, false).is_err()
         || validate_http_url(start, false).is_err()
         || !is_callback(start, provider)
+        || !super::catalogue::matches_query(provider, start)
     {
         return Ok(false);
     }
