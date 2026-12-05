@@ -4,6 +4,7 @@ export struct Day { label: string, number: string, today: bool }
 export struct Entry {
     id: string, group: string, title: string, subtitle: string, meta: string,
     value: string, tag: string, icon: image, tint: color, highlighted: bool, critical: bool, checked: bool, levels: [int], toggle: bool, pending: bool,
+    locked: bool,
     bubble: bool, outgoing: bool,
 }
 export enum LessonDisplayStatus { scheduled, modified, cancelled }

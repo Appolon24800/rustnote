@@ -158,6 +158,9 @@ pub struct Homework {
     pub title: String,
     pub description: String,
     pub done: bool,
+    /// The school takes the done state from the student for this assignment.
+    /// False where the work is handed in online, as in the official client.
+    pub manual_switch: bool,
     pub attachments: Vec<Attachment>,
 }
 

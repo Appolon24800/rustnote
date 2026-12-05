@@ -15,7 +15,10 @@ use std::{
 use pronote_protocol::{
     auth::{password_challenge_key, QrCode},
     crypto::{aes_decrypt, aes_encrypt, base64_decode, from_hex, hex_lower, hex_upper, md5},
-    transport::{Method, MockReply, MockTransport, Request as HttpRequest},
+    transport::{
+        Method, MockReply, MockTransport, Request as HttpRequest, ReqwestTransport,
+        ReqwestTransportBuilder, Response,
+    },
 };
 use serde_json::{json, Value};
 use slint::{ComponentHandle, Model};
@@ -1085,6 +1088,9 @@ pub(in crate::app) fn production_student_records_writes_and_routes(headless: &He
         let rows = screen.records();
         assert_eq!(rows.len(), 5);
         assert!(rows.iter().all(|row| !row.title.trim().is_empty()));
+        assert!(!record("Subject 0").locked && !record("Subject 1").locked);
+        // An assignment handed in online shows its state and no switch.
+        assert!(record("Subject 3").locked);
         let assignment = record("Subject 0").id;
         backend.invoke_action("toggle-homework".into(), assignment.clone());
         screen.settle(headless, |view| view.snackbar() == text("homework-done"));
@@ -1445,4 +1451,166 @@ pub(in crate::app) fn production_student_records_writes_and_routes(headless: &He
     };
     assert!(std::fs::read(&path).unwrap().starts_with(b"%PDF-"));
     assert_eq!(Instance::requests(&transport, "GenerationPDF"), 1);
+}
+
+/// The transport of a live run, letting one identification through: a lost
+/// session ends the run instead of signing in again.
+struct SingleLogin(ReqwestTransport, AtomicUsize);
+
+impl Transport for SingleLogin {
+    fn request<'life0, 'async_trait>(
+        &'life0 self,
+        request: HttpRequest,
+    ) -> std::pin::Pin<
+        Box<dyn Future<Output = pronote_protocol::Result<Response>> + Send + 'async_trait>,
+    >
+    where
+        'life0: 'async_trait,
+    {
+        Box::pin(async move {
+            if request.method == Method::Post
+                && request.url.path().contains("/appelfonction/")
+                && serde_json::from_slice::<Value>(&request.body)
+                    .is_ok_and(|frame| frame["id"] == "Identification")
+                && self.1.fetch_add(1, Ordering::SeqCst) > 0
+            {
+                return Err(Error::Transport("the run already signed in once".into()));
+            }
+            self.0.request(request).await
+        })
+    }
+
+    fn cookie_header(&self, url: &Url) -> Option<String> {
+        self.0.cookie_header(url)
+    }
+
+    fn set_cookie(&self, url: &Url, name: &str, value: &str) {
+        self.0.set_cookie(url, name, value);
+    }
+
+    fn clear_cookies(&self) {
+        self.0.clear_cookies();
+    }
+}
+
+/// Signs in to the public demonstration instance as the published student and
+/// switches one assignment done and back, the only change its rules allow.
+/// An assignment that asks for a submission has no manual switch, as in the
+/// official client; when every assignment to do asks for one, nothing is
+/// written and the run says so.
+#[test]
+#[ignore = "signs in to the public demonstration instance and switches one assignment; run with PRONOTE_DEMO=1 with --nocapture"]
+fn the_demonstration_student_switches_one_assignment_and_back() {
+    if std::env::var("PRONOTE_DEMO").as_deref() != Ok("1") {
+        return;
+    }
+    let transport = Arc::new(SingleLogin(
+        ReqwestTransportBuilder::new()
+            .user_agent(DEFAULT_USER_AGENT)
+            .accept_language(pronote_i18n::accept_language())
+            .timeout(Some(Duration::from_secs(20)))
+            .build()
+            .unwrap(),
+        AtomicUsize::new(0),
+    ));
+    let services = Arc::new(RecordingServices::default());
+    let provider = Arc::new(LiveProvider::new(services.clone(), false, {
+        let transport = transport.clone();
+        move || Ok(transport.clone())
+    }));
+    assert!(provider.0.stores.set(Ok(isolated_stores())).is_ok());
+    let runtime = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .unwrap();
+    let client = call(
+        &runtime,
+        provider.connect(Credentials {
+            address: DEMO_ADDRESS.into(),
+            username: "demonstration".into(),
+            password: "pronotevs".into(),
+            parent: false,
+            remember: true,
+        }),
+    )
+    .unwrap()
+    .data;
+    let scope = Scope {
+        account: client.id.clone(),
+        child: "student".into(),
+    };
+    eprintln!(
+        "signed in as {} in {} on {}",
+        client.name,
+        client.establishment,
+        provider.school_now(Some(&scope)).date()
+    );
+    assert!(client.children[0]
+        .access
+        .writes
+        .contains(&WriteKind::Homework));
+    // The assignments of the window around the school date, read again.
+    let assignments = |today| match call(
+        &runtime,
+        provider.read(scope.clone(), ReadKey::Homework { today }, ReadMode::Force),
+    )
+    .unwrap()
+    .data
+    {
+        SchoolResource::Homework(rows) => rows,
+        _ => unreachable!("the homework read lists assignments"),
+    };
+    let today = provider.school_now(Some(&scope)).date();
+    let rows = assignments(today);
+    let mut switched = None;
+    for row in rows.iter().filter(|row| !row.done) {
+        let outcome = call(
+            &runtime,
+            provider.write(
+                scope.clone(),
+                Mutation::Homework {
+                    id: row.id.clone(),
+                    done: true,
+                },
+            ),
+        );
+        match outcome {
+            Ok(WriteOutcome::Committed { .. }) => {
+                eprintln!("marked done and acknowledged: {}", row.subject.name);
+                switched = Some(row.id.clone());
+                break;
+            }
+            // The repository offers no manual switch for this assignment.
+            Ok(WriteOutcome::Failed(ProviderError::Forbidden)) => continue,
+            other => panic!("marking {} done ended as {other:?}", row.subject.name),
+        }
+    }
+    let pending = rows.iter().filter(|row| !row.done).count();
+    let Some(id) = switched else {
+        eprintln!(
+            "none of the {pending} assignments to do has a manual switch; nothing was written"
+        );
+        assert_eq!(transport.1.load(Ordering::SeqCst), 1, "one sign-in");
+        return;
+    };
+    let outcome = call(
+        &runtime,
+        provider.write(
+            scope.clone(),
+            Mutation::Homework {
+                id: id.clone(),
+                done: false,
+            },
+        ),
+    );
+    assert!(
+        matches!(outcome, Ok(WriteOutcome::Committed { .. })),
+        "putting the assignment back ended as {outcome:?}"
+    );
+    let done = assignments(today)
+        .iter()
+        .find(|row| row.id == id)
+        .map(|row| row.done);
+    eprintln!("done state of that assignment after the two writes: {done:?}");
+    assert_eq!(transport.1.load(Ordering::SeqCst), 1, "one sign-in");
 }

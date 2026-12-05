@@ -687,6 +687,10 @@ impl State {
         else {
             return;
         };
+        // The provider refuses an assignment the school takes no change for.
+        if !row.manual_switch {
+            return;
+        }
         let mutation = Mutation::Homework {
             id: id.into(),
             done: !row.done,

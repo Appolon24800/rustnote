@@ -251,6 +251,8 @@ fn homework() -> Vec<Homework> {
             title: title.into(),
             description: description.into(),
             done,
+            // Every third assignment is handed in online.
+            manual_switch: i % 3 != 2,
             attachments: if i % 3 == 1 {
                 vec![attachment(
                     "Consignes.pdf",

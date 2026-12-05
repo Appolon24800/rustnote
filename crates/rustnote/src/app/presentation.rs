@@ -541,6 +541,7 @@ fn homework_row(item: &Homework, today: NaiveDate, pending: Option<bool>) -> Ent
     Entry {
         checked: pending.unwrap_or(item.done),
         pending: pending.is_some(),
+        locked: !item.manual_switch,
         tag: if pending.is_some() {
             t("write-pending")
         } else if item.done {
@@ -588,7 +589,7 @@ pub fn homework_detail(item: &Homework, pending: Option<bool>, can_write: bool) 
         body: item.description.as_str().into(),
         checked: pending.unwrap_or(item.done),
         pending: pending.is_some(),
-        action: if !can_write {
+        action: if !can_write || !item.manual_switch {
             SharedString::default()
         } else {
             t(if pending.is_some() {

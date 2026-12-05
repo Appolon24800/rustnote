@@ -193,6 +193,9 @@ pub(super) fn homework(rows: Vec<core::Homework>) -> Vec<Homework> {
                 title: row.theme_label.clone().unwrap_or_default(),
                 description: row.description.plain_text(),
                 done: row.done.unwrap_or_default(),
+                // The repository changes the done state only where the
+                // official client shows its switch: no online submission.
+                manual_switch: row.done.is_some() && !matches!(row.submission_kind, Some(2 | 3)),
                 attachments: attachments(&format!("homework/{id}"), &row.attachments),
                 id,
             })
