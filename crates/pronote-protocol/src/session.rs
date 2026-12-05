@@ -1080,15 +1080,20 @@ impl Session {
             .unwrap_or(Value::Null))
     }
 
-    /// The `Signature` object of a request: the tab, and the member on
-    /// parent spaces.
+    /// The `Signature` object of a request: the tab, and on parent spaces
+    /// the child as a reference made of its `N` and `G`, the way the
+    /// official client writes it.
     fn signature(&self, onglet: u32, member: Option<(Value, i64)>) -> Value {
         let mut signature = json!({ "onglet": onglet });
         match member {
             Some((numero, genre)) => signature["membre"] = json!({ "N": numero, "G": genre }),
             None => {
                 if let Some(member) = &self.member {
-                    signature["membre"] = member.clone();
+                    let mut reference = json!({ "N": member["N"] });
+                    if let Some(genre) = member.get("G") {
+                        reference["G"] = genre.clone();
+                    }
+                    signature["membre"] = reference;
                 }
             }
         }
@@ -2523,16 +2528,20 @@ mod tests {
             .call(Request::new("DernieresNotes", 198, json!({})))
             .await
             .unwrap();
+        // The selected child travels as a reference of its N and G only.
         assert_eq!(
             fake.calls().pop().unwrap().2["membre"],
-            json!({"N": "46#a", "G": 4, "L": "Enfant A"})
+            json!({"N": "46#a", "G": 4})
         );
         session.select_member(session.children().remove(1));
         session
             .call(Request::new("DernieresNotes", 198, json!({})))
             .await
             .unwrap();
-        assert_eq!(fake.calls().pop().unwrap().2["membre"]["L"], "Enfant B");
+        assert_eq!(
+            fake.calls().pop().unwrap().2["membre"],
+            json!({"N": "46#b", "G": 4})
+        );
         // A numeric member on the request wins.
         session
             .call(Request::new("DernieresNotes", 198, json!({})).with_member(7i64, 4))
@@ -2548,7 +2557,10 @@ mod tests {
             .call(Request::new("DernieresNotes", 198, json!({})))
             .await
             .unwrap();
-        assert_eq!(fake.calls().pop().unwrap().2["membre"]["L"], "Enfant B");
+        assert_eq!(
+            fake.calls().pop().unwrap().2["membre"],
+            json!({"N": "46#b", "G": 4})
+        );
     }
 
     #[tokio::test]
