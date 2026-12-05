@@ -1,45 +1,41 @@
 # Status
 
-Updated 2026-12-04, 23:35 CET.
+Updated 2026-12-05, 01:25 CET.
 
 ## Done and merged
 
-- Workspace with five crates and a compiling Slint shell (desktop and Android
-  targets), with a headless renderer for screenshots.
-- Crypto primitives with tests, including the published first order number.
-- Protocol contract: `Session`, `Request` with opaque string references,
-  `Credentials`, transport trait.
-- API notes: 11 documents, a catalogue of 136 functions with Rustnote
-  priorities, 71 sanitised fixtures from the demonstration instance, and a
-  batch probe (`scripts/dev/pronote_probe.py`). The handshake and the
-  password login are verified live.
-- ENT catalogue: 97 login routes with flow kind, parameters, provenance and a
-  start-URL check, plus the flow notes (`docs/ent`).
-- Data layer: models, parsing, HTML to blocks, SQLite cache, accounts,
-  repository per account with cache freshness, change detection for
-  notifications, and `pronote-cli` with an offline fixture mode. 15 tests.
+- Wire protocol: sessions, password login for the student and parent
+  spaces, parent member selection, crypto, transports, discovery and
+  request builders. 97 tests against a fake instance.
+- Verified live on 2026-12-05 against the demonstration instance through
+  `pronote-cli`: sign-in in both spaces, home with distinct data for each
+  child, grades (19), evaluations (28), attendance (18 events), menus,
+  staff (12), news categories, agenda.
+- Android shell, JNI services, build scripts and the Fluent loader,
+  merged from an interrupted run and not yet verified on a device.
+- Interface with every screen against mock data, light and dark Material
+  You themes, four catalogues, 40 captures.
+- Two independent reviews, of the data layer and of the interface, with
+  their findings.
 
 ## In progress, in worktrees
 
-- Wire protocol implementation: transport, sessions, logins, discovery, ENT
-  flows, request builders, with a live test against the demonstration
-  instance.
-- Material 3 design system and screens against mock data.
-- Android shell: Gradle project, JNI services, QR scanning, in-app browser,
-  background sync, i18n loader, build scripts, CI.
-- Second API pass: write requests, response shapes the demo left empty,
-  attachments, PDF and iCal.
-- Independent review of the data layer.
+- ENT flows: twelve failing tests, the catalogue of 97 routes to wire in,
+  the demonstration test (GLM 5.4).
+- Android: the locale defect, every service verified on the emulator,
+  background sync with notifications, cold start figures (GLM 5.4).
+- Data layer: the findings of its review, with regression tests (GPT 6.2 Sol).
+- Interface: the findings of its review (GPT 6.2 Sol).
 
 ## Not started
 
-- Wiring the UI to the data layer through a live provider.
-- Running sync from Android and posting notifications.
-- ENT flows implemented from the catalogue.
+- Wiring the interface to the data layer through a live provider.
+- Notification targets delivered to a page.
 
 ## Not verified
 
-- The data layer against a live server. It waits for the protocol crate.
 - Anything on a physical device.
 - Encrypted and compressed sessions, plain-HTTP instances.
 - QR-code, token and ENT logins, two-factor authentication, on a real instance.
+- The homework done state on the server: the demonstration assignment
+  submits online and kept `TAFFait` false.
