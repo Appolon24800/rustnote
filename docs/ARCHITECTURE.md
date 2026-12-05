@@ -56,8 +56,10 @@ crates/rustnote            UI glue, platform services, headless preview
 
 `Session::call(Request) -> Value` is the only data entry point. `Request`
 carries the function name, the tab number (`onglet`), the `data` payload and,
-for parent accounts, the child. The protocol retries once with a fresh login
-when the server reports an expired session.
+for parent accounts, the child. The protocol may repeat a known consultation
+with reference-free data after a fresh login. Numbered writes go out once:
+a write whose reply cannot be read fails with `WriteOutcomeUnknown`, and
+the data layer reports it as `RepositoryError::WriteUncertain`.
 
 ### Core to UI
 
