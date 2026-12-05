@@ -606,6 +606,8 @@ impl Session {
     /// GETs the espace page and runs `FonctionParametres`. Used by
     /// [`Session::open_with`] and by the automatic re-login.
     async fn handshake(&mut self) -> Result<()> {
+        let expected_space = self.config.space.genre(self.config.mobile)
+            .ok_or_else(|| Error::Unsupported("unknown wire number for the requested desktop space".into()))?;
         let page = self.config.space.page(self.config.mobile);
         if let Some(lcid) = language_cookie(&self.config.accept_language) {
             self.transport.set_cookie(&self.root, "ielang", &lcid);
@@ -620,8 +622,11 @@ impl Session {
             .map_err(|e| Error::Protocol(format!("bad espace page URL: {e}")))?;
         let response = self
             .transport
-            .request(HttpRequest::get(url).for_instance(self.options.allow_insecure_http))
+            .request(HttpRequest::get(url.clone()).for_instance(self.options.allow_insecure_http))
             .await?;
+        if response.final_url.origin() != url.origin() || response.final_url.path() != url.path() {
+            return Err(Error::UnsafeDestination);
+        }
         if response.status != 200 {
             return Err(Error::Http {
                 status: response.status,
@@ -630,6 +635,9 @@ impl Session {
         }
         let html = response.text()?;
         self.attributes = html::parse_start_attributes(&html)?;
+        if self.attributes.space != expected_space || self.attributes.session_id <= 0 {
+            return Err(Error::Protocol("the espace page carries an invalid session or space".into()));
+        }
         self.order = 1;
         self.key = md5(b"");
         self.iv = [0u8; 16];
@@ -1032,11 +1040,12 @@ impl Session {
         cipher: Option<([u8; 16], [u8; 16])>,
     ) -> Result<Value> {
         let (key, iv) = cipher.unwrap_or((self.key, self.iv));
+        if self.attributes.skip_encrypt && self.attributes.skip_compress {
+            return data_sec.as_object().map(|object| Value::Object(object.clone()))
+                .ok_or_else(|| Error::Protocol("expected a clear dataSec object".into()));
+        }
         let Value::String(hex) = data_sec else {
-            return match data_sec {
-                Value::Object(_) => Ok(data_sec.clone()),
-                _ => Err(Error::Protocol("unexpected dataSec shape".into())),
-            };
+            return Err(Error::Protocol("expected an encoded dataSec string".into()));
         };
         let mut bytes =
             from_hex(hex).ok_or_else(|| Error::Crypto("dataSec is not a hex string".into()))?;
@@ -1088,7 +1097,7 @@ impl Session {
             "dataSec": data_sec,
         });
         let request = HttpRequest::post(
-            url,
+            url.clone(),
             serde_json::to_vec(&body)
                 .map_err(|e| Error::Protocol(format!("cannot serialise the request: {e}")))?,
         )
@@ -1099,46 +1108,45 @@ impl Session {
             .ok_or_else(|| Error::Protocol("request order exhausted".into()))?;
         self.wire_usable = false;
         let response = self.transport.request(request).await?;
+        if response.final_url != url {
+            return Err(Error::UnsafeDestination);
+        }
         if response.status != 200 {
             return Err(Error::Http {
                 status: response.status,
                 body: String::new(),
             });
         }
-        let mut answer = response.json().map_err(|_| Error::MalformedReply {
-            function,
-            status: response.status,
-        })?;
-        if let Some(error) = answer.get("Erreur") {
-            let code = error
-                .get("G")
-                .and_then(Value::as_i64)
-                .ok_or(Error::MalformedReply {
-                    function,
-                    status: response.status,
-                })?;
-            let error = Error::from_server_error(code, "", "");
-            self.wire_usable = !error.is_session_lost();
-            return Err(error);
-        }
-        let session = answer.get("session").and_then(Value::as_i64).unwrap_or(0);
-        if session != 0 && session != self.attributes.session_id {
-            return Err(Error::SessionExpired);
-        }
+        let malformed = || Error::MalformedReply { function, status: response.status };
+        let mut answer = response.json().map_err(|_| malformed())?;
+        let unnumbered_error = answer.as_object().is_some_and(|fields| {
+            fields.len() == 1 && fields.contains_key("Erreur")
+        });
+        if !unnumbered_error {
+            if answer.get("session").and_then(Value::as_i64) != Some(self.attributes.session_id)
+                || answer.get("id").and_then(Value::as_str) != Some(function)
+            {
+                return Err(malformed());
+            }
         // The server's number must be ours plus one, which proves key and IV.
         let (key, iv) = cipher.unwrap_or((self.key, self.iv));
         let echoed = answer
             .get("no")
             .and_then(Value::as_str)
+            .filter(|text| text.len() <= 64)
             .and_then(from_hex)
             .and_then(|no| aes_decrypt(&key, &iv, &no))
             .and_then(|no| String::from_utf8(no).ok())
             .and_then(|no| no.trim().parse::<i64>().ok());
-        if echoed != Some(order + 1) {
-            return Err(Error::Crypto(format!(
-                "the answer's number is not the one expected (sent {order}, expected {} back)",
-                order + 1
-            )));
+            if echoed != Some(order + 1) {
+                return Err(Error::Crypto(format!("{function} returned an invalid order (HTTP {})", response.status)));
+            }
+        }
+        if let Some(error) = answer.get("Erreur") {
+            let code = error.get("G").and_then(Value::as_i64).ok_or_else(malformed)?;
+            let error = Error::from_server_error(code, "", "");
+            self.wire_usable = !unnumbered_error && !error.is_session_lost();
+            return Err(error);
         }
         let data_sec = answer.get("dataSec").cloned().unwrap_or(Value::Null);
         let decoded = self.decode_data_sec(&data_sec, cipher)?;
@@ -1539,7 +1547,9 @@ redacted_debug!(
     SessionOptions,
     LoginOptions,
     Reply,
-    Request
+    Request,
+    WriteReport,
+    WriteWarning
 );
 
 #[cfg(test)]
@@ -2769,6 +2779,47 @@ mod tests {
             .unwrap_err();
         assert!(error.is_session_expired());
         assert_eq!(fake.state(|s| s.logins), 1);
+    }
+
+    #[tokio::test]
+    async fn handshake_and_exchange_check_response_identity() {
+        for page in [
+            MockReply::text("<body onload='Start({h:5,a:7})'>"),
+            MockReply::text("<body onload='Start({h:0,a:6})'>"),
+            MockReply::text("<body onload='Start({h:5,a:6})'>")
+                .at(Url::parse("https://other.example/mobile.eleve.html").unwrap()),
+        ] {
+            let transport = new_transport();
+            transport.push(page);
+            assert!(Session::open(config(transport.clone(), Space::Student)).await.is_err());
+            assert_eq!(transport.request_count(), 1);
+        }
+
+        for (field, value) in [
+            ("session", Value::Null), ("session", json!(0)), ("session", json!("1001")),
+            ("session", json!(2)), ("id", json!("OtherFunction")),
+        ] {
+            let fake = Fake::new("", false, false);
+            let transport = new_transport();
+            let responder = fake.clone();
+            transport.route(
+                |request| serde_json::from_slice::<Value>(&request.body)
+                    .is_ok_and(|value| value["id"] == "PageMenus"),
+                move |request| {
+                    let reply = responder.handle_appelfonction(request);
+                    let mut answer: Value = serde_json::from_slice(&reply.body).unwrap();
+                    answer[field] = value.clone();
+                    // A malformed numbered error cannot be mistaken for an expiry.
+                    answer["Erreur"] = json!({"G": 10});
+                    MockReply::json(&answer)
+                },
+            );
+            let mut session = logged(&fake, &transport).await;
+            assert_eq!(session.call(Request::general("PageMenus", Value::Null)).await,
+                Err(Error::MalformedReply { function: "PageMenus", status: 200 }));
+            assert!(!session.is_logged_in());
+            assert_eq!(fake.state(|state| state.logins), 1);
+        }
     }
 
     #[tokio::test]

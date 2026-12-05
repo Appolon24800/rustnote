@@ -70,7 +70,10 @@ POST UTF-8 JSON with `Content-Type: application/json` to
 
 The client sends odd orders `1, 3, 5, …` in sequence. A successful response
 carries the same session and uses the next even order. The official client
-validates both. Serialize calls on each session. Only functions known to be
+validates both. Rustnote checks the final request URL, function ID, session
+and order before using a numbered reply. An envelope containing only
+`Erreur` is accepted as an unnumbered server error and invalidates the wire
+state. Serialize calls on each session. Only functions known to be
 read-only can be replayed after signing in again. Custom functions and writes
 go out once. If a write's reply is lost or unreadable, the outcome is unknown.
 Read the affected state before deciding whether to send another write. The authentication response
