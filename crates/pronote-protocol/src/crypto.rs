@@ -138,33 +138,55 @@ pub fn base64_encode(data: &[u8]) -> String {
     out
 }
 
-/// Decodes standard or URL-safe base64, with or without padding, ignoring
-/// white space.
+/// Decodes standard or URL-safe Base64 with optional padding and ASCII
+/// whitespace. Rejects mixed alphabets and noncanonical padding or tail bits.
 pub fn base64_decode(text: &str) -> Result<Vec<u8>> {
-    fn value(c: u8) -> Option<u8> {
-        match c {
-            b'A'..=b'Z' => Some(c - b'A'),
-            b'a'..=b'z' => Some(c - b'a' + 26),
-            b'0'..=b'9' => Some(c - b'0' + 52),
-            b'+' | b'-' => Some(62),
-            b'/' | b'_' => Some(63),
-            _ => None,
-        }
-    }
+    let invalid = || Error::Protocol("invalid base64".into());
     let mut out = Vec::with_capacity(text.len() / 4 * 3);
-    let mut acc: u32 = 0;
-    let mut bits = 0u32;
-    for &c in text.as_bytes() {
-        if c.is_ascii_whitespace() || c == b'=' {
+    let mut acc = 0u32;
+    let mut bits = 0;
+    let mut symbols = 0;
+    let mut padding = 0;
+    let mut standard = false;
+    let mut url_safe = false;
+    for byte in text.bytes().filter(|byte| !byte.is_ascii_whitespace()) {
+        if byte == b'=' {
+            padding += 1;
+            if padding > 2 {
+                return Err(invalid());
+            }
             continue;
         }
-        let v = u32::from(value(c).ok_or_else(|| Error::Protocol("invalid base64".into()))?);
-        acc = (acc << 6) | v;
+        if padding != 0 {
+            return Err(invalid());
+        }
+        standard |= matches!(byte, b'+' | b'/');
+        url_safe |= matches!(byte, b'-' | b'_');
+        let value = match byte {
+            b'A'..=b'Z' => byte - b'A',
+            b'a'..=b'z' => byte - b'a' + 26,
+            b'0'..=b'9' => byte - b'0' + 52,
+            b'+' | b'-' => 62,
+            b'/' | b'_' => 63,
+            _ => return Err(invalid()),
+        };
+        symbols += 1;
+        acc = (acc << 6) | u32::from(value);
         bits += 6;
         if bits >= 8 {
             bits -= 8;
             out.push((acc >> bits) as u8);
+            acc &= (1 << bits) - 1;
         }
+    }
+    let required = match symbols % 4 {
+        0 => 0,
+        2 => 2,
+        3 => 1,
+        _ => return Err(invalid()),
+    };
+    if acc != 0 || (standard && url_safe) || (padding != 0 && padding != required) {
+        return Err(invalid());
     }
     Ok(out)
 }
@@ -381,6 +403,15 @@ mod tests {
         assert_eq!(base64_decode("Zm9vYg").unwrap(), b"foob");
         assert_eq!(base64_decode("Zm9vYg==").unwrap(), b"foob");
         assert!(base64_decode("Zm9v*").is_err());
+    }
+
+    #[test]
+    fn base64_rejects_mixed_alphabets_padding_and_nonzero_tail_bits() {
+        for malformed in ["=Zg", "Z=g=", "Zg=", "Zg===", "A", "Zx==", "Zm9=", "____=", "+_8=", "===="] {
+            assert!(base64_decode(malformed).is_err(), "{malformed}");
+        }
+        assert_eq!(base64_decode("-_8").unwrap(), [251, 255]);
+        assert_eq!(base64_decode("+/8=").unwrap(), [251, 255]);
     }
 
     #[test]
