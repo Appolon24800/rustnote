@@ -782,3 +782,58 @@ fn fluent_counts_at_zero_one_and_two_in_every_locale() {
     assert_eq!(count("absent-hours", 2), "2 ore di assenza");
     assert!(pronote_i18n::set_locale(original));
 }
+
+#[test]
+fn homework_page_sorts_by_due_date_and_merges_date_groups() {
+    let _locale = LOCALE
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner());
+    let original = pronote_i18n::locale().id;
+    assert!(pronote_i18n::set_locale("fr"));
+
+    let today = NaiveDate::from_ymd_opt(2026, 9, 21).unwrap();
+    let item = |id: &str, due: (i32, u32, u32), title: &str| Homework {
+        id: id.into(),
+        subject: Subject {
+            id: id.into(),
+            name: title.into(),
+            short_name: title.into(),
+            color: 0xff1b6ef3,
+        },
+        due: NaiveDate::from_ymd_opt(due.0, due.1, due.2).unwrap(),
+        title: title.into(),
+        description: String::new(),
+        done: false,
+        manual_switch: true,
+        attachments: Vec::new(),
+    };
+    let homework = vec![
+        item("t1", (2026, 9, 22), "Mathématiques"),
+        item("f1", (2026, 9, 25), "Histoire"),
+        item("o1", (2026, 9, 18), "Anglais"),
+        item("w1", (2026, 9, 23), "Français"),
+        item("t2", (2026, 9, 22), "Physique"),
+        item("o2", (2026, 9, 19), "SVT"),
+        item("d0", (2026, 9, 21), "Espagnol"),
+    ];
+
+    let rows = view::homework_rows(&homework, 0, today, &HashMap::new());
+    let ids: Vec<_> = rows.iter().map(|row| row.id.as_str()).collect();
+    let groups: Vec<_> = rows.iter().map(|row| row.group.as_str()).collect();
+
+    assert_eq!(ids, vec!["o1", "o2", "d0", "t1", "t2", "w1", "f1"]);
+    assert_eq!(
+        groups,
+        vec![
+            "En retard",
+            "",
+            "Aujourd'hui",
+            "Demain",
+            "",
+            "Mercredi 23 septembre",
+            "Vendredi 25 septembre",
+        ]
+    );
+
+    assert!(pronote_i18n::set_locale(original));
+}
