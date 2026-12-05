@@ -236,7 +236,8 @@ impl State {
             qr_code: String::new(),
             snackbar: slint::Timer::default(),
             snackbar_id: None,
-            snackbar_timeout: Duration::from_secs(8),
+            // The start replaces it with what the system recommends.
+            snackbar_timeout: MIN_SNACKBAR_TIMEOUT,
             sheet_exit: slint::Timer::default(),
             detail_exit: slint::Timer::default(),
             navigation: slint::Timer::default(),
@@ -1244,6 +1245,19 @@ impl State {
     fn apply_appearance(&self, ui: &App) {
         theme::apply(ui, self.services.as_ref(), &self.appearance);
     }
+
+    /// Applies what the system asks of the interface. The system and the user
+    /// each reduce the motion; either one is enough. A snackbar that is up
+    /// keeps its text and its actions and stays for the new time, counted
+    /// from now, so that a longer time reaches the user who asked for it.
+    fn set_accessibility(&mut self, ui: &App, reduced_motion: bool, snackbar_timeout: Duration) {
+        self.appearance.system_reduced = reduced_motion;
+        self.snackbar_timeout = snackbar_timeout;
+        if self.snackbar_id.is_some() {
+            self.arm_snackbar(ui);
+        }
+        self.apply_appearance(ui);
+    }
 }
 
 /// The link the platform held when the controller took it.
@@ -1408,12 +1422,35 @@ pub fn appearance_changed(ui: &App) {
     ui.global::<Backend>().invoke_appearance_changed();
 }
 
+/// Shortest time a snackbar stays: the duration of Material Design, long
+/// enough to read a line and reach its action. A recommendation below it is
+/// too short to read the message, so it is not followed.
+const MIN_SNACKBAR_TIMEOUT: Duration = Duration::from_secs(4);
+
+/// The time a snackbar stays for a recommendation of the system, in
+/// milliseconds: that time as it is, never shortened, and never under the
+/// shortest time a message can be read in.
+fn snackbar_duration(recommended_ms: u64) -> Duration {
+    MIN_SNACKBAR_TIMEOUT.max(Duration::from_millis(recommended_ms))
+}
+
 /// Applies the current system motion preference and recommended snackbar timeout.
 /// Call on the Slint thread at launch and when the system preferences change.
 pub fn accessibility_changed(ui: &App, reduced_motion: bool, snackbar_timeout_ms: u32) {
     ui.global::<Backend>().invoke_accessibility_changed(
         reduced_motion,
         snackbar_timeout_ms.min(i32::MAX as u32) as i32,
+    );
+}
+
+/// Reads what the system asks of the interface, whether it removes its
+/// animations and how long a snackbar stays, and applies it.
+fn apply_accessibility(ui: &App) {
+    let services = platform::services();
+    accessibility_changed(
+        ui,
+        services.reduced_motion(),
+        u32::try_from(services.snackbar_timeout_ms()).unwrap_or(u32::MAX),
     );
 }
 
@@ -1459,6 +1496,16 @@ fn setup_controller(
                 if let Some(ui) = weak.upgrade() {
                     apply_safe_area(&ui);
                     ui.global::<Backend>().invoke_appearance_changed();
+                }
+            }));
+        }
+        {
+            // The system setting is read again at each change: the setting
+            // itself says nothing about which of the two values moved.
+            let weak = ui.as_weak();
+            state.services.on_motion_setting_changed(Arc::new(move || {
+                if let Some(ui) = weak.upgrade() {
+                    apply_accessibility(&ui);
                 }
             }));
         }
@@ -1541,14 +1588,12 @@ fn setup_controller(
         on_accessibility_changed,
         [reduced, timeout_ms],
         |state: &mut State, ui, reduced, timeout_ms: i32| {
-            state.appearance.system_reduced = reduced;
-            state.snackbar_timeout = Duration::from_millis(timeout_ms.max(8_000) as u64);
-            if let Some(key) = state.snackbar_id {
-                state.snack(ui, key);
-            }
-            state.apply_appearance(ui);
+            state.set_accessibility(ui, reduced, snackbar_duration(timeout_ms.max(0) as u64));
         }
     );
+    // Before the first snackbar or animation: what the system asks holds
+    // from the first frame.
+    apply_accessibility(ui);
     if mode == Mode::Preview {
         callback!(
             on_capture,

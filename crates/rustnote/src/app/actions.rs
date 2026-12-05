@@ -1004,6 +1004,11 @@ impl State {
         let session = ui.global::<Session>();
         session.set_snackbar(t(key));
         session.set_snackbar_retry(false);
+        self.arm_snackbar(ui);
+    }
+
+    /// Starts the time a visible snackbar stays, counted from now.
+    pub(super) fn arm_snackbar(&mut self, ui: &App) {
         let weak = ui.as_weak();
         self.snackbar
             .start(TimerMode::SingleShot, self.snackbar_timeout, move || {

@@ -2,7 +2,7 @@ use std::{
     io::{Read, Write},
     net::TcpListener,
     sync::{
-        atomic::{AtomicBool, AtomicUsize, Ordering},
+        atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering},
         Mutex,
     },
     time::Instant,
@@ -25,6 +25,8 @@ struct TestProvider {
     mock: MockProvider,
     url: String,
     http_completed: Arc<AtomicBool>,
+    /// The motion preference the saved startup record holds.
+    reduced_motion: bool,
     slow_reads: AtomicUsize,
     ended_reads: AtomicUsize,
     block_reads: Notify,
@@ -46,6 +48,28 @@ impl Drop for EndRead<'_> {
     }
 }
 
+impl TestProvider {
+    fn new(url: String, reduced_motion: bool) -> Self {
+        Self {
+            mock: MockProvider::default(),
+            url,
+            http_completed: Arc::new(AtomicBool::new(false)),
+            reduced_motion,
+            slow_reads: AtomicUsize::new(0),
+            ended_reads: AtomicUsize::new(0),
+            block_reads: Notify::new(),
+            write_mode: AtomicUsize::new(0),
+            writes_started: AtomicUsize::new(0),
+            block_write: Notify::new(),
+            fail_news: AtomicBool::new(false),
+            offline_news: AtomicBool::new(false),
+            detail_mode: AtomicUsize::new(0),
+            details_started: AtomicUsize::new(0),
+            details_ended: AtomicUsize::new(0),
+        }
+    }
+}
+
 impl DataProvider for TestProvider {
     fn accounts(&self) -> Request<'_, Resource<Vec<ClientInfo>>> {
         Box::pin(async {
@@ -61,7 +85,7 @@ impl DataProvider for TestProvider {
                 account: Some("parent".into()),
                 child: Some("lea".into()),
                 language: Some("fr".into()),
-                reduced_motion: true,
+                reduced_motion: self.reduced_motion,
                 ..Startup::default()
             })
         })
@@ -211,28 +235,216 @@ fn loopback() -> (String, std::thread::JoinHandle<()>) {
     (format!("http://{addr}/injected"), server)
 }
 
+/// Platform services of the window scenarios. A controller takes its
+/// services from the process-wide registry, so the window scenario installs
+/// these there before its first controller starts: every controller of the
+/// test binary then runs over them.
+pub(in crate::app) struct PlatformServices {
+    /// Addresses the controller asked another app to open.
+    urls: Mutex<Vec<String>>,
+    /// Whether the platform refuses an address, as a system without an app
+    /// for it does.
+    url_refused: AtomicBool,
+    /// What the system answers about motion: whether it removes its
+    /// animations and how long a snackbar stays.
+    reduced_motion: AtomicBool,
+    snackbar_timeout_ms: AtomicU64,
+    /// The handler of the controller that started last.
+    motion_handler: Mutex<Option<platform::MotionChangeHandler>>,
+}
+
+impl Default for PlatformServices {
+    fn default() -> Self {
+        Self {
+            urls: Mutex::new(Vec::new()),
+            url_refused: AtomicBool::new(false),
+            reduced_motion: AtomicBool::new(false),
+            snackbar_timeout_ms: AtomicU64::new(4_000),
+            motion_handler: Mutex::new(None),
+        }
+    }
+}
+
+impl PlatformServices {
+    /// Installs the services for the process. Fails when a controller
+    /// started before, over the services of the desktop.
+    fn install(self: Arc<Self>) -> Arc<Self> {
+        let installed: Arc<dyn Services> = self.clone();
+        platform::init(installed.clone());
+        assert!(
+            Arc::ptr_eq(&platform::services(), &installed),
+            "the platform services are installed before the first controller"
+        );
+        self
+    }
+
+    /// The system changed its motion setting or its recommended timeout.
+    fn motion_setting_changed(&self) {
+        self.motion_handler
+            .lock()
+            .unwrap()
+            .as_ref()
+            .expect("the controller watches the motion settings")();
+    }
+
+    fn urls(&self) -> Vec<String> {
+        self.urls.lock().unwrap().clone()
+    }
+}
+
+impl Services for PlatformServices {
+    fn secret_store(&self) -> Arc<dyn pronote_store::SecretStore> {
+        Arc::new(pronote_store::MemorySecretStore::default())
+    }
+
+    fn cache(&self) -> Result<Arc<dyn pronote_store::Cache>, pronote_store::StoreError> {
+        Ok(Arc::new(pronote_store::SqliteCache::in_memory().map_err(
+            |error| pronote_store::StoreError::Unavailable(error.to_string()),
+        )?))
+    }
+
+    fn notify(&self, _notification: platform::Notification) -> platform::ServiceResult {
+        Ok(())
+    }
+
+    fn open_url(&self, url: &str) -> platform::ServiceResult {
+        self.urls.lock().unwrap().push(url.to_owned());
+        if self.url_refused.load(Ordering::SeqCst) {
+            Err("fixture: no app takes this address".to_owned())
+        } else {
+            Ok(())
+        }
+    }
+
+    fn share_text(&self, _text: &str) -> platform::ServiceResult {
+        Ok(())
+    }
+
+    fn set_badge(&self, _count: u32) -> platform::ServiceResult {
+        Ok(())
+    }
+
+    fn accent_color_argb(&self) -> Option<u32> {
+        None
+    }
+
+    fn is_dark_mode(&self) -> bool {
+        false
+    }
+
+    fn system_locale(&self) -> String {
+        "fr".into()
+    }
+
+    fn app_version(&self) -> String {
+        "fixture".into()
+    }
+
+    fn reduced_motion(&self) -> bool {
+        self.reduced_motion.load(Ordering::SeqCst)
+    }
+
+    fn snackbar_timeout_ms(&self) -> u64 {
+        self.snackbar_timeout_ms.load(Ordering::SeqCst)
+    }
+
+    fn on_motion_setting_changed(&self, handler: platform::MotionChangeHandler) {
+        *self.motion_handler.lock().unwrap() = Some(handler);
+    }
+}
+
+/// The motion setting and the snackbar timeout of the system reach the
+/// interface at its start and at each of their changes, beside the motion
+/// preference the user saved.
+fn system_motion_and_timeout_reach_the_interface(headless: &Headless, platform: &PlatformServices) {
+    let ui = App::new().unwrap();
+    let backend = ui.global::<Backend>();
+    let session = ui.global::<Session>();
+    let motion = || ui.global::<crate::ui::Motion>().get_reduced();
+    let snackbar = || session.get_snackbar();
+    let show_snackbar = || {
+        backend.invoke_action("open-link".into(), "https://example.invalid/a.pdf".into());
+        assert_eq!(snackbar(), t("open-failed"));
+    };
+    platform.reduced_motion.store(true, Ordering::SeqCst);
+    platform.snackbar_timeout_ms.store(4_000, Ordering::SeqCst);
+    platform.url_refused.store(true, Ordering::SeqCst);
+    // The saved preference of the user asks for motion: only the system
+    // setting can reduce it.
+    boot_with_provider(&ui, Arc::new(TestProvider::new(String::new(), false))).unwrap();
+    // The student's home page reads end on their own.
+    deliver_notification(
+        &ui,
+        &NotificationTarget {
+            scope: Scope {
+                account: "student".into(),
+                child: "lea".into(),
+            },
+            route: SchoolRoute::Home,
+        },
+    )
+    .unwrap();
+    let home = ui.global::<HomeData>();
+    until(headless, || {
+        !session.get_loading() && !session.get_refreshing() && home.get_lessons().row_count() == 5
+    });
+    assert!(motion(), "the start reads the motion setting of the system");
+
+    // A snackbar stays as long as the system recommends, not a fixed time.
+    show_snackbar();
+    assert_eq!(
+        platform.urls().last().unwrap(),
+        "https://example.invalid/a.pdf"
+    );
+    headless.advance(3_500);
+    assert_eq!(snackbar(), t("open-failed"));
+    headless.advance(1_000);
+    assert!(snackbar().is_empty());
+
+    // A change of the system settings reaches the interface that runs.
+    platform.reduced_motion.store(false, Ordering::SeqCst);
+    platform.snackbar_timeout_ms.store(5_000, Ordering::SeqCst);
+    platform.motion_setting_changed();
+    assert!(!motion());
+    show_snackbar();
+    // A snackbar that is up when the time changes stays for the new time,
+    // counted from the change.
+    platform.snackbar_timeout_ms.store(6_000, Ordering::SeqCst);
+    platform.motion_setting_changed();
+    headless.advance(5_500);
+    assert_eq!(snackbar(), t("open-failed"));
+    headless.advance(1_000);
+    assert!(snackbar().is_empty());
+
+    // The preference of the user reduces the motion on its own, and the
+    // system setting does not take that choice away.
+    backend.invoke_finish_navigation("settings".into());
+    backend.invoke_action("row".into(), "motion".into());
+    assert!(motion());
+    platform.reduced_motion.store(true, Ordering::SeqCst);
+    platform.motion_setting_changed();
+    assert!(motion());
+    backend.invoke_action("row".into(), "motion".into());
+    assert!(motion(), "the system alone reduces the motion again");
+    // The services are those of the whole process: leave them as they were.
+    platform.reduced_motion.store(false, Ordering::SeqCst);
+    platform.snackbar_timeout_ms.store(4_000, Ordering::SeqCst);
+    platform.url_refused.store(false, Ordering::SeqCst);
+    platform.motion_setting_changed();
+    assert!(!motion());
+}
+
 #[test]
 fn injected_controller_keeps_school_scopes_and_terminal_outcomes_separate() {
     let _locale = LOCALE.lock().unwrap();
     // Slint installs one process-wide event-loop proxy. All window scenarios
     // share this controller; the other tests are independent model checks.
+    // The platform services are process-wide as well: installed here before
+    // the first controller starts, every controller of the test binary runs
+    // over them.
+    let platform = Arc::new(PlatformServices::default()).install();
     let (url, server) = loopback();
-    let provider = Arc::new(TestProvider {
-        mock: MockProvider::default(),
-        url,
-        http_completed: Arc::new(AtomicBool::new(false)),
-        slow_reads: AtomicUsize::new(0),
-        ended_reads: AtomicUsize::new(0),
-        block_reads: Notify::new(),
-        write_mode: AtomicUsize::new(0),
-        writes_started: AtomicUsize::new(0),
-        block_write: Notify::new(),
-        fail_news: AtomicBool::new(false),
-        offline_news: AtomicBool::new(false),
-        detail_mode: AtomicUsize::new(0),
-        details_started: AtomicUsize::new(0),
-        details_ended: AtomicUsize::new(0),
-    });
+    let provider = Arc::new(TestProvider::new(url, true));
     let headless = Headless::new(1.0).unwrap();
     let ui = headless.ui();
     ui.window().set_size(LogicalSize::new(412.0, 915.0));
@@ -528,6 +740,18 @@ fn injected_controller_keeps_school_scopes_and_terminal_outcomes_separate() {
     // Reuse Slint's process-wide event proxy for the production controller.
     live::tests::production_boot_replays_scoped_demo_records(&headless);
     live::tests::production_student_records_writes_and_routes(&headless);
+    system_motion_and_timeout_reach_the_interface(&headless, &platform);
+}
+
+#[test]
+fn snackbar_time_is_the_recommendation_of_the_system() {
+    // The time the system asks for is the time the snackbar stays, also
+    // above the former fixed eight seconds.
+    assert_eq!(snackbar_duration(10_000), Duration::from_secs(10));
+    assert_eq!(snackbar_duration(4_000), Duration::from_secs(4));
+    // A recommendation too short to read the message is not followed.
+    assert_eq!(snackbar_duration(0), Duration::from_secs(4));
+    assert_eq!(snackbar_duration(u64::MAX), Duration::from_millis(u64::MAX));
 }
 
 #[test]
