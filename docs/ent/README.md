@@ -1,7 +1,10 @@
 # ENT provider catalogue
 
-[providers.json](providers.json) lists public login entry points for school
-portals that can lead to PRONOTE. [flows.md](flows.md) describes the HTTP
+[providers.json](../../crates/pronote-protocol/data/providers.json) lists
+public login entry points for school portals that can lead to PRONOTE.
+The file lives in the protocol crate, which embeds it at compile time
+(`crates/pronote-protocol/src/ent/catalogue.rs`), so a change reaches the
+client with the next build. [flows.md](flows.md) describes the HTTP
 exchanges and the handoff to PRONOTE. The school’s configuration controls
 which entry, role and PRONOTE connector apply.
 
@@ -20,7 +23,11 @@ which entry, role and PRONOTE connector apply.
    means the field is unknown. Use fresh values for tickets, cookies, CSRF,
    `state`, `execution` and other per-transaction parameters.
 4. Prefer a browser for entries marked `required` or `unknown`, and keep the
-   browser option for source-only flows. Use the same cookie jar through the
+   browser option for source-only flows. `pronote-protocol` applies this rule
+   as it is: a `source-only` route gets the headless exchange of its variant,
+   and every `required` or `unknown` route opens the browser step, whatever
+   its variant. The `cookies-only` kind has no credential form: the browser
+   session hands its cookies over. Use the same cookie jar through the
    provider, the school portal and PRONOTE. Apply cookie domain and path rules.
 
 | Field | How to interpret it |
@@ -78,6 +85,10 @@ The demonstration server was not used for the catalogue probe.
 4. Keep rows sorted by `id`. Cite the exact source URL and its licence
    when known. Do not commit credentials, session values, cookies,
    assertions or captured page bodies.
+5. Run `cargo test -p pronote-protocol`. The crate reads every entry, and
+   its tests reject an unknown `flow`, `variant` or `headless` value and a
+   start URL that is not an http(s) address. A new variant also needs its
+   exchange in `crates/pronote-protocol/src/ent/catalogue.rs`.
 
 ## Source coverage
 

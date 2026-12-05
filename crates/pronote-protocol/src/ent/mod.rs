@@ -6,14 +6,17 @@
 //! `Start({...})`, which replace the identifiant and password.
 //!
 //! ```no_run
-//! # use std::sync::Arc;
-//! # use pronote_protocol::{Credentials, Session, SessionConfig, Space, ent};
+//! # use pronote_protocol::{ent::{self, EntStep}, Credentials, Session, SessionConfig, Space};
 //! # use pronote_protocol::transport::ReqwestTransport;
 //! # async fn run() -> pronote_protocol::Result<()> {
-//! let transport = Arc::new(ReqwestTransport::default_client()?);
-//! let espace = "https://inst.example.fr/pronote/mobile.eleve.html".parse()?;
-//! // 1. The ENT flow runs on the transport and leaves its cookies there.
-//! ent::login("monbureaunumerique", &*transport, &espace, "identifiant", "mot de passe").await?;
+//! let transport = std::sync::Arc::new(ReqwestTransport::default_client()?);
+//! let espace = url::Url::parse("https://inst.example.fr/pronote/mobile.eleve.html").unwrap();
+//! // 1. The route's flow runs on the transport and leaves its cookies there,
+//! //    or the sign-in needs a browser.
+//! match ent::login("mon-bureau-numerique", &*transport, &espace, "identifiant", "mot de passe").await? {
+//!     EntStep::Done => {}
+//!     EntStep::Browser(flow) => { /* open `flow` in a browser */ }
+//! }
 //! // 2. The session opens the espace page with them.
 //! let mut session = Session::open(SessionConfig {
 //!     url: espace,
@@ -28,20 +31,24 @@
 //!     password: String::new(),
 //!     pour_ent: true,
 //! }).await?;
+//! # let _ = ent::routes();
 //! # Ok(())
 //! # }
 //! ```
 //!
-//! Providers are described by the table in [`providers`]. [`login`] runs the
-//! flow of a provider by id; [`login_delegated`] lets the instance say which
-//! ENT it delegates to and picks the flow from that. Providers whose flow
-//! needs a browser answer [`EntStep::Browser`].
+//! The routes come from the catalogue embedded in the crate ([`routes`]).
+//! Each route has a flow kind and, among the six kinds, maps to a headless
+//! exchange ([`EntFlowSpec`], for CAS, Keycloak, OpenID Connect and the
+//! form-then-redirect portals) or to the browser step ([`EntStep::Browser`],
+//! for the `browser` and `cookies-only` kinds and for every route the
+//! catalogue marks `required` or `unknown`). [`login`] runs the route's
+//! sign-in by id; [`login_delegated`] lets the instance say which ENT it
+//! delegates to.
 
-pub mod flows;
 pub mod forms;
-mod providers;
 
-use std::sync::OnceLock;
+mod catalogue;
+mod flows;
 
 use async_trait::async_trait;
 use url::Url;
@@ -50,14 +57,37 @@ use crate::error::{Error, Result};
 use crate::html;
 use crate::transport::{Request, Transport};
 
-/// Human-readable provider.
-#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
-pub struct EntProvider {
-    /// Stable id, used in saved accounts.
-    pub id: String,
-    pub name: String,
-    /// Start URL of the login page.
-    pub url: String,
+pub use catalogue::{EntFlowKind, EntFlowVariant, EntHeadless, EntRoute, EntRouteKind};
+
+/// Every login route of the catalogue, sorted by id.
+pub fn routes() -> &'static [EntRoute] {
+    catalogue::routes()
+}
+
+/// The route with that id.
+pub fn route(id: &str) -> Option<&'static EntRoute> {
+    routes().iter().find(|route| route.id == id)
+}
+
+/// The route an instance delegates to: the one whose start URL `start_url`
+/// begins with, the longest one when several share a server. `None` for an
+/// address the catalogue does not know.
+pub fn detect(start_url: &Url) -> Option<&'static EntRoute> {
+    routes()
+        .iter()
+        .filter(|route| route.matches(start_url))
+        .max_by_key(|route| route.start_url.as_str().len())
+}
+
+/// The headless exchange of the route with that id, or `None` when the route
+/// needs a browser or does not exist.
+pub fn flow(route_id: &str) -> Option<&'static EntFlowSpec> {
+    route(route_id)?.headless_flow()
+}
+
+/// The flow kind of the route with that id.
+pub fn flow_kind(route_id: &str) -> Option<EntFlowKind> {
+    route(route_id).map(|route| route.flow)
 }
 
 /// Outcome of an ENT login that needs a browser.
@@ -66,24 +96,80 @@ pub enum BrowserFlow {
     /// Open `url` in the system browser; the login ends on `redirect_url`
     /// or any URL starting with `redirect_prefix`.
     OpenInBrowser {
+        /// The page the user signs in on.
         url: Url,
+        /// The espace page the sign-in returns to.
         redirect_url: Option<Url>,
+        /// The start of the URLs the sign-in can return to.
         redirect_prefix: Option<String>,
     },
 }
 
-/// What an ENT flow needs from the host.
+/// What an ENT sign-in needs from the host.
 #[derive(Debug, Clone)]
 pub enum EntStep {
-    /// The flow finished on its own. Cookies are already in the transport.
+    /// The sign-in finished on its own. Cookies are already in the transport.
     Done,
-    /// The flow needs cookies from an interactive browser session.
+    /// The sign-in needs the user and a browser session.
     Browser(BrowserFlow),
 }
 
+/// The headless exchanges, with the addresses they need. [`EntRoute`]
+/// holds the exchange of each route whose catalogue evidence allows one.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum EntFlowSpec {
+    /// GET `url` and submit its CAS login form.
+    Cas { url: Url },
+    /// GET `url`, post its `SAMLRequest` form when it has one, then sign in
+    /// to EduConnect and post EduConnect's answer to the service.
+    EduConnect { url: Url },
+    /// POST `email` and `password` to `url`, the login of an Open ENT NG portal.
+    OpenEntNg { url: Url },
+    /// EduConnect's unsolicited SSO entry for `provider_id`; when EduConnect
+    /// does not answer, POST the credentials to `login_url`.
+    OpenEntNgEduConnect { provider_id: String, login_url: Url },
+    /// Index Éducation's hub EduConnect at `url`, with the instance as
+    /// service.
+    HubEduConnect { url: Url },
+    /// GET `url` and submit the form that has the `user_field` and
+    /// `password_field` inputs.
+    Form {
+        url: Url,
+        user_field: String,
+        password_field: String,
+    },
+    /// Toutatice: the WAYF form of `portal`, EduConnect, then the call that
+    /// binds the EduConnect session to the portal.
+    Toutatice { portal: Url },
+    /// Oze ENT (Kosmos): the Keycloak login at `url`, then the account's
+    /// PRONOTE entry.
+    Oze { url: Url },
+    /// OpenID Connect: the login form of the authorization endpoint `url`.
+    Oidc { url: Url },
+}
+
+impl EntFlowSpec {
+    /// The page the exchange opens first, for those that start from a page.
+    /// `None` for the exchanges that start from addresses of their own.
+    fn page(&self) -> Option<&Url> {
+        match self {
+            EntFlowSpec::Cas { url }
+            | EntFlowSpec::EduConnect { url, .. }
+            | EntFlowSpec::OpenEntNg { url }
+            | EntFlowSpec::Form { url, .. }
+            | EntFlowSpec::Oze { url }
+            | EntFlowSpec::Oidc { url } => Some(url),
+            EntFlowSpec::OpenEntNgEduConnect { .. }
+            | EntFlowSpec::HubEduConnect { .. }
+            | EntFlowSpec::Toutatice { .. } => None,
+        }
+    }
+}
+
+/// A sign-in an instance can hand over to.
 #[async_trait]
 pub trait EntFlow: Send + Sync {
-    /// Runs the login for `identifiant` and `password`. `pronote_url` is the
+    /// Runs the sign-in for `identifiant` and `password`. `pronote_url` is the
     /// espace page the cookies must be valid for.
     async fn login(
         &self,
@@ -93,9 +179,9 @@ pub trait EntFlow: Send + Sync {
         password: &str,
     ) -> Result<EntStep>;
 
-    /// Runs the login from `start_url`, the page the instance redirected to,
-    /// when the flow can start there. Flows that cannot start from such a
-    /// redirect run like [`EntFlow::login`].
+    /// Runs the sign-in from `start_url`, the page the instance redirected
+    /// to, when the exchange can start there. The others run like
+    /// [`EntFlow::login`].
     async fn login_from(
         &self,
         transport: &dyn Transport,
@@ -103,103 +189,7 @@ pub trait EntFlow: Send + Sync {
         pronote_url: &Url,
         identifiant: &str,
         password: &str,
-    ) -> Result<EntStep> {
-        let _ = start_url;
-        self.login(transport, pronote_url, identifiant, password)
-            .await
-    }
-}
-
-/// The family a flow belongs to, for display and for saved accounts.
-#[derive(
-    Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, serde::Serialize, serde::Deserialize,
-)]
-pub enum EntFlowKind {
-    /// A CAS server with its own login form.
-    Cas,
-    /// A CAS server that sends the user to EduConnect.
-    CasEduConnect,
-    /// Open ENT NG (`/auth/login` taking `email` and `password`).
-    OpenEntNg,
-    /// Open ENT NG behind EduConnect.
-    OpenEntNgEduConnect,
-    /// A Shibboleth WAYF discovery page that selects EduConnect.
-    Wayf,
-    /// Index Éducation's EduConnect hub.
-    HubEduConnect,
-    /// Oze ENT (Kosmos).
-    Oze,
-    /// A plain login form.
-    SimpleAuth,
-    /// Toutatice.
-    Toutatice,
-    /// An OpenID Connect authorization endpoint with a login form.
-    Oidc,
-    /// No headless flow: the user signs in with a browser.
-    Browser,
-}
-
-/// Which headless flow a provider uses, with the addresses it needs.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub enum EntFlowSpec {
-    /// GET `url`, submit the CAS login form.
-    Cas { url: String },
-    /// GET `url`, follow its `SAMLRequest` form when it has one, then sign
-    /// in to EduConnect.
-    CasEduConnect { url: String },
-    /// POST `email` and `password` to `url`.
-    OpenEntNg { url: String },
-    /// EduConnect's unsolicited SSO entry for `provider_id` (or the metadata
-    /// of `domain` when empty), then `domain`'s Open ENT NG login if needed.
-    OpenEntNgEduConnect { domain: String, provider_id: String },
-    /// The WAYF page of `domain`, then EduConnect.
-    Wayf { domain: String },
-    /// The hub EduConnect, with the instance as service.
-    HubEduConnect,
-    /// Oze ENT: GET `url`, sign in to Keycloak, open the PRONOTE entry.
-    Oze { url: String },
-    /// GET `url` and submit its login form, found by an attribute when given.
-    SimpleAuth {
-        url: String,
-        form_attribute: Option<(String, String)>,
-    },
-    /// Toutatice.
-    Toutatice,
-    /// OpenID Connect: GET `url` and submit the login form.
-    Oidc { url: String },
-    /// No headless flow.
-    Browser,
-}
-
-impl EntFlowSpec {
-    /// The family of the flow.
-    pub fn kind(&self) -> EntFlowKind {
-        match self {
-            EntFlowSpec::Cas { .. } => EntFlowKind::Cas,
-            EntFlowSpec::CasEduConnect { .. } => EntFlowKind::CasEduConnect,
-            EntFlowSpec::OpenEntNg { .. } => EntFlowKind::OpenEntNg,
-            EntFlowSpec::OpenEntNgEduConnect { .. } => EntFlowKind::OpenEntNgEduConnect,
-            EntFlowSpec::Wayf { .. } => EntFlowKind::Wayf,
-            EntFlowSpec::HubEduConnect => EntFlowKind::HubEduConnect,
-            EntFlowSpec::Oze { .. } => EntFlowKind::Oze,
-            EntFlowSpec::SimpleAuth { .. } => EntFlowKind::SimpleAuth,
-            EntFlowSpec::Toutatice => EntFlowKind::Toutatice,
-            EntFlowSpec::Oidc { .. } => EntFlowKind::Oidc,
-            EntFlowSpec::Browser => EntFlowKind::Browser,
-        }
-    }
-}
-
-type Entry = (EntProvider, EntFlowSpec);
-
-static TABLE: OnceLock<Vec<Entry>> = OnceLock::new();
-
-fn table() -> &'static [Entry] {
-    TABLE.get_or_init(providers::table)
-}
-
-fn parse(url: &str) -> Result<Url> {
-    Url::parse(url).map_err(|e| Error::Protocol(format!("bad ENT address `{url}`: {e}")))
+    ) -> Result<EntStep>;
 }
 
 #[async_trait]
@@ -211,63 +201,32 @@ impl EntFlow for EntFlowSpec {
         identifiant: &str,
         password: &str,
     ) -> Result<EntStep> {
+        let account = flows::Account::new(identifiant, password);
         match self {
-            EntFlowSpec::Cas { url } => {
-                flows::cas_login(transport, parse(url)?, identifiant, password).await?
-            }
-            EntFlowSpec::CasEduConnect { url } => {
-                flows::cas_educonnect_login(transport, parse(url)?, identifiant, password).await?
-            }
-            EntFlowSpec::OpenEntNg { url } => {
-                flows::open_ent_ng_login(transport, parse(url)?, identifiant, password).await?
-            }
             EntFlowSpec::OpenEntNgEduConnect {
-                domain,
                 provider_id,
+                login_url,
             } => {
-                let provider_id = if provider_id.is_empty() {
-                    format!("{domain}/auth/saml/metadata/idp.xml")
-                } else {
-                    provider_id.clone()
-                };
-                flows::open_ent_ng_educonnect_login(
-                    transport,
-                    domain,
-                    &provider_id,
-                    identifiant,
-                    password,
-                )
-                .await?
-            }
-            EntFlowSpec::Wayf { domain } => {
-                flows::wayf_login(transport, domain, identifiant, password).await?
-            }
-            EntFlowSpec::HubEduConnect => {
-                flows::hub_educonnect_login(transport, pronote_url, identifiant, password).await?
-            }
-            EntFlowSpec::Oze { url } => {
-                flows::oze_login(transport, parse(url)?, identifiant, password).await?
-            }
-            EntFlowSpec::SimpleAuth {
-                url,
-                form_attribute,
-            } => {
-                let attribute = form_attribute
-                    .as_ref()
-                    .map(|(n, v)| (n.as_str(), v.as_str()));
-                flows::simple_auth_login(transport, parse(url)?, attribute, identifiant, password)
+                flows::open_ent_ng_educonnect_login(transport, provider_id, login_url, &account)
                     .await?
             }
-            EntFlowSpec::Toutatice => {
-                flows::toutatice_login(transport, identifiant, password).await?
+            EntFlowSpec::HubEduConnect { url } => {
+                flows::hub_educonnect_login(transport, url, pronote_url, &account).await?
             }
-            EntFlowSpec::Oidc { url } => {
-                flows::oidc_login(transport, parse(url)?, identifiant, password).await?
+            EntFlowSpec::Toutatice { portal } => {
+                flows::toutatice_login(transport, portal, &account).await?
             }
-            EntFlowSpec::Browser => {
-                return Err(Error::Unsupported(
-                    "this ENT has no headless login; let the user sign in with a browser".into(),
-                ))
+            // Every other exchange opens one page; its own address is that page.
+            other => {
+                return other
+                    .login_from(
+                        transport,
+                        other.page().expect("the other exchanges open a page"),
+                        pronote_url,
+                        identifiant,
+                        password,
+                    )
+                    .await
             }
         }
         Ok(EntStep::Done)
@@ -281,18 +240,38 @@ impl EntFlow for EntFlowSpec {
         identifiant: &str,
         password: &str,
     ) -> Result<EntStep> {
+        let account = flows::Account::new(identifiant, password);
         match self {
             EntFlowSpec::Cas { .. } => {
-                flows::cas_login(transport, start_url.clone(), identifiant, password).await?
+                flows::cas_login(transport, start_url.clone(), &account).await?
             }
-            EntFlowSpec::CasEduConnect { .. } => {
-                flows::cas_educonnect_login(transport, start_url.clone(), identifiant, password)
-                    .await?
+            EntFlowSpec::EduConnect { .. } => {
+                flows::educonnect_entry(transport, start_url.clone(), &account).await?
+            }
+            EntFlowSpec::OpenEntNg { .. } => {
+                flows::open_ent_ng_login(transport, start_url.clone(), &account).await?
+            }
+            EntFlowSpec::Form {
+                user_field,
+                password_field,
+                ..
+            } => {
+                flows::form_login(
+                    transport,
+                    start_url.clone(),
+                    user_field,
+                    password_field,
+                    &account,
+                )
+                .await?
+            }
+            EntFlowSpec::Oze { .. } => {
+                flows::oze_login(transport, start_url.clone(), &account).await?
             }
             EntFlowSpec::Oidc { .. } => {
-                flows::oidc_login(transport, start_url.clone(), identifiant, password).await?
+                flows::oidc_login(transport, start_url.clone(), &account).await?
             }
-            // Every other flow starts from its own addresses.
+            // These start from addresses of their own.
             other => {
                 return other
                     .login(transport, pronote_url, identifiant, password)
@@ -312,92 +291,53 @@ pub fn browser_step(url: Url, redirect_url: Option<Url>) -> EntStep {
     })
 }
 
-/// Looks a provider up by id.
-pub fn provider_by_id(id: &str) -> Option<&'static EntProvider> {
-    table()
-        .iter()
-        .find(|(provider, _)| provider.id == id)
-        .map(|(provider, _)| provider)
+/// Runs the sign-in from `start_url`, the route's own page or the one an
+/// instance redirected to.
+async fn login_route(
+    route: &EntRoute,
+    transport: &dyn Transport,
+    start_url: Url,
+    pronote_url: &Url,
+    identifiant: &str,
+    password: &str,
+) -> Result<EntStep> {
+    match route.headless_flow() {
+        Some(spec) => {
+            spec.login_from(transport, &start_url, pronote_url, identifiant, password)
+                .await
+        }
+        None => Ok(browser_step(start_url, Some(pronote_url.clone()))),
+    }
 }
 
-static PROVIDERS: OnceLock<Vec<EntProvider>> = OnceLock::new();
-
-/// Every known provider, sorted by name.
-pub fn providers() -> &'static [EntProvider] {
-    PROVIDERS.get_or_init(|| {
-        table()
-            .iter()
-            .map(|(provider, _)| provider.clone())
-            .collect()
-    })
-}
-
-/// The flow of a provider, to run it or to inspect its family.
-pub fn flow(provider_id: &str) -> Option<&'static EntFlowSpec> {
-    table()
-        .iter()
-        .find(|(provider, _)| provider.id == provider_id)
-        .map(|(_, flow)| flow)
-}
-
-/// The family of the flow of a provider.
-pub fn flow_kind(provider_id: &str) -> Option<EntFlowKind> {
-    flow(provider_id).map(EntFlowSpec::kind)
-}
-
-/// The provider an instance delegates to, recognised by the start URL the
-/// instance redirects to: the provider whose URL is the longest prefix of
-/// `start_url`, or whose query selects EduConnect when two share a path.
-pub fn detect(start_url: &Url) -> Option<&'static EntProvider> {
-    table()
-        .iter()
-        .filter(|(provider, _)| {
-            parse(&provider.url).map_or(false, |url| {
-                url.origin() == start_url.origin()
-                    && start_url.path().starts_with(url.path())
-                    && url
-                        .query_pairs()
-                        // A parameter the provider leaves empty (the service)
-                        // may hold anything in the redirect.
-                        .filter(|(_, value)| !value.is_empty())
-                        .all(|(key, value)| {
-                            start_url.query_pairs().any(|(k, v)| k == key && v == value)
-                        })
-            })
-        })
-        // The most specific address wins when two providers share a server.
-        .max_by_key(|(provider, _)| provider.url.len())
-        .map(|(provider, _)| provider)
-}
-
-/// Runs the flow of a provider. On [`EntStep::Done`] the transport holds the
-/// cookies; open the session on it and log in with
-/// `Credentials::Password { pour_ent: true }`.
+/// Runs the sign-in of a catalogue route. On [`EntStep::Done`] the transport
+/// holds the cookies: open the session on it and log in with
+/// `Credentials::Password { pour_ent: true }`. On [`EntStep::Browser`] the
+/// user signs in with a browser and the route's credentials are not used.
 pub async fn login(
-    provider_id: &str,
+    route_id: &str,
     transport: &dyn Transport,
     pronote_url: &Url,
     identifiant: &str,
     password: &str,
 ) -> Result<EntStep> {
-    let flow = flow(provider_id)
-        .ok_or_else(|| Error::Unsupported(format!("unknown ENT provider `{provider_id}`")))?;
-    if flow.kind() == EntFlowKind::Browser {
-        let provider = provider_by_id(provider_id).expect("a provider exists for every flow");
-        return Ok(browser_step(
-            parse(&provider.url)?,
-            Some(pronote_url.clone()),
-        ));
-    }
-    flow.login(transport, pronote_url, identifiant, password)
-        .await
+    let route = route(route_id)
+        .ok_or_else(|| Error::Unsupported(format!("unknown ENT route `{route_id}`")))?;
+    login_route(
+        route,
+        transport,
+        route.start_url.clone(),
+        pronote_url,
+        identifiant,
+        password,
+    )
+    .await
 }
 
-/// Runs a flow that the instance chose: opens `espace_url` without following
-/// redirects, takes the ENT the instance hands over to, and runs that
-/// provider's flow, or the OpenID Connect flow when the target looks like an
-/// authorization endpoint. A target the client does not know gives
-/// [`EntStep::Browser`].
+/// Runs the sign-in an instance chose: opens `espace_url` without following
+/// redirects, reads the address it hands over to, and runs the catalogue
+/// route that address belongs to. An instance that already has a session is
+/// done; a target the catalogue does not know needs a browser.
 pub async fn login_delegated(
     transport: &dyn Transport,
     espace_url: &Url,
@@ -430,7 +370,8 @@ pub async fn login_delegated(
     login_at(transport, target, espace_url, identifiant, password).await
 }
 
-/// Runs the flow that matches `start_url`.
+/// Runs the sign-in that matches `start_url`: the catalogue route it belongs
+/// to, or the browser when the catalogue knows none.
 pub async fn login_at(
     transport: &dyn Transport,
     start_url: Url,
@@ -438,17 +379,17 @@ pub async fn login_at(
     identifiant: &str,
     password: &str,
 ) -> Result<EntStep> {
-    match detect(&start_url)
-        .map(|provider| flow(&provider.id))
-        .flatten()
-    {
-        Some(flow) => {
-            flow.login_from(transport, &start_url, pronote_url, identifiant, password)
-                .await
-        }
-        None if flows::looks_like_oidc(&start_url) => {
-            flows::oidc_login(transport, start_url, identifiant, password).await?;
-            Ok(EntStep::Done)
+    match detect(&start_url) {
+        Some(route) => {
+            login_route(
+                route,
+                transport,
+                start_url,
+                pronote_url,
+                identifiant,
+                password,
+            )
+            .await
         }
         None => Ok(browser_step(start_url, Some(pronote_url.clone()))),
     }

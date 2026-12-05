@@ -165,15 +165,6 @@ pub fn by_inputs<'a>(forms: &'a [HtmlForm], names: &[&str]) -> Option<&'a HtmlFo
         .find(|form| names.iter().all(|name| form.has_input(name)))
 }
 
-/// First form matching an attribute pair such as `id="fm1"`.
-pub fn by_attribute<'a>(forms: &'a [HtmlForm], name: &str, value: &str) -> Option<&'a HtmlForm> {
-    match name {
-        "id" => by_id(forms, value),
-        "class" => by_class(forms, value, None),
-        _ => None,
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -236,14 +227,8 @@ mod tests {
         );
         assert!(by_inputs(&forms, &["username", "password"]).is_some());
         assert!(by_inputs(&forms, &["username", "SAMLResponse"]).is_none());
-        assert_eq!(
-            by_attribute(&forms, "id", "auto").unwrap().method,
-            Method::Post
-        );
-        assert_eq!(
-            by_attribute(&forms, "class", "cas__login-form").unwrap().id,
-            None
-        );
+        assert_eq!(by_id(&forms, "auto").unwrap().method, Method::Post);
+        assert_eq!(by_class(&forms, "cas__login-form", None).unwrap().id, None);
         assert_eq!(forms[2].method, Method::Get);
         assert!(by_class(&forms, "missing", None).is_none());
     }
