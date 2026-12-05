@@ -11,7 +11,7 @@ use jni::sys::jint;
 use jni::{jni_sig, jni_str, Env, JValue};
 
 use super::java::{self, call, object, resource_id, static_call, JavaError, JavaResult};
-use super::{Channel, Notification};
+use crate::platform::{Channel, Notification};
 
 /// The channels with the resource naming each, in the order the system
 /// settings list them.
@@ -155,12 +155,11 @@ fn build(env: &mut Env<'_>, context: &JObject<'_>, notification: &Notification) 
         jni_sig!("(Landroid/app/Notification$Style;)Landroid/app/Notification$Builder;"),
         &[JValue::Object(&style)],
     )?;
-    let pending = pending_intent(
-        env,
-        context,
-        notification.id,
-        &format!("rustnote://{}", notification.route.id()),
-    )?;
+    let link = notification
+        .route
+        .link()
+        .map_err(|error| JavaError::Refused(error.to_string()))?;
+    let pending = pending_intent(env, context, notification.id, &link)?;
     call(
         env,
         &builder,

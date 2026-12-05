@@ -11,7 +11,7 @@
 
 use jni::errors::LogErrorAndDefault;
 use jni::objects::{JObject, JString};
-use jni::sys::{jboolean, jint};
+use jni::sys::jint;
 use jni::EnvUnowned;
 
 use crate::platform::android::{self, JavaResult};
@@ -53,7 +53,8 @@ pub extern "system" fn Java_dev_appolon_rustnote_NativeBridge_nativeSync<'caller
     _this: JObject<'caller>,
 ) -> jint {
     unowned
-        .with_env(|_| -> JavaResult<jint> { Ok(android::background_sync().code()) })
+        .with_env(|_| -> JavaResult<Option<jint>> { Ok(Some(android::background_sync().code())) })
+        .resolve::<LogErrorAndDefault>()
         .unwrap_or(SYNC_RETRY)
 }
 
@@ -107,7 +108,7 @@ pub extern "system" fn Java_dev_appolon_rustnote_NativeBridge_onDeepLink<'caller
 /// The system changed its look or its language while the activity is up.
 #[unsafe(no_mangle)]
 pub extern "system" fn Java_dev_appolon_rustnote_NativeBridge_onConfigurationChanged<'caller>(
-    unowned: EnvUnowned<'caller>,
+    mut unowned: EnvUnowned<'caller>,
     _this: JObject<'caller>,
 ) {
     unowned

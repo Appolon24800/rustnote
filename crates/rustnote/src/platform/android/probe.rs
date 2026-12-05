@@ -107,6 +107,7 @@ fn cache(services: &Arc<dyn Services>) -> Result<String, String> {
 fn notify(services: &Arc<dyn Services>, page: &str) -> Result<String, String> {
     let route =
         crate::platform::Route::from_link(&format!("rustnote://{page}")).ok_or("unknown page")?;
+    let posted = format!("posted id 7101 for {route:?}; open the notification shade");
     services.notify(Notification {
         id: 7101,
         title: "Rustnote probe".to_owned(),
@@ -115,9 +116,7 @@ fn notify(services: &Arc<dyn Services>, page: &str) -> Result<String, String> {
         channel: crate::platform::Channel::News,
         route,
     })?;
-    Ok(format!(
-        "posted id 7101 for {route:?}; open the notification shade"
-    ))
+    Ok(posted)
 }
 
 fn browser(services: &Arc<dyn Services>, argument: &str) -> Result<String, String> {
@@ -164,12 +163,12 @@ fn info(services: &Arc<dyn Services>) -> Result<String, String> {
 }
 
 fn look(services: &Arc<dyn Services>) -> Result<String, String> {
-    let services = Arc::clone(services);
+    let current = Arc::clone(services);
     services.on_look_changed(Arc::new(move || {
         log::info!(
             "probe look changed: dark {} accent {}",
-            services.is_dark_mode(),
-            services
+            current.is_dark_mode(),
+            current
                 .accent_color_argb()
                 .map_or_else(|| "none".to_owned(), |argb| format!("#{argb:08X}"))
         );

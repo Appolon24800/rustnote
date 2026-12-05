@@ -886,8 +886,8 @@ impl State {
 
     fn take_platform_link(&self) -> Option<NotificationTarget> {
         let mut target = None;
-        while let Some(url) = self.services.take_deep_link() {
-            if let Some(link) = NotificationTarget::from_link(&url) {
+        while let Some(route) = self.services.take_deep_link() {
+            if let platform::Route::Scoped(link) = route {
                 target = Some(link);
             }
         }

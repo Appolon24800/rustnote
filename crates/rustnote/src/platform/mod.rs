@@ -13,9 +13,11 @@ use std::time::Duration;
 
 use pronote_store::{Cache, SecretStore, StoreError};
 
+use crate::app::provider::NotificationTarget;
+
 /// A page of the app that a link or a notification opens. The identifiers are
 /// the ones the navigation uses, so `rustnote://grades` opens the grades.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Route {
     Home,
     Timetable,
@@ -30,11 +32,13 @@ pub enum Route {
     Teachers,
     Identity,
     Settings,
+    /// A page or record in a specific account and child scope.
+    Scoped(NotificationTarget),
 }
 
 impl Route {
     /// The page in a `rustnote://` link.
-    pub fn id(self) -> &'static str {
+    pub fn id(&self) -> &'static str {
         match self {
             Self::Home => "home",
             Self::Timetable => "timetable",
@@ -49,11 +53,24 @@ impl Route {
             Self::Teachers => "teachers",
             Self::Identity => "identity",
             Self::Settings => "settings",
+            Self::Scoped(_) => "notification",
         }
     }
 
-    /// The page of a `rustnote://<page>` link. Anything else gives `None`.
+    /// Encodes the route as a link for the activity to open.
+    pub fn link(&self) -> Result<String, serde_json::Error> {
+        let page = match self {
+            Self::Scoped(target) => target.page()?,
+            route => route.id().to_owned(),
+        };
+        Ok(format!("rustnote://{page}"))
+    }
+
+    /// Decodes a page or scoped notification link.
     pub fn from_link(link: &str) -> Option<Self> {
+        if let Some(target) = NotificationTarget::from_link(link) {
+            return Some(Self::Scoped(target));
+        }
         let page = link
             .strip_prefix("rustnote://")?
             .split(['/', '?', '#'])
@@ -226,6 +243,7 @@ pub trait Services: Send + Sync {
 
 #[cfg(target_os = "android")]
 pub mod android;
+#[cfg(not(target_os = "android"))]
 pub mod desktop;
 mod sync;
 
