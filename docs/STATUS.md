@@ -1,6 +1,6 @@
 # Status
 
-Updated 2026-12-06, 06:55 CET.
+Updated 2026-12-06, 17:35 CET.
 
 ## Done and merged
 
@@ -67,6 +67,10 @@ Updated 2026-12-06, 06:55 CET.
   with the portal sign-in, which changes the same functions: a sign-in now
   runs to its end, the reply of one nobody waits for keeps the list of
   accounts current, and a retry keeps the account the first one saved.
+- Release `v0.1.0` on GitHub (2026-12-06, 17:35 CET): the release APK for
+  both ABIs, signed with the release key of the project, with its SHA-256.
+  It installs and starts on the emulator. Every later release has to use
+  the same key and a higher version code (`RUSTNOTE_VERSION_CODE`).
 - Workspace: format check and strict clippy clean, 277 tests passing,
   6 ignored (the live tests against the demonstration instance and the
   catalogue parity test).

@@ -12,6 +12,12 @@ The project is independent from Index Éducation and is not endorsed by it.
 Work in progress. See [docs/STATUS.md](docs/STATUS.md) for what works, what is
 in progress and what is untested.
 
+## Install
+
+Android 8.0 or newer. The [releases](https://github.com/Appolon24800/rustnote/releases)
+carry one APK for arm64-v8a and x86_64 with its SHA-256. Obtainium follows
+the releases of the repository.
+
 ## Layout
 
 | Path | Content |
