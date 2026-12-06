@@ -33,8 +33,7 @@ use self::java::{call, object, static_call};
 pub(crate) use self::java::{JavaError, JavaResult};
 use super::{
     portal, LookChangeHandler, MotionChangeHandler, Notification, PortalCallback, PortalFailure,
-    PortalSession, PortalSignIn, Route, SafeAreaChangeHandler, ScanCallback, ServiceResult,
-    Services,
+    PortalSignIn, Route, SafeAreaChangeHandler, ScanCallback, ServiceResult, Services,
 };
 
 /// `Build.VERSION_CODES.S`: Material You palettes and their resources.
