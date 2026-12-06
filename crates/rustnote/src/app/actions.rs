@@ -1578,7 +1578,7 @@ impl State {
                 "default-account" if self.mode != Mode::Production => {
                     self.default_account.clone_from(&self.account)
                 }
-                "remove-account" if self.mode != Mode::Production => {
+                "remove-account" => {
                     self.push_sheet(ui, Sheet::RemoveAccount);
                     return;
                 }
