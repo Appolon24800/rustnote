@@ -207,22 +207,26 @@ export component Setup inherits Flickable {
         }
         // A space whose sign-in goes through the school portal: the portal
         // opens in the browser of the application and the account follows
-        // from what it hands over.
-        if Session.setup == "portal": VerticalLayout {
+        // from what it hands over. The screen stays, inert, while the token
+        // signs the account in, as the form for a password does.
+        if Session.setup == "portal" || (Session.setup == "connecting" && Session.portal): VerticalLayout {
             spacing: 12px;
             if Session.setup-notice != "": FormNotice { text: Session.setup-notice; }
             if !Session.demo: CheckBox {
                 width: parent.width;
                 label: Tr.text("remember"); description: self.label; checked: Session.remember;
+                interactive: Session.setup == "portal";
                 activated => { Backend.edit("remember", Session.remember ? "no" : "yes"); }
             }
             Button {
-                label: Tr.text("open-portal");
+                label: Tr.text(Session.setup == "connecting" ? "connecting" : "open-portal");
                 has-icon: true; glyph: @image-url("../icons/lock.svg");
+                interactive: Session.setup == "portal";
                 activated => { Backend.action("connect-portal", ""); }
             }
             Button {
                 label: Tr.text("cancel-action"); style: ButtonStyle.text;
+                interactive: Session.setup == "portal";
                 activated => { Backend.action("cancel-portal", ""); }
             }
         }
