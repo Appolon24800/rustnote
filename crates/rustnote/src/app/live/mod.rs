@@ -52,6 +52,10 @@ struct Inner {
     stores: OnceLock<Result<Arc<Stores>, ProviderError>>,
     clock: RwLock<HashMap<String, SchoolClock>>,
     roster: RwLock<HashMap<String, SavedRoster>>,
+    /// The last user of each signed-in account. It lets the startup record
+    /// name the selected child without waiting for the connection, which a
+    /// read holds across its requests.
+    users: RwLock<HashMap<String, Arc<core::User>>>,
     connections: Mutex<HashMap<String, Arc<tokio::sync::Mutex<Connection>>>>,
     enroll: Mutex<()>,
 }
@@ -137,6 +141,7 @@ impl LiveProvider {
             stores: OnceLock::new(),
             clock: RwLock::default(),
             roster: RwLock::default(),
+            users: RwLock::default(),
             connections: Mutex::default(),
             enroll: Mutex::default(),
         }))
@@ -409,6 +414,11 @@ impl LiveProvider {
             }
         })
         .await?;
+        self.0
+            .users
+            .write()
+            .expect("signed-in users")
+            .insert(roster.client.id.clone(), Arc::new(user.clone()));
         self.update_roster(roster.clone(), clock);
         Ok(SignedIn {
             api,
@@ -1040,21 +1050,24 @@ impl DataProvider for LiveProvider {
                 .as_ref()
                 .zip(startup.child.as_ref())
                 .and_then(|(account, child)| {
-                    let connection = this.connection(account);
-                    let connection = connection.try_lock().ok()?;
-                    let signed = connection.signed.as_ref()?;
+                    let roster = this.0.roster.read().expect("account roster");
+                    let users = this.0.users.read().expect("signed-in users");
+                    let user = users.get(account)?;
                     let scope = Scope {
                         account: account.clone(),
                         child: child.clone(),
                     };
-                    let identity = signed.roster.account(&scope)?.child_identity.as_ref()?;
-                    let chosen = identity.resolve(&signed.user).ok()?;
-                    let index = signed
-                        .user
+                    let identity = roster
+                        .get(account)?
+                        .account(&scope)?
+                        .child_identity
+                        .as_ref()?;
+                    let chosen = identity.resolve(user).ok()?;
+                    let index = user
                         .children
                         .iter()
                         .position(|row| std::ptr::eq(row, chosen))?;
-                    Some((signed.user.clone(), index))
+                    Some((user.as_ref().clone(), index))
                 });
             blocking(move || {
                 let previous: Startup =

@@ -1231,9 +1231,15 @@ pub(in crate::app) fn production_boot_replays_scoped_demo_records(headless: &Hea
             .iter()
             .map(|row| (row.title, row.value))
             .collect();
-        // The chosen child is what the next start restores.
+        // The chosen child is what the next start restores, and the account
+        // index keeps it for the background sync, although a read of the
+        // new scope holds the connection of the account.
         screen.settle(headless, |view| {
             call(&runtime, online.startup()).unwrap().child.as_deref() == Some(second.as_str())
+                && stores
+                    .accounts
+                    .get(&parent)
+                    .is_ok_and(|account| child_id(&account) == second)
                 && !view.busy()
         });
         (first_rows, second_rows)
