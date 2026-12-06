@@ -6,6 +6,12 @@ account, child and permitted destination. Cached records for that destination
 are projected before the window opens. The worker then refreshes the data.
 An installation without an account opens setup.
 
+An account the family chooses not to keep has no entry in the account
+index. Its session keeps its copy of the records in memory, which serves
+the pages while the instance cannot be reached. It cannot open again once
+it ends: the interface then reports its records as unavailable. The
+startup record keeps the account that was remembered before.
+
 The manual setup checks the instance address for direct student and parent
 sign-in. Android also accepts a PRONOTE QR code and its four-digit confirmation
 code. When the family chooses to remember the account, Rustnote saves the
@@ -72,7 +78,9 @@ a superseded scope, read key or request.
 
 The first read of a page uses `CacheOnly`, followed by `Normal`. The initial
 restored page and manual refresh use `Force`. The home timeline uses
-`Repository::home`. The timetable uses inclusive local dates and the school's
+`Repository::home`. Home also reads the attendance record: the home page
+carries a few attendance events, not the record, and the line that counts
+them takes the record. The timetable uses inclusive local dates and the school's
 slot boundaries. If the grid cannot place every lesson, the timetable
 shows a day list. The captured answer of the demonstration instance carries
 no slot boundaries, so its timetable is a day list. The instance clock
@@ -81,7 +89,8 @@ advances by elapsed time and has a saved anchor for offline startup.
 Theme, colour, language, sync interval, notification categories and the
 remembered destination use a non-secret startup record in the cache.
 The Android sync worker already posts scoped notification links. Notification
-category choices are saved for the worker to consume.
+category choices are saved in the startup record; the worker does not
+announce a change of a muted category.
 
 The repository sends a selection or a change once, on the session that
 supplied its references. The provider advertises the writes that command
@@ -89,25 +98,31 @@ covers: homework done and undone from the student space, news marked read,
 and a new message when the account may write to teachers or to the staff.
 The outcome is typed. A refusal or a blocked delivery keeps the draft of a
 message. A lost response after a send leaves it uncertain and blocks another
-send in that scope for the process.
+send in that scope for the process. A failure before the write went out,
+such as an instance that cannot be reached during the lookup of the
+record, has a known outcome: nothing was sent, it is reported as that
+failure and it blocks nothing.
 
-The repository changes the done state of an assignment only where the
-official client shows its switch, not for work handed in online. The
-assignment carries `manual_switch`. Its row shows the state with the box
-dimmed and its sheet has no action. The teacher read gives the message
-action to the recipients of the current session only and lists the other
-staff of the school among them. A reply answers the message the instance
+A row of the homework lists names the theme of an assignment when the
+instance gives one, with the subject under it. Most assignments have no
+theme: their row names the subject, and the first line of the assignment
+text under it, because two assignments of one subject differ only there.
+The repository changes the done state of an assignment only where the official
+client shows its switch: not for work handed in online, and not for a quiz
+answered in PRONOTE. The assignment carries `manual_switch`. Its row shows the
+state with the box dimmed and its sheet has no action. The teacher read gives
+the message action to the recipients of the current session only and lists the
+other staff of the school among them. A reply answers the message the instance
 names in the messages of its discussion: the live provider reads them once
-before it sends, on the one-shot session that sends a new message. Opening
-a discussion marks it read wherever the session may read its inbox.
-`DataProvider::can_reply` is true for the live provider outside the
-read-only demonstration sign-in. Lesson and discussion
-details read through the one-shot adapter. Report PDFs and lesson
-attachments open on every platform: the download goes where
-`Services::cache_file_path` names, Android hands it to other applications
-with `Services::open_file` and shares it with `Services::share_file`, and a
-desktop opens a link to the file. After a download opened from a record, the
-record offers a share action.
+before it sends, on the one-shot session that sends a new message. Opening a
+discussion marks it read wherever the session may read its inbox.
+`DataProvider::can_reply` is true for the live provider outside the read-only
+demonstration sign-in. Lesson and discussion details read through the one-shot
+adapter. Report PDFs and lesson attachments open on every platform: the
+download goes where `Services::cache_file_path` names, Android hands it to
+other applications with `Services::open_file` and shares it with
+`Services::share_file`, and a desktop opens a link to the file. After a
+download opened from a record, the record offers a share action.
 
 An instance names a survey in the news list without its questions. The
 live news read asks for the detail of each survey. A survey of one
@@ -116,6 +131,8 @@ question, several allowed choices or several questions stay plain content.
 The answer names the question by its reference and the option by its rank,
 from one as the instance numbers them. It acknowledges the survey as well,
 so opening one does not ask to mark it read.
+That holds for a survey the interface has no form for: the school refuses a
+read state for every survey, so opening one never asks for it.
 
 A dated `PageCahierDeTexte` request is answered by the demonstration
 instance with the assignments still to come on its own clock, whichever
@@ -214,35 +231,10 @@ the app bar.
   messaging disabled and no news, so no run has sent them to an instance.
 - Keep account PIN continuation and mobile token
   replacement in the account and session layers so startup and background
-  sync use the same credentials. The worker also needs the explicit PRONOTE
-  sign-in page option when restoring a QR account on a delegated instance.
+  sync use the same credentials. Both open the page of an account with a
+  mobile token with the flag of a direct sign-in.
 
-To apply notification preferences, read the startup row in the sync worker.
-A deliberately muted change should be acknowledged so it does not appear
-when the family enables the category again.
-
-```diff
---- a/crates/rustnote/src/platform/sync.rs
-+++ b/crates/rustnote/src/platform/sync.rs
-@@
-     let scope = school_scope(account);
-+    let enabled = stores.cache.get("ui/startup-v1")
-+        .and_then(|(raw, _)| {
-+            serde_json::from_str::<crate::app::provider::Startup>(&raw).ok()
-+        })
-+        .and_then(|startup| startup.notification_categories);
-     let mut delivered = Vec::new();
-     for pending in &result.pending {
--        match stores
--            .services
--            .notify(describe(pending, &scope, child_name))
--        {
-+        let notification = describe(pending, &scope, child_name);
-+        if enabled.as_ref().is_some_and(|categories| {
-+            !categories.contains(notification.channel.id())
-+        }) {
-+            delivered.push(pending.id.clone());
-+            continue;
-+        }
-+        match stores.services.notify(notification) {
-```
+The background sync applies the notification preferences: it reads the
+categories of the startup row, and a change of a muted category is not
+announced. It counts as delivered, so it does not appear when the family
+enables the category again.

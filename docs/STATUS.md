@@ -1,6 +1,6 @@
 # Status
 
-Updated 2026-12-05, 21:30 CET.
+Updated 2026-12-06, 04:10 CET.
 
 ## Done and merged
 
@@ -39,7 +39,12 @@ Updated 2026-12-05, 21:30 CET.
   sync with a request budget, files handed to other apps through a
   `FileProvider`, the animator scale and the accessibility timeout read on
   Android. Build scripts, CI workflow.
-- Workspace: format check and strict clippy clean, 248 tests passing,
+- Review of 2026-12-06 (Gemini 4 Neon, findings only) over the live
+  provider, the background sync and the writes: twelve findings, eleven
+  fixed, nine with a regression test, one open
+  ([resolutions](reviews/live-2026-12-06-resolutions.md)). The device pass
+  of the same night found two defects of the interface, fixed there too.
+- Workspace: format check and strict clippy clean, 256 tests passing,
   6 ignored (the live tests against the demonstration instance and the
   catalogue parity test).
 
@@ -89,6 +94,16 @@ Against the public demonstration instance (PRONOTE 2026.2.9), read-only:
   tracked in
   [resolutions](reviews/protocol-security-2026-12-05-resolutions.md).
 - An instance without encryption is refused. The sign-in screen says so.
+- A sign-in that is cancelled or that times out while its account is being
+  saved can leave the account saved while the interface reports the
+  contrary, and a retry then fails on the identifier of the account
+  ([resolutions](reviews/live-2026-12-06-resolutions.md), finding 5).
+- Continuous integration: the Android job failed on every run of
+  2026-12-05. Its setup step installed an SDK package that no longer
+  exists, then the build stopped for want of NDK r30 because the image of
+  the runner points `ANDROID_NDK_HOME` at an older NDK. Both are repaired
+  (`3976966`, `aa149af`); the steps after the NDK check had run in no run
+  at 04:10 CET.
 
 ## Not verified
 
