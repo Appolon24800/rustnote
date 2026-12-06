@@ -1,4 +1,10 @@
+<div align="center">
+
+<img src="assets/icon.svg" width="112" alt="The icon of Rustnote" />
+
 # Rustnote
+
+</div>
 
 Rustnote is a native, open-source client for PRONOTE, the school information
 system published by Index Éducation. It is written in Rust, renders with
