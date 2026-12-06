@@ -14,6 +14,7 @@ import android.webkit.PermissionRequest
 import android.webkit.RenderProcessGoneDetail
 import android.webkit.WebChromeClient
 import android.webkit.WebResourceRequest
+import android.webkit.WebResourceResponse
 import android.webkit.WebSettings
 import android.webkit.WebStorage
 import android.webkit.WebView
@@ -27,6 +28,7 @@ import androidx.core.view.WindowInsetsCompat
 import org.json.JSONException
 import org.json.JSONObject
 import org.json.JSONTokener
+import java.io.ByteArrayInputStream
 import java.time.Instant
 import java.time.ZoneOffset
 import java.time.format.DateTimeFormatter
@@ -49,7 +51,11 @@ import java.util.Locale
  * the handoff of the page while its address is `callback`: same HTTPS
  * origin and exact path, whatever the query is. When the page exposes a
  * handoff, or when the transaction ends another way, it empties the profile
- * again and reports to Rust, once.
+ * again and reports to Rust, once the cookies are gone.
+ *
+ * A window the system closes for good is a sign-in the user gave up. One it
+ * creates again, after a change it does not handle itself, runs the
+ * transaction over under the same request, which keeps waiting in Rust.
  *
  * The user signs in on the pages of the portal. Nothing of that reaches
  * Rust but the handoff of `callback`, and the profile keeps nothing of the
@@ -58,7 +64,8 @@ import java.util.Locale
  *
  * The page gets nothing of the device: no file or content access, no popup
  * and no second window, no position, camera, microphone or other permission,
- * no download. Nothing loads that is not HTTPS.
+ * no download. Nothing loads that is not HTTPS, not even a redirect a server
+ * sends or a script a page pulls in.
  */
 class BrowserActivity : ComponentActivity() {
     private var webView: WebView? = null
@@ -68,8 +75,11 @@ class BrowserActivity : ComponentActivity() {
     private var requestId = 0
     private var transaction: Transaction? = null
 
-    /** Set once the outcome is on its way to Rust: nothing runs after it. */
+    /** Set once the transaction ended: nothing runs for it after that. */
     private var ended = false
+
+    /** The outcome, from the end of the transaction until Rust has it. */
+    private var outcome: Outcome? = null
 
     /** The main frame shows the callback page. The handoff is read there only. */
     private var onCallback = false
@@ -79,6 +89,9 @@ class BrowserActivity : ComponentActivity() {
 
     private val poll: Runnable = Runnable { readHandoff() }
     private val timeOut: Runnable = Runnable { end(Outcome.TimedOut) }
+
+    /** Gives Rust the outcome once the cookies of the profile are gone. */
+    private val delivery: Runnable = Runnable { deliver() }
 
     /** How a transaction ended. */
     private sealed interface Outcome {
@@ -119,10 +132,13 @@ class BrowserActivity : ComponentActivity() {
         val path: String,
     ) {
         fun matches(address: Uri?): Boolean {
-            if (address == null || !address.scheme.equals("https", ignoreCase = true) || address.userInfo != null) {
+            val host = address?.host
+            if (address == null || host.isNullOrEmpty() ||
+                !address.scheme.equals("https", ignoreCase = true) || address.userInfo != null
+            ) {
                 return false
             }
-            return authority(address) == this.authority && Uri.decode(address.encodedPath ?: "") == path
+            return authority(address, host) == this.authority && Uri.decode(address.encodedPath ?: "") == path
         }
 
         /**
@@ -153,7 +169,7 @@ class BrowserActivity : ComponentActivity() {
             }
 
             /** The authority as the page's own `URL` gives it: the host in lower case, and the port unless it is the one of HTTPS. */
-            private fun authority(uri: Uri, host: String = uri.host): String {
+            private fun authority(uri: Uri, host: String): String {
                 val bare = host.lowercase(Locale.ROOT).let { if (it.contains(':')) "[$it]" else it }
                 val port = uri.port
                 return if (port == -1 || port == 443) bare else "$bare:$port"
@@ -166,10 +182,11 @@ class BrowserActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         requestId = intent.getIntExtra(EXTRA_REQUEST_ID, 0)
         // A transaction starts over when the activity is created again: the
-        // pages and the time of the earlier one are gone.
+        // pages and the time of the earlier one are gone. Rust keeps waiting
+        // under the same request, since a window it saw close reports once.
         val request = intent.getStringExtra(EXTRA_REQUEST)?.let(::read)
         if (request == null) {
-            report(Outcome.Failed("the request is not a portal sign-in"))
+            end(Outcome.Failed("the request is not a portal sign-in"))
             finish()
             return
         }
@@ -178,7 +195,7 @@ class BrowserActivity : ComponentActivity() {
             setContentView(R.layout.activity_browser)
         } catch (error: Exception) {
             // No WebView package on the device: the view cannot exist.
-            report(Outcome.Unavailable)
+            end(Outcome.Unavailable)
             finish()
             return
         }
@@ -211,10 +228,30 @@ class BrowserActivity : ComponentActivity() {
             ): Boolean {
                 // HTTPS pages load. Everything else is cancelled before it
                 // starts: plain HTTP, files, and the addresses that open another app.
-                !request.url.scheme.equals("https", ignoreCase = true)
+                return !request.url.scheme.equals("https", ignoreCase = true)
             }
 
+            override fun shouldInterceptRequest(
+                view: WebView,
+                request: WebResourceRequest,
+            ): WebResourceResponse? =
+                // This one sees what the other does not: a page a server
+                // redirects to plain HTTP, and a script or an image a page
+                // pulls in over it. An empty answer stands in for the load.
+                if (request.url.scheme.equals("http", ignoreCase = true)) {
+                    WebResourceResponse("text/plain", "utf-8", ByteArrayInputStream(ByteArray(0)))
+                } else {
+                    null
+                }
+
             override fun onPageStarted(view: WebView, url: String?, favicon: android.graphics.Bitmap?) {
+                // A page the portal sends over plain HTTP, with a redirect or
+                // a form, ends the sign-in: its load stops, and nothing of it
+                // is shown or read.
+                if (Uri.parse(url ?: "").scheme.equals("http", ignoreCase = true)) {
+                    end(Outcome.Failed("the portal left the secure connection"))
+                    return
+                }
                 // The handoff is read on the callback page only: leaving it ends the reads.
                 onCallback = transaction?.callback?.matches(url?.let(Uri::parse)) == true
                 if (!onCallback) {
@@ -223,6 +260,12 @@ class BrowserActivity : ComponentActivity() {
             }
 
             override fun onPageFinished(view: WebView, url: String?) {
+                // The same page, when it started before the activity could
+                // see it: a redirect the server answers.
+                if (Uri.parse(url ?: "").scheme.equals("http", ignoreCase = true)) {
+                    end(Outcome.Failed("the portal left the secure connection"))
+                    return
+                }
                 toolbar?.title = view.title?.takeIf { it.isNotBlank() } ?: url
                 if (transaction?.callback?.matches(Uri.parse(view.url ?: url ?: "")) == true) {
                     reads = 0
@@ -396,32 +439,55 @@ class BrowserActivity : ComponentActivity() {
 
     /**
      * Removes what the profile holds: cookies, storage, cache, form data and
-     * history. `next` runs once the cookies are gone.
+     * history. `next` runs once the cookies are gone and that empty jar is
+     * written out.
      */
-    private fun clearProfile(next: Runnable? = null) {
-        CookieManager.getInstance().removeAllCookies {
-            WebStorage.deleteAllData()
+    private fun clearProfile(next: Runnable?) {
+        try {
             webView?.let { view ->
                 view.clearCache(true)
                 view.clearFormData()
                 view.clearHistory()
             }
+            WebStorage.getInstance().deleteAllData()
+            val cookies = CookieManager.getInstance()
+            cookies.removeAllCookies {
+                // The removal stays in memory until it is written. A profile
+                // that outlives the process holds no cookie of a portal.
+                cookies.flush()
+                next?.run()
+            }
+        } catch (error: RuntimeException) {
+            // Without a WebView stack there is no profile to empty.
             next?.run()
         }
     }
 
-    /** Ends the transaction: nothing of the portal remains, and Rust gets the outcome, once. */
+    /**
+     * Ends the transaction. The page stops, the profile is emptied again,
+     * and Rust gets the outcome once the cookies are gone. The report leaves
+     * without them when their removal does not answer in [CLEAR_LIMIT_MS].
+     */
     private fun end(outcome: Outcome) {
         if (ended) return
         ended = true
+        this.outcome = outcome
         handler.removeCallbacks(poll)
         handler.removeCallbacks(timeOut)
         webView?.stopLoading()
-        clearProfile()
-        report(outcome)
-        finish()
+        clearProfile { deliver() }
+        handler.postDelayed(delivery, CLEAR_LIMIT_MS)
     }
 
+    /** Gives Rust the outcome a transaction ended with, and closes. */
+    private fun deliver() {
+        handler.removeCallbacks(delivery)
+        val outcome = this.outcome ?: return
+        this.outcome = null
+        report(outcome)
+    }
+
+    /** Reports `outcome` to Rust and closes. */
     private fun report(outcome: Outcome) {
         val code = when (outcome) {
             is Outcome.Done -> NativeBridge.PORTAL_DONE
@@ -438,6 +504,7 @@ class BrowserActivity : ComponentActivity() {
             (outcome as? Outcome.Done)?.handoff,
             (outcome as? Outcome.Failed)?.reason,
         )
+        finish()
     }
 
     /**
@@ -461,8 +528,10 @@ class BrowserActivity : ComponentActivity() {
     }
 
     override fun onDestroy() {
-        // Leaving without an outcome is a sign-in the user gave up.
-        end(Outcome.Closed)
+        // A window that closes for good is a sign-in the user gave up. One
+        // the system destroys to create it again keeps the transaction: the
+        // new window runs it under the same request, which keeps waiting.
+        if (isFinishing) end(Outcome.Closed)
         webView?.destroy()
         webView = null
         super.onDestroy()
@@ -474,6 +543,9 @@ class BrowserActivity : ComponentActivity() {
 
         /** Cookies a transaction sets at most. The enrollment sets three. */
         private const val MAX_COOKIES = 16
+
+        /** Longest the report of an outcome waits for the removal of the cookies. */
+        private const val CLEAR_LIMIT_MS = 2_000L
 
         /** Longest time a cookie is kept, in seconds: what browsers cap a cookie at. */
         private const val MAX_AGE_SECONDS = 400L * 24 * 60 * 60
@@ -493,7 +565,7 @@ class BrowserActivity : ComponentActivity() {
         /** Characters a cookie value is made of. */
         private fun cookieValue(value: String): Boolean =
             value.isNotEmpty() && value.all {
-                it.code >= 0x80 || it.code == 0x21 || it.code in 0x23..0x7e && it.code !in "\",;\\"
+                it.code >= 0x80 || it.code == 0x21 || it.code in 0x23..0x7e && it !in "\",;\\"
             }
 
         /** Entry of `Services::open_portal`. `context` is the main activity and `spec` the transaction as JSON. */
