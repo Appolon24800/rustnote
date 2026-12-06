@@ -409,7 +409,15 @@ impl State {
             today: self.today(),
         };
         let mut keys = match self.destination.as_str() {
-            "home" if self.provider.reads_home() => vec![ReadKey::Home],
+            "home" if self.provider.reads_home() => {
+                // The home page carries a few attendance events, not the
+                // record. The line that counts them on Home takes the record.
+                let mut keys = vec![ReadKey::Home];
+                if self.allowed("attendance") {
+                    keys.push(ReadKey::Attendance);
+                }
+                keys
+            }
             "home" => [
                 ("timetable", self.week_key(0)),
                 ("homework", homework()),
@@ -575,7 +583,19 @@ impl State {
             return false;
         };
         match (key, value) {
-            (ReadKey::Home, SchoolResource::Home(value)) => *data = *value,
+            (ReadKey::Home, SchoolResource::Home(value)) => {
+                // The attendance of the home page is a short list of events.
+                // The record the attendance read brought stays.
+                let record = self
+                    .reads
+                    .get(&ReadKey::Attendance)
+                    .is_some_and(|status| status.freshness.is_some())
+                    .then(|| std::mem::take(&mut data.attendance));
+                *data = *value;
+                if let Some(record) = record {
+                    data.attendance = record;
+                }
+            }
             (ReadKey::Identity, SchoolResource::Identity(value)) => data.identity = value,
             (ReadKey::Timetable { .. }, SchoolResource::Timetable(value)) => data.timetable = value,
             (ReadKey::Homework { .. }, SchoolResource::Homework(value)) => data.homework = value,
