@@ -1,6 +1,6 @@
 # Status
 
-Updated 2026-12-06, 06:20 CET.
+Updated 2026-12-06, 06:55 CET.
 
 ## Done and merged
 
@@ -46,9 +46,13 @@ Updated 2026-12-06, 06:20 CET.
   hand-off read only on the espace, no permission and nothing over plain
   HTTP), the provider that signs in with the token of the page, and the
   screens with their four catalogues. The account that follows opens again
-  by token, as a QR account does. The path is verified by its tests only:
-  no ENT account was available, and nothing of it ran on a device
-  ([ent/flows.md](ent/flows.md)).
+  by token, as a QR account does. The sign-in itself is verified by its
+  tests only, since no ENT account was available ([ent/flows.md](ent/flows.md)).
+  The transaction of the browser ran on the Android 16 emulator through
+  its probe, 2026-12-06 at 06:43 CET: the cookies of the enrollment reach
+  the page, the espace of the demonstration instance opens in the browser
+  of the app, and the transaction ends by its time or by the user with the
+  outcome expected.
 - Android shell: Gradle project, JNI services (Keystore secrets,
   notifications and channels, links, the look, the safe area), background
   sync with a request budget, files handed to other apps through a
@@ -63,7 +67,7 @@ Updated 2026-12-06, 06:20 CET.
   with the portal sign-in, which changes the same functions: a sign-in now
   runs to its end, the reply of one nobody waits for keeps the list of
   accounts current, and a retry keeps the account the first one saved.
-- Workspace: format check and strict clippy clean, 275 tests passing,
+- Workspace: format check and strict clippy clean, 277 tests passing,
   6 ignored (the live tests against the demonstration instance and the
   catalogue parity test).
 
@@ -128,9 +132,10 @@ Against the public demonstration instance (PRONOTE 2026.2.9), read-only:
 - Encrypted and compressed sessions.
 - QR-code and token logins, two-factor authentication, ENT logins, on a
   real instance.
-- The sign-in through the school portal, on a real instance and on a
-  device. No ENT account was available: the path is verified by its replay
-  tests only. Not seen: the espace opened with the cookies of the enrollment
+- The sign-in through the school portal on a real instance. No ENT account
+  was available: the path is verified by its replay tests only, and the
+  transaction of the browser by its probe on the emulator. Not seen: the
+  espace opened with the cookies of the enrollment
   ending with the web client in validation mode after the portal returns,
   for each kind of portal; the instance accepting the token of the page for
   this application; a token account of an instance that delegates its login

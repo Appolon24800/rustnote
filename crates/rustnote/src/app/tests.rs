@@ -403,6 +403,28 @@ impl Services for PlatformServices {
     }
 }
 
+/// The removal of an account asks for its confirmation first, in production
+/// as in the fictional data. The confirmation is not given here.
+fn removing_an_account_asks_for_its_confirmation() {
+    let ui = App::new().unwrap();
+    let backend = ui.global::<Backend>();
+    let session = ui.global::<Session>();
+    boot_with_provider(&ui, Arc::new(TestProvider::new(String::new(), false))).unwrap();
+
+    backend.invoke_finish_navigation("settings".into());
+    backend.invoke_action("row".into(), "accounts".into());
+    assert!(session.get_sheet_open());
+    backend.invoke_action("detail-row".into(), "remove-account".into());
+    assert!(session.get_sheet_open());
+    assert_eq!(session.get_sheet().title, t("remove-account"));
+    assert_eq!(session.get_sheet().body, t("confirm-remove-account"));
+
+    // Leave the two sheets without removing anything.
+    assert!(backend.invoke_back());
+    assert!(backend.invoke_back());
+    assert!(!session.get_sheet_open());
+}
+
 /// The motion setting and the snackbar timeout of the system reach the
 /// interface at its start and at each of their changes, beside the motion
 /// preference the user saved.
@@ -804,6 +826,7 @@ fn injected_controller_keeps_school_scopes_and_terminal_outcomes_separate() {
     live::tests::production_portal_reports_each_outcome_on_its_screen(&headless);
     live::tests::production_sign_in_that_ends_late_keeps_the_list_current(&headless);
     system_motion_and_timeout_reach_the_interface(&headless, &platform);
+    removing_an_account_asks_for_its_confirmation();
 }
 
 #[test]

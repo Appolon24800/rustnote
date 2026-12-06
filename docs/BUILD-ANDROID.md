@@ -256,8 +256,12 @@ A window the system closes for good is a sign-in the user gave up. One it
 creates again, after a change the manifest does not handle, runs the
 transaction over under the same request, which keeps waiting in Rust.
 
-No ENT account was available: nothing of this path ran on a device. The
-enrollment is verified by the replays of the provider only.
+No ENT account was available, so the sign-in itself is verified by the
+replays of the provider only. The transaction of the browser ran on the
+Android 16 emulator on 2026-12-06 at 06:43 CET, through the probe below,
+with the espace of the demonstration instance as page and callback: the
+cookie `ielang` reached the page, which came in French; the transaction
+ended by the time given and by the user with the outcome expected.
 
 The probe runs the browser with the cookies, the page and the callback of
 your choice. Quote the argument for the shell of the device, since it
