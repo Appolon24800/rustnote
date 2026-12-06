@@ -2,16 +2,9 @@
 
 use std::{ffi::OsStr, path::Path};
 
-use pronote_protocol::ent::ENROLLMENT_WINDOW;
-
 use super::{worker::WriteReceipt, *};
 use slint::Model;
 use url::Url;
-
-/// Deadline of a portal sign-in in the worker. The platform ends the
-/// transaction itself when the enrollment window is over; this ends a
-/// request whose platform never answered.
-const PORTAL_DEADLINE: Duration = ENROLLMENT_WINDOW.saturating_add(Duration::from_secs(60));
 
 impl State {
     pub(super) fn enter_demo(&mut self, ui: &App) {
@@ -26,6 +19,7 @@ impl State {
         self.writes.clear();
         self.uncertain_sends.clear();
         self.temporary_account = None;
+        self.sign_ins.clear();
         self.remembered_children.clear();
         self.mode = Mode::Demo;
         self.provider = Arc::new(MockProvider::new(self.demo_condition));
@@ -1251,12 +1245,9 @@ impl State {
         let provider = self.provider.clone();
         let parent = self.credentials.parent;
         let remember = self.credentials.remember;
-        self.setup_ticket = Some(self.worker.start_interactive(
-            ui,
-            PORTAL_DEADLINE,
-            async move { provider.connect_portal(address, parent, remember).await },
-            Response::Connection,
-        ));
+        self.start_sign_in(ui, self.provider.portal_time(), remember, async move {
+            provider.connect_portal(address, parent, remember).await
+        });
     }
 
     fn connect_qr(&mut self, ui: &App) {
@@ -1283,11 +1274,9 @@ impl State {
         self.setup = "connecting".into();
         self.setup_error = None;
         self.clear_overlays(ui);
-        self.setup_ticket = Some(self.worker.start(
-            ui,
-            async move { provider.connect_qr(payload, pin, remember).await },
-            Response::Connection,
-        ));
+        self.start_sign_in(ui, self.provider.sign_in_time(), remember, async move {
+            provider.connect_qr(payload, pin, remember).await
+        });
     }
 
     fn connect(&mut self, ui: &App) {
@@ -1314,11 +1303,45 @@ impl State {
         };
         session.set_password(SharedString::default());
         let provider = self.provider.clone();
-        self.setup_ticket = Some(self.worker.start(
+        self.start_sign_in(
             ui,
+            self.provider.sign_in_time(),
+            credentials.remember,
             async move { provider.connect(credentials).await },
-            Response::Connection,
-        ));
+        );
+    }
+
+    /// Starts a sign-in and keeps whether it asked to remember its account,
+    /// for the reply when nobody waits for the sign-in any more. The watch
+    /// of the interface ends after `limit`: the sign-in goes on.
+    fn start_sign_in(
+        &mut self,
+        ui: &App,
+        limit: Duration,
+        remembered: bool,
+        work: impl std::future::Future<Output = Result<Resource<ClientInfo>, ProviderError>>
+            + Send
+            + 'static,
+    ) {
+        let ticket = self.worker.sign_in(ui, work);
+        self.sign_ins.push((ticket.id(), remembered));
+        self.setup_ticket = Some(ticket);
+        let weak = ui.as_weak();
+        self.sign_in_watch
+            .start(TimerMode::SingleShot, limit, move || {
+                if let Some(ui) = weak.upgrade() {
+                    ui.global::<Backend>().invoke_sign_in_time_out();
+                }
+            });
+    }
+
+    /// The sign-in in flight is past the time the interface gives it.
+    pub(super) fn sign_in_time_out(&mut self, ui: &App) {
+        self.sign_in_watch.stop();
+        let Some(id) = self.setup_ticket.as_ref().map(worker::Ticket::id) else {
+            return;
+        };
+        self.sign_in_timed_out(ui, id);
     }
 
     pub(super) fn connection_finished(
@@ -1328,8 +1351,10 @@ impl State {
         result: Result<Resource<ClientInfo>, ProviderError>,
     ) {
         if self.setup != "connecting" || !worker::matches(&self.setup_ticket, id) {
-            return;
+            return self.late_connection(ui, id, result);
         }
+        self.sign_in_watch.stop();
+        self.sign_ins.retain(|(waiting, _)| *waiting != id);
         self.setup_ticket = None;
         match result {
             Ok(result) => {
@@ -1344,29 +1369,85 @@ impl State {
                 }
                 self.persist(ui);
             }
-            Err(error) => {
-                if self.setup_method == "qr" {
-                    self.setup_error = Some(error_key(error));
-                    self.setup = "welcome".into();
-                    self.push_sheet(ui, Sheet::Scanner);
-                } else if self.setup_method == "portal" {
-                    // A portal closed before it signed in is the user's
-                    // choice, not an error; the portal opens again from here.
-                    if error == ProviderError::PortalCancelled {
-                        self.setup_notice = Some("portal-cancelled");
-                        self.setup_error = None;
-                    } else {
-                        self.setup_notice = None;
-                        self.setup_error = Some(error_key(error));
-                    }
-                    self.setup = "portal".into();
-                } else {
-                    self.setup_error = Some(error_key(error));
-                    self.setup = "credentials".into();
-                }
-            }
+            Err(error) => self.sign_in_failed(ui, error),
         }
         self.render(ui);
+    }
+
+    /// A sign-in is past the time the interface gives it. Its work goes on:
+    /// its screen reports a timeout and stops waiting, and the outcome
+    /// arrives as the reply of a sign-in nobody waits for.
+    fn sign_in_timed_out(&mut self, ui: &App, id: u64) {
+        if self.setup != "connecting" || !worker::matches(&self.setup_ticket, id) {
+            return;
+        }
+        self.setup_ticket = None;
+        self.sign_in_failed(ui, ProviderError::Timeout);
+        self.render(ui);
+    }
+
+    /// The reply of a sign-in nobody waits for: the user left its screen, or
+    /// the interface reported a timeout and the sign-in ended after it. A
+    /// success of a sign-in that asked to remember the account stands, since
+    /// the account is saved: the list takes it and nothing else moves. A
+    /// failure reports to nobody, and a session the user chose not to keep
+    /// leaves with the screen they left.
+    fn late_connection(
+        &mut self,
+        ui: &App,
+        id: u64,
+        result: Result<Resource<ClientInfo>, ProviderError>,
+    ) {
+        let kept = self
+            .sign_ins
+            .iter()
+            .find(|(waiting, _)| *waiting == id)
+            .map(|(_, remembered)| *remembered);
+        self.sign_ins.retain(|(waiting, _)| *waiting != id);
+        let (Some(true), Ok(result)) = (kept, result) else {
+            return;
+        };
+        let id = result.data.id.clone();
+        let first = self.roster.is_empty();
+        self.roster.retain(|row| row.id != id);
+        self.roster.push(result.data);
+        // The screen of that sign-in takes back the timeout it reported.
+        if self.setup_error == Some(error_key(ProviderError::Timeout))
+            && self.setup_ticket.is_none()
+        {
+            self.setup_error = None;
+        }
+        // The welcome screen is for an installation without an account. With
+        // one saved now, the picker of accounts opens, as it does at start.
+        if first && self.scope.is_none() && self.setup == "welcome" && self.sheets.is_empty() {
+            self.setup.clear();
+            self.sheets.push(Sheet::Account);
+        }
+        self.render(ui);
+        self.reproject_overlays(ui);
+    }
+
+    /// Shows on the screen of a sign-in how it failed with `error`.
+    fn sign_in_failed(&mut self, ui: &App, error: ProviderError) {
+        if self.setup_method == "qr" {
+            self.setup_error = Some(error_key(error));
+            self.setup = "welcome".into();
+            self.push_sheet(ui, Sheet::Scanner);
+        } else if self.setup_method == "portal" {
+            // A portal closed before it signed in is the user's choice, not
+            // an error; the portal opens again from here.
+            if error == ProviderError::PortalCancelled {
+                self.setup_notice = Some("portal-cancelled");
+                self.setup_error = None;
+            } else {
+                self.setup_notice = None;
+                self.setup_error = Some(error_key(error));
+            }
+            self.setup = "portal".into();
+        } else {
+            self.setup_error = Some(error_key(error));
+            self.setup = "credentials".into();
+        }
     }
 
     pub(super) fn edit(&mut self, ui: &App, key: &str, value: &str) {
@@ -1742,6 +1823,7 @@ impl State {
             }
             "connect-portal" => {
                 self.connect_portal(ui);
+                self.render(ui);
                 return;
             }
             "cancel-portal" if self.setup == "portal" => {

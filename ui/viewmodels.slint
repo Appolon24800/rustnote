@@ -49,6 +49,8 @@ export global Backend {
     callback accessibility-changed(bool, int);
     callback scroll(float);
     callback save-position();
+    // The sign-in in flight is past the time the interface gives it.
+    callback sign-in-time-out();
 }
 
 export global Session {

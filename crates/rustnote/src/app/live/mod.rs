@@ -33,6 +33,17 @@ use crate::platform::{PortalCookie, PortalFailure, PortalSession, PortalSignIn, 
 
 const UUID_KEY: &str = "ui/application-uuid";
 const DEMO_ADDRESS: &str = "https://demo.index-education.net/pronote/mobile.eleve.html";
+/// How long the browser stays open after the enrollment cookies end. A
+/// return to the espace in the last seconds before they end still lets the
+/// web client of the instance authenticate.
+pub(super) const PORTAL_GRACE: Duration = Duration::from_secs(20);
+/// Time the interface gives a portal sign-in: the window of the browser,
+/// twice, since a window the system creates again runs the transaction a
+/// second time, then a minute for the sign-in with the token that follows.
+pub(super) const PORTAL_TIME: Duration = ENROLLMENT_WINDOW
+    .saturating_add(PORTAL_GRACE)
+    .saturating_mul(2)
+    .saturating_add(Duration::from_secs(60));
 /// `SessionApi` sends a selection or a change once, on the session that
 /// supplied its references, so the interface can offer the writes below.
 const ONE_SHOT_AVAILABLE: bool = true;
@@ -58,6 +69,12 @@ struct Inner {
     users: RwLock<HashMap<String, Arc<core::User>>>,
     connections: Mutex<HashMap<String, Arc<tokio::sync::Mutex<Connection>>>>,
     enroll: Mutex<()>,
+    /// The platform has the in-app browser of a portal sign-in.
+    portal: bool,
+    /// How long the interface waits for a sign-in before it reports a
+    /// timeout. The replays shorten them.
+    sign_in_time: Duration,
+    portal_time: Duration,
 }
 
 struct Stores {
@@ -147,6 +164,9 @@ impl LiveProvider {
             users: RwLock::default(),
             connections: Mutex::default(),
             enroll: Mutex::default(),
+            portal: cfg!(target_os = "android"),
+            sign_in_time: SIGN_IN_TIME,
+            portal_time: PORTAL_TIME,
         }))
     }
 
@@ -358,9 +378,16 @@ impl LiveProvider {
             children: Vec::new(),
         };
         let roster = blocking({
+            let this = self.clone();
             let user = user.clone();
             let cache = cache.clone();
             move || {
+                // Sign-ins save one at a time. A retry that crossed a sign-in
+                // the interface gave up on finds the account that one saved.
+                let _enrolling = this.0.enroll.lock().expect("application UUID");
+                let (mut account, credential) =
+                    saved_account(stores.clone(), account, credential, remember)?;
+                client.id = account.id.clone();
                 let new_account = credential.is_some();
                 // Give a newly enrolled parent all durable identities in the
                 // account index before publishing the corresponding UI roster.
@@ -675,7 +702,7 @@ impl LiveProvider {
                 .collect(),
             url: enrollment.page().to_string(),
             callback: enrollment.espace().to_string(),
-            timeout: ENROLLMENT_WINDOW,
+            timeout: ENROLLMENT_WINDOW.saturating_add(PORTAL_GRACE),
         };
         // The browser profile holds the portal session. This side keeps the
         // token only: the cookies of the callback page are not used.
@@ -726,7 +753,9 @@ impl LiveProvider {
 
     /// Runs a portal sign-in in the browser of the platform and waits for
     /// its outcome. The platform ends the transaction itself when the user
-    /// gives up or the time is over.
+    /// gives up or the time is over. Each failure of the platform is a
+    /// distinct outcome for the interface, and the text of a browser that
+    /// could not run the transaction goes to the log alone.
     async fn browser(&self, transaction: PortalSignIn) -> Result<PortalSession, ProviderError> {
         let (send, receive) = tokio::sync::oneshot::channel();
         self.0.services.open_portal(
@@ -742,11 +771,9 @@ impl LiveProvider {
                 PortalFailure::Closed => ProviderError::PortalCancelled,
                 PortalFailure::TimedOut => ProviderError::PortalTimedOut,
                 PortalFailure::Unavailable => ProviderError::PortalUnavailable,
-                // The reason is the platform's own; it belongs in the log
-                // and not in an error the interface shows.
                 PortalFailure::Failed(reason) => {
                     log::info!("portal sign-in: {reason}");
-                    ProviderError::Unavailable
+                    ProviderError::PortalFailed
                 }
             })
     }
@@ -799,6 +826,46 @@ impl SignedIn {
         self.repositories
             .insert(scope.child.clone(), repository.clone());
         Ok(repository)
+    }
+}
+
+/// The account a sign-in that is remembered saves, and the credential to
+/// store for it. An account saved with the same credential on the same
+/// espace is that account again: it is kept, with the identities of its
+/// children and its history of syncs, and nothing is stored a second time.
+/// So a retry after the interface gave up on a sign-in adds no second
+/// account. A credential that changed belongs to a new account, since the
+/// account index cannot replace one.
+fn saved_account(
+    stores: Arc<Stores>,
+    account: Account,
+    credential: Option<Credential>,
+    remember: bool,
+) -> Result<(Account, Option<Credential>), ProviderError> {
+    let Some(kept) = credential.clone().filter(|_| remember) else {
+        return Ok((account, credential));
+    };
+    let root = account.root_url().map_err(account_error)?.to_string();
+    let saved = stores
+        .accounts
+        .list()
+        .map_err(account_error)?
+        .into_iter()
+        .find(|saved| {
+            saved.space == account.space
+                && saved.login == account.login
+                && saved.instance_url == root
+        });
+    match saved {
+        Some(saved)
+            if stores
+                .accounts
+                .credential(&saved.id)
+                .is_ok_and(|stored| stored == kept) =>
+        {
+            Ok((saved, None))
+        }
+        _ => Ok((account, credential)),
     }
 }
 
@@ -1274,7 +1341,7 @@ impl DataProvider for LiveProvider {
     fn can_connect_portal(&self) -> bool {
         // Android is the platform with an in-app browser. The read-only
         // demonstration sign-in never opens a portal.
-        cfg!(target_os = "android") && !self.0.demo
+        self.0.portal && !self.0.demo
     }
 
     fn can_reply(&self) -> bool {
@@ -1315,6 +1382,14 @@ impl DataProvider for LiveProvider {
                 .await
                 .map(Resource::fresh)
         })
+    }
+
+    fn sign_in_time(&self) -> Duration {
+        self.0.sign_in_time
+    }
+
+    fn portal_time(&self) -> Duration {
+        self.0.portal_time
     }
 }
 

@@ -364,6 +364,7 @@ portal-timeout = Il portale scolastico non ha completato l'accesso in tempo. Rip
 portal-page = L'accesso non si è concluso nella pagina PRONOTE della tua scuola. Riprova.
 portal-refused = Il portale scolastico ha rifiutato l'accesso. Controlla le credenziali e riprova.
 portal-no-token = La scuola non ha fornito un token per questa app. Usa un codice QR dal tuo account PRONOTE.
+portal-failed = Il portale scolastico non ha potuto completare l'accesso. Riprova.
 portal-unavailable = Il browser integrato non è disponibile su questo dispositivo.
 qr-scan-failed = Nessun codice QR letto. Riprova o inserisci l'indirizzo dell'istituto.
 setup-finding-spaces = Ricerca delle aree di accesso

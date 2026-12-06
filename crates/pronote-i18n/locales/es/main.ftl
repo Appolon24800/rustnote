@@ -361,6 +361,7 @@ portal-timeout = El portal del centro no terminó el inicio de sesión a tiempo.
 portal-page = El inicio de sesión no terminó en la página de PRONOTE de tu centro. Vuelve a intentarlo.
 portal-refused = El portal del centro rechazó el inicio de sesión. Comprueba tus credenciales y vuelve a intentarlo.
 portal-no-token = El centro no proporcionó un token para esta aplicación. Usa un código QR desde tu cuenta de PRONOTE.
+portal-failed = El portal del centro no pudo completar el inicio de sesión. Vuelve a intentarlo.
 portal-unavailable = El navegador integrado no está disponible en este dispositivo.
 qr-scan-failed = No se ha leído ningún código QR. Inténtalo de nuevo o introduce la dirección del centro.
 setup-finding-spaces = Buscando espacios de acceso

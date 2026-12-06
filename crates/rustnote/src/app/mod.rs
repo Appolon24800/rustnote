@@ -152,6 +152,9 @@ struct State {
     /// The spaces of the address whose sign-in goes through the school
     /// portal.
     portal_spaces: Vec<bool>,
+    /// The sign-ins in flight, with whether each asked to keep its account:
+    /// a reply that comes after nobody waits for it any more needs it.
+    sign_ins: Vec<(u64, bool)>,
     qr_payload: Option<String>,
     scan_generation: i32,
     save_busy: bool,
@@ -175,6 +178,9 @@ struct State {
     navigation: slint::Timer,
     clock: slint::Timer,
     links: slint::Timer,
+    /// Ends the wait of the interface for the sign-in in flight. The sign-in
+    /// itself goes on.
+    sign_in_watch: slint::Timer,
 }
 
 impl State {
@@ -237,6 +243,7 @@ impl State {
             sync_minutes: None,
             spaces: vec![false, true],
             portal_spaces: Vec::new(),
+            sign_ins: Vec::new(),
             qr_payload: None,
             scan_generation: 0,
             save_busy: false,
@@ -261,6 +268,7 @@ impl State {
             navigation: slint::Timer::default(),
             clock: slint::Timer::default(),
             links: slint::Timer::default(),
+            sign_in_watch: slint::Timer::default(),
         })
     }
 
@@ -1458,6 +1466,7 @@ fn error_key(error: ProviderError) -> &'static str {
         ProviderError::PortalRefused => "portal-refused",
         ProviderError::PortalNoToken => "portal-no-token",
         ProviderError::PortalUnavailable => "portal-unavailable",
+        ProviderError::PortalFailed => "portal-failed",
         ProviderError::InvalidCode => "invalid-code",
         ProviderError::Unavailable | ProviderError::CacheMiss | ProviderError::TaskFailed => {
             "resource-unavailable"
@@ -1632,6 +1641,7 @@ fn setup_controller(
     callback!(on_step, [offset], State::step);
     callback!(on_scroll, [offset], State::scroll);
     callback!(on_save_position, [], State::persist);
+    callback!(on_sign_in_time_out, [], State::sign_in_time_out);
     callback!(
         on_finish_navigation,
         [page],

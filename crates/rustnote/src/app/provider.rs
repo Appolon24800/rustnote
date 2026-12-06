@@ -1,6 +1,11 @@
 //! Scoped, object-safe boundary between the controller and the repository.
 
-use std::{future::Future, path::PathBuf, pin::Pin, time::Instant};
+use std::{
+    future::Future,
+    path::PathBuf,
+    pin::Pin,
+    time::{Duration, Instant},
+};
 
 use chrono::{DateTime, NaiveDate, NaiveDateTime, Utc};
 use serde::{Deserialize, Serialize};
@@ -126,6 +131,11 @@ pub enum ProviderError {
     /// The platform has no in-app browser to sign in with.
     #[error("portal sign-in unavailable")]
     PortalUnavailable,
+    /// The browser could not run the transaction: a cookie it did not
+    /// store, a page renderer that ended, a portal that left HTTPS, or a
+    /// report that did not stand its check.
+    #[error("portal sign-in failed")]
+    PortalFailed,
     #[error("QR code or confirmation code invalid")]
     InvalidCode,
     #[error("request timed out")]
@@ -133,6 +143,13 @@ pub enum ProviderError {
     #[error("request task failed")]
     TaskFailed,
 }
+
+/// Time the interface gives a sign-in by password or by QR code before it
+/// reports a timeout and stops waiting for it. Every request of the protocol
+/// has a shorter time of its own, so a sign-in that needs this long is one
+/// the network is failing. The sign-in goes on, and its outcome follows
+/// when it has one.
+pub const SIGN_IN_TIME: Duration = Duration::from_secs(60);
 
 /// A sendable operation, polled on the application's worker runtime.
 pub type Request<'a, T> = Pin<Box<dyn Future<Output = Result<T, ProviderError>> + Send + 'a>>;
@@ -524,6 +541,19 @@ pub trait DataProvider: Send + Sync {
     /// Whether this platform can run the browser of a portal sign-in.
     fn can_connect_portal(&self) -> bool {
         false
+    }
+
+    /// Time the interface gives a sign-in by password or by QR code before
+    /// it reports a timeout. See [`SIGN_IN_TIME`].
+    fn sign_in_time(&self) -> Duration {
+        SIGN_IN_TIME
+    }
+
+    /// Time the interface gives a sign-in through the school portal before
+    /// it reports a timeout. The browser ends the transaction itself at the
+    /// time of the enrollment; this ends the wait of the interface.
+    fn portal_time(&self) -> Duration {
+        SIGN_IN_TIME
     }
 
     /// Signs in to the space `parent` selects at `address` through the
