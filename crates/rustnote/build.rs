@@ -26,5 +26,8 @@ fn main() {
         .embed_resources(embed);
     slint_build::compile_with_config(ui_dir.join("app.slint"), config)
         .expect("Slint UI must compile");
-    println!("cargo:rerun-if-changed={}", ui_dir.display());
+    // A directory is watched through its own time unless the path ends with
+    // a slash, which makes cargo scan it. The files of the interface change
+    // without a file being added, so it is scanned.
+    println!("cargo:rerun-if-changed={}/", ui_dir.display());
 }
