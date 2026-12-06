@@ -885,10 +885,9 @@ fn login_error(error: Error) -> ProviderError {
         // does not know. A session the instance ended, or a numbering that
         // stopped matching during the sign-in, is not that: the next
         // attempt signs in again.
-        Error::SessionExpired
-        | Error::Crypto(_)
-        | Error::Protocol(_)
-        | Error::MalformedReply { .. } => ProviderError::InstanceVersion,
+        Error::Crypto(_) | Error::Protocol(_) | Error::MalformedReply { .. } => {
+            ProviderError::InstanceVersion
+        }
         Error::Refused(_) => ProviderError::WrongCredentials,
         other => protocol_error(other),
     }
