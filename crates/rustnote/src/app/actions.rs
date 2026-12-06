@@ -965,11 +965,12 @@ impl State {
             self.sync_draft(ui);
             return;
         }
-        let Some(target) = draft
-            .target
-            .clone()
-            .filter(|_| !draft.subject.trim().is_empty() && !draft.body.trim().is_empty())
-        else {
+        // A reply carries no subject of its own: it answers the message the
+        // discussion names, and the repository sends no subject with it.
+        let Some(target) = draft.target.clone().filter(|target| {
+            !draft.body.trim().is_empty()
+                && (matches!(target, MessageTarget::Reply(_)) || !draft.subject.trim().is_empty())
+        }) else {
             self.compose_error = Some("compose-required");
             self.sync_draft(ui);
             return;
