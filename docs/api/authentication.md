@@ -84,6 +84,27 @@ stored token. The APK shell stores `Authentification.jetonConnexionAppliMobile`
 from its `surAuth` callback. QR decryption, lifetime, flag combinations
 and token refresh are unverified live. [official-app.md](../research/official-app.md)
 
+### Mobile enrollment of a delegated espace
+
+`CAS.jetonCAS` of `InfoMobileApp.json`, read as `InstanceInfo::cas_token`
+whenever the instance publishes one, is what a delegated espace expects in
+the cookie `validationAppliMobile`. `ent::MobileEnrollment::new` prepares
+the enrollment of an espace from that token, the identifier of the
+application and the LCID of the interface. It names the cookies the browser
+sets on the instance root, `validationAppliMobile` and `uuidAppliMobile`
+for five minutes and `ielang` for a year, the page it opens, the espace
+with `fd=1`, and reads the hand-off of the web client, `window.loginState`,
+from that espace only: same HTTPS origin and exact path. A hand-off with
+`status: 0` gives a login and the mobile token (`Handoff`), `status: 1` is
+a refusal (`HandoffError::Refused`), anything else gives no token
+(`HandoffError::NoToken`), and a hand-off from another page is refused
+before it is read (`HandoffError::NotTheEspace`). The session then
+authenticates with `Credentials::MobileToken` under that login. The module
+talks to no network and to no browser. The demonstration instance has CAS
+disabled and publishes no token: none of this is verified live.
+[ent/flows.md](../ent/flows.md) describes the exchange and what the
+application does with it.
+
 ## Account security and ENT
 
 Account security is handled after authentication by

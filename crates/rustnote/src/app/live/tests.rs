@@ -7,7 +7,7 @@ use std::{
     future::Future,
     path::{Path, PathBuf},
     sync::{
-        atomic::{AtomicBool, AtomicUsize, Ordering},
+        atomic::{AtomicBool, AtomicU8, AtomicUsize, Ordering},
         Arc, Mutex, OnceLock,
     },
 };
@@ -15,6 +15,7 @@ use std::{
 use pronote_protocol::{
     auth::{password_challenge_key, QrCode},
     crypto::{aes_decrypt, aes_encrypt, base64_decode, from_hex, hex_lower, hex_upper, md5},
+    ent::ENROLLMENT_WINDOW,
     transport::{
         Method, MockReply, MockTransport, Request as HttpRequest, ReqwestTransport,
         ReqwestTransportBuilder, Response,
@@ -26,7 +27,10 @@ use slint::{ComponentHandle, Model};
 use super::*;
 use crate::{
     app::tests::PlatformServices,
-    platform::{Notification, ServiceResult, Services},
+    platform::{
+        Notification, PortalCallback, PortalFailure, PortalSession, PortalSignIn, ServiceResult,
+        Services,
+    },
     preview::Headless,
     ui::{App, Backend, DetailKind, Entry, HomeData, PageData, Session as UiSession, WeekData},
 };
@@ -38,6 +42,12 @@ const NONCE: &str = "fixture nonce";
 const ADDRESS: &str = "https://fixture.invalid/pronote/";
 const QR_LOGIN: &str = "fixture-qr-login";
 const QR_JETON: &str = "fixture-qr-jeton";
+/// The token a delegated instance publishes for its mobile enrollment.
+const CAS_TOKEN: &str = "fixture-cas-token";
+/// The login and the mobile token the web client of a delegated espace
+/// exposes in its hand-off.
+const PORTAL_LOGIN: &str = "fixture-portal-login";
+const PORTAL_TOKEN: &str = "fixture-portal-token";
 const TEACHER: &str = "Mme DUPAS M.";
 const OTHER_TEACHER: &str = "M. PROFESSEUR M.";
 const STAFF: &str = "HURAULT S.";
@@ -82,10 +92,29 @@ struct RecordingServices {
     /// that they meet neither those of another scenario nor those of a
     /// desktop run.
     downloads: OnceLock<PathBuf>,
+    portal: Mutex<PortalLog>,
+}
+
+/// The portal sign-ins the provider started, and what the browser answers.
+#[derive(Default)]
+struct PortalLog {
+    started: Vec<PortalSignIn>,
+    answer: Option<PortalAnswer>,
+}
+
+/// What the browser of a portal sign-in answers in a scenario.
+#[derive(Clone, Debug)]
+enum PortalAnswer {
+    /// The platform has no in-app browser.
+    Unavailable,
+    /// The browser read a hand-off, on the page the scenario names.
+    Session(PortalSession),
+    /// The transaction ended without a hand-off.
+    Failure(PortalFailure),
 }
 
 impl RecordingServices {
-    /// The directory the downloads of this scenario go to.
+    /// The directory the downloads of the scenario go to.
     fn downloads(&self) -> &Path {
         self.downloads.get_or_init(|| {
             let root = std::env::temp_dir().join("rustnote-tests").join(new_uuid());
@@ -93,6 +122,16 @@ impl RecordingServices {
             std::fs::create_dir_all(&downloads).expect("the downloads of the scenario");
             downloads
         })
+    }
+
+    /// Makes the browser answer the next portal sign-in with `answer`.
+    fn portal_answers(&self, answer: PortalAnswer) {
+        self.portal.lock().unwrap().answer = Some(answer);
+    }
+
+    /// The transactions the browser was asked to run.
+    fn portal_started(&self) -> Vec<PortalSignIn> {
+        self.portal.lock().unwrap().started.clone()
     }
 }
 
@@ -155,6 +194,20 @@ impl Services for RecordingServices {
     fn cache_file_path(&self, name: &str) -> PathBuf {
         self.downloads().join(crate::platform::download_name(name))
     }
+
+    fn open_portal(&self, request: PortalSignIn, on_result: PortalCallback) {
+        let mut portal = self.portal.lock().unwrap();
+        portal.started.push(request);
+        // The answer comes before the call returns, as a platform without
+        // a browser does; the provider goes on from it either way.
+        on_result(
+            match portal.answer.clone().unwrap_or(PortalAnswer::Unavailable) {
+                PortalAnswer::Unavailable => Err(PortalFailure::Unavailable),
+                PortalAnswer::Session(session) => Ok(session),
+                PortalAnswer::Failure(failure) => Err(failure),
+            },
+        );
+    }
 }
 
 /// The challenge as a client seals it with `key`.
@@ -196,7 +249,24 @@ struct Instance {
     /// The replies sent to the discussion, as its messages list them.
     replies: Mutex<Vec<Value>>,
     qr_logins: AtomicUsize,
+    /// Which espaces delegate their login to an ENT, as
+    /// [`DELEGATED_STUDENT`] and [`DELEGATED_PARENT`] say.
+    delegated: AtomicU8,
+    /// The mobile tokens the web client of a delegated espace exposed in its
+    /// hand-off, by login.
+    portal_tokens: Mutex<Vec<(String, String)>>,
+    /// Answer the sign-in with a mobile token of the portal with a refusal.
+    refuse_portal_token: AtomicBool,
 }
+
+/// The instance delegates the login of its student espace to an ENT and
+/// publishes the token of a mobile enrollment.
+const DELEGATED_STUDENT: u8 = 1;
+/// The same for its parent espace.
+const DELEGATED_PARENT: u8 = 2;
+/// The instance delegates the login of its student espace but publishes no
+/// token of a mobile enrollment.
+const DELEGATED_WITHOUT_TOKEN: u8 = 4;
 
 impl Instance {
     fn new() -> Self {
@@ -222,7 +292,30 @@ impl Instance {
             threads_read: Mutex::new(HashSet::new()),
             replies: Mutex::new(Vec::new()),
             qr_logins: AtomicUsize::new(0),
+            delegated: AtomicU8::new(0),
+            portal_tokens: Mutex::new(Vec::new()),
+            refuse_portal_token: AtomicBool::new(false),
         }
+    }
+
+    /// What the information file says of delegation, as the scenario set it.
+    fn delegation(&self) -> (bool, bool, bool) {
+        let flags = self.delegated.load(Ordering::SeqCst);
+        (
+            flags & (DELEGATED_STUDENT | DELEGATED_WITHOUT_TOKEN) != 0,
+            flags & DELEGATED_PARENT != 0,
+            flags & DELEGATED_WITHOUT_TOKEN == 0,
+        )
+    }
+
+    /// Every mobile token the instance issued: one per sign-in by QR code,
+    /// and those the web client of a delegated espace exposed.
+    fn issued_tokens(&self) -> Vec<(String, String)> {
+        let mut tokens: Vec<_> = (1..=self.qr_logins.load(Ordering::SeqCst))
+            .map(|index| (QR_LOGIN.to_owned(), format!("fixture-token-{index}")))
+            .collect();
+        tokens.extend(self.portal_tokens.lock().unwrap().iter().cloned());
+        tokens
     }
 
     /// A transport over which every session, page and write reaches this instance.
@@ -235,14 +328,35 @@ impl Instance {
     fn serve_on(self: &Arc<Self>, transport: Arc<MockTransport>) -> Arc<MockTransport> {
         transport.route(
             |request| request.url.path().ends_with("InfoMobileApp.json"),
-            |_| {
-                MockReply::json(&json!({
-                    "version": [2026, 2, 9],
-                    "espaces": [
-                        {"nom": "Espace Élèves", "URL": "mobile.eleve.html", "genreEspace": 6},
-                        {"nom": "Espace Parents", "URL": "mobile.parent.html", "genreEspace": 7}
-                    ]
-                }))
+            {
+                let instance = self.clone();
+                move |_| {
+                    let (student, parent, token) = instance.delegation();
+                    // From version 2022 on, an espace says with
+                    // `avecDelegation` that the instance delegates its login.
+                    let espace = |delegated: bool, nom: &str, page: &str, genre: i64| {
+                        let mut espace = json!({"nom": nom, "URL": page, "genreEspace": genre});
+                        if delegated {
+                            espace["avecDelegation"] = json!(true);
+                        }
+                        espace
+                    };
+                    let mut cas = json!({"actif": false, "casURL": ""});
+                    if student || parent {
+                        cas = json!({"actif": true, "casURL": ""});
+                        if token {
+                            cas["jetonCAS"] = json!(CAS_TOKEN);
+                        }
+                    }
+                    MockReply::json(&json!({
+                        "version": [2026, 2, 9],
+                        "espaces": [
+                            espace(student, "Espace Élèves", "mobile.eleve.html", 6),
+                            espace(parent, "Espace Parents", "mobile.parent.html", 7)
+                        ],
+                        "CAS": cas
+                    }))
+                }
             },
         );
         transport.route(|request| request.method == Method::Get, {
@@ -375,7 +489,19 @@ impl Instance {
                     Login::Token => String::new(),
                 };
                 if login != Login::Password {
-                    assert_eq!(data["identifiant"], QR_LOGIN);
+                    // The login is the one of the QR code, or the one of a
+                    // token the web client of a delegated espace exposed.
+                    let login = data["identifiant"].as_str().unwrap();
+                    assert!(
+                        login == QR_LOGIN
+                            || self
+                                .portal_tokens
+                                .lock()
+                                .unwrap()
+                                .iter()
+                                .any(|(issued, _)| issued == login),
+                        "the login of a token the instance issued: {login}"
+                    );
                     assert!(!data["uuidAppliMobile"].as_str().unwrap().is_empty());
                 }
                 assert_eq!(data["pourENT"], false);
@@ -404,18 +530,21 @@ impl Instance {
                 let (login, mut challenge) = wire.login.take().expect("an identification first");
                 if login == Login::Token {
                     // Find the saved token that solved the challenge.
-                    challenge = (1..=self.qr_logins.load(Ordering::SeqCst))
-                        .filter_map(|index| {
-                            let key = password_challenge_key(
-                                QR_LOGIN,
-                                &format!("fixture-token-{index}"),
-                                NONCE,
-                                false,
-                                false,
-                            );
+                    if self.refuse_portal_token.load(Ordering::SeqCst) {
+                        // The instance refuses the application of a portal.
+                        return (
+                            json!({"Acces": 5, "AccesMessage": {"message": "Identifiant ou mot de passe incorrect"}}),
+                            wire.key,
+                            None,
+                        );
+                    }
+                    challenge = self
+                        .issued_tokens()
+                        .into_iter()
+                        .find_map(|(login, token)| {
+                            let key = password_challenge_key(&login, &token, NONCE, false, false);
                             (solved(&key, &wire.iv) == data["challenge"]).then_some(key)
                         })
-                        .next()
                         .expect("a token the instance issued solves the challenge");
                 } else {
                     assert_eq!(data["challenge"], solved(&challenge, &wire.iv));
@@ -1121,7 +1250,9 @@ impl Screen {
         if let Err(error) = settled {
             let session = self.ui.global::<UiSession>();
             panic!(
-                "{error:#}: destination {} issue {:?} detail {:?} sheet open {} kind {:?} rows {:?} records {:?}",
+                "{error:#}: setup {:?} notice {:?} destination {} issue {:?} detail {:?} sheet open {} kind {:?} rows {:?} records {:?}",
+                self.setup(),
+                self.ui.global::<UiSession>().get_setup_notice(),
                 self.destination(),
                 session.get_resource_issue(),
                 session.get_detail_page(),
@@ -1166,6 +1297,44 @@ impl Screen {
 
     fn snackbar(&self) -> String {
         self.ui.global::<UiSession>().get_snackbar().to_string()
+    }
+
+    /// Opens the picker of the accounts, when it is not open, and waits until
+    /// it lists `count` of them. The rows name the accounts.
+    fn pick_accounts(self: &Screen, headless: &Headless, count: usize) -> Vec<Entry> {
+        let session = self.ui.global::<UiSession>();
+        if !session.get_sheet_open() {
+            self.ui
+                .global::<Backend>()
+                .invoke_action("account".into(), "".into());
+        }
+        headless
+            .wait_until(Instant::now() + Duration::from_secs(15), || {
+                Ok(session.get_sheet_open() && self.account_rows().len() == count)
+            })
+            .unwrap_or_else(|error| {
+                panic!(
+                    "{error:#}: the picker lists {:?}",
+                    self.account_rows()
+                        .iter()
+                        .map(|row| row.id.to_string())
+                        .collect::<Vec<_>>()
+                )
+            });
+        let rows = self.account_rows();
+        self.ui.global::<Backend>().invoke_back();
+        rows
+    }
+
+    /// The rows of the open picker that name an account.
+    fn account_rows(&self) -> Vec<Entry> {
+        self.ui
+            .global::<UiSession>()
+            .get_sheet()
+            .rows
+            .iter()
+            .filter(|row| row.id.starts_with("account/"))
+            .collect()
     }
 }
 
@@ -2767,4 +2936,951 @@ fn the_demonstration_student_switches_one_assignment_and_back() {
         .map(|row| row.done);
     eprintln!("done state of that assignment after the two writes: {done:?}");
     assert_eq!(transport.1.load(Ordering::SeqCst), 1, "one sign-in");
+}
+
+/// A provider over the replayed instance on a platform that opens the
+/// browser of a portal sign-in.
+fn portal_provider(
+    transport: Arc<MockTransport>,
+    services: &Arc<RecordingServices>,
+    stores: Arc<Stores>,
+) -> LiveProvider {
+    let mut online = LiveProvider::new(services.clone(), false, move || Ok(transport.clone()));
+    Arc::get_mut(&mut online.0)
+        .expect("the provider is owned here")
+        .portal = true;
+    assert!(online.0.stores.set(Ok(stores)).is_ok());
+    online
+}
+
+/// The mobile page of `space` on the replayed instance.
+fn espace(space: Space) -> String {
+    format!("{ADDRESS}{}", space.page(true))
+}
+
+/// What the browser read on `page`: the hand-off of a successful web
+/// session for `login`.
+fn signed_on(page: &str, login: &str, token: &str) -> PortalAnswer {
+    PortalAnswer::Session(PortalSession {
+        url: page.into(),
+        cookies: "ielang=1036".into(),
+        handoff: json!({
+            "status": 0, "libelle": "PARENT Fanny", "login": login, "mdp": token
+        })
+        .to_string(),
+    })
+}
+
+/// A successful hand-off for `login`, on the page of `space` after the
+/// portal returned to it.
+fn signed_in(space: Space, login: &str, token: &str) -> PortalAnswer {
+    signed_on(&format!("{}?fd=1&ticket=ST-1", espace(space)), login, token)
+}
+
+/// What the browser read on the page of `space`: the hand-off `value`.
+fn read_on(space: Space, value: &Value) -> PortalAnswer {
+    PortalAnswer::Session(PortalSession {
+        url: format!("{}?fd=1&ticket=ST-1", espace(space)),
+        cookies: String::new(),
+        handoff: value.to_string(),
+    })
+}
+
+/// The cookies of a transaction, with their life in whole seconds.
+fn cookies(transaction: &PortalSignIn) -> Vec<(&str, &str, &str, Option<u64>)> {
+    transaction
+        .cookies
+        .iter()
+        .map(|cookie| {
+            (
+                cookie.url.as_str(),
+                cookie.name.as_str(),
+                cookie.value.as_str(),
+                cookie.lifetime.map(|life| life.as_secs()),
+            )
+        })
+        .collect()
+}
+
+fn credentials(parent: bool, remember: bool) -> Credentials {
+    Credentials {
+        address: ADDRESS.into(),
+        username: "demo".into(),
+        password: PASSWORD.into(),
+        parent,
+        remember,
+    }
+}
+
+/// Signs in through the portal for each way the browser can end. Every
+/// failure is a distinct outcome and stores no account, and a page that is
+/// not the espace gives none of its hand-off. A success signs in with the
+/// token of the page under the identifier it names, as a QR code does.
+#[test]
+fn a_portal_sign_in_ends_with_a_distinct_outcome() {
+    let instance = Arc::new(Instance::new());
+    instance
+        .delegated
+        .store(DELEGATED_STUDENT, Ordering::SeqCst);
+    instance
+        .portal_tokens
+        .lock()
+        .unwrap()
+        .push((PORTAL_LOGIN.into(), PORTAL_TOKEN.into()));
+    let transport = instance.transport();
+    let services = Arc::new(RecordingServices::default());
+    let stores = isolated_stores();
+    let online = portal_provider(transport.clone(), &services, stores.clone());
+    let runtime = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .unwrap();
+    assert!(online.can_connect_portal());
+    let student = Space::Student;
+    for (answer, expected) in [
+        // The browser ended without a hand-off.
+        (
+            PortalAnswer::Failure(PortalFailure::Closed),
+            ProviderError::PortalCancelled,
+        ),
+        (
+            PortalAnswer::Failure(PortalFailure::TimedOut),
+            ProviderError::PortalTimedOut,
+        ),
+        (PortalAnswer::Unavailable, ProviderError::PortalUnavailable),
+        (
+            PortalAnswer::Failure(PortalFailure::Failed("the page renderer ended".into())),
+            ProviderError::PortalFailed,
+        ),
+        // The instance refused its web session, or gave no token.
+        (
+            read_on(
+                student,
+                &json!({"status": 1, "message": "Identifiant ou mot de passe incorrect"}),
+            ),
+            ProviderError::PortalRefused,
+        ),
+        (
+            read_on(student, &json!({"status": 0, "libelle": "PARENT Fanny"})),
+            ProviderError::PortalNoToken,
+        ),
+        (
+            read_on(
+                student,
+                &json!({"status": 0, "login": PORTAL_LOGIN, "mdp": ""}),
+            ),
+            ProviderError::PortalNoToken,
+        ),
+        (
+            read_on(
+                student,
+                &json!({"status": 0, "login": "", "mdp": PORTAL_TOKEN}),
+            ),
+            ProviderError::PortalNoToken,
+        ),
+        (
+            read_on(
+                student,
+                &json!({"status": 2, "login": PORTAL_LOGIN, "mdp": PORTAL_TOKEN}),
+            ),
+            ProviderError::PortalNoToken,
+        ),
+        (
+            read_on(student, &json!("signed in")),
+            ProviderError::PortalNoToken,
+        ),
+        (
+            read_on(student, &json!(["status", 0])),
+            ProviderError::PortalNoToken,
+        ),
+        (read_on(student, &json!(null)), ProviderError::PortalNoToken),
+        // The hand-off came from another page: another origin, another
+        // espace, a suffix of the path, plain HTTP, or no address.
+        (
+            signed_on(
+                "https://ent.invalid/pronote/mobile.eleve.html",
+                PORTAL_LOGIN,
+                PORTAL_TOKEN,
+            ),
+            ProviderError::PortalPage,
+        ),
+        (
+            signed_on(
+                "https://fixture.invalid/pronote/mobile.parent.html",
+                PORTAL_LOGIN,
+                PORTAL_TOKEN,
+            ),
+            ProviderError::PortalPage,
+        ),
+        (
+            signed_on(
+                "https://fixture.invalid/pronote/mobile.eleve.html/",
+                PORTAL_LOGIN,
+                PORTAL_TOKEN,
+            ),
+            ProviderError::PortalPage,
+        ),
+        (
+            signed_on(
+                "http://fixture.invalid/pronote/mobile.eleve.html",
+                PORTAL_LOGIN,
+                PORTAL_TOKEN,
+            ),
+            ProviderError::PortalPage,
+        ),
+        (
+            signed_on("about:blank", PORTAL_LOGIN, PORTAL_TOKEN),
+            ProviderError::PortalPage,
+        ),
+        (
+            signed_on("", PORTAL_LOGIN, PORTAL_TOKEN),
+            ProviderError::PortalPage,
+        ),
+        // Not JSON.
+        (
+            PortalAnswer::Session(PortalSession {
+                url: espace(student),
+                cookies: String::new(),
+                handoff: "<html>Signé</html>".into(),
+            }),
+            ProviderError::PortalNoToken,
+        ),
+    ] {
+        services.portal_answers(answer);
+        let outcome = call(&runtime, online.connect_portal(ADDRESS.into(), false, true));
+        assert_eq!(outcome.err(), Some(expected), "{expected:?}");
+        assert!(
+            stores.accounts.list().unwrap().is_empty(),
+            "{expected:?}: no account is stored"
+        );
+        assert!(
+            services.scheduled.lock().unwrap().is_empty(),
+            "{expected:?}: no sync is scheduled"
+        );
+    }
+    // Each attempt opened the browser once, with the enrollment of the
+    // official client: three cookies on the instance root, the espace with
+    // `fd=1`, and a window that outlasts the cookies by a few seconds.
+    let started = services.portal_started();
+    assert!(started.len() > 10);
+    let first = &started[0];
+    let first_cookies = cookies(first);
+    assert_eq!(first_cookies.len(), 3);
+    assert_eq!(
+        first_cookies[0],
+        (
+            "https://fixture.invalid/pronote/",
+            "validationAppliMobile",
+            CAS_TOKEN,
+            Some(300_u64)
+        )
+    );
+    assert_eq!(first_cookies[1].0, "https://fixture.invalid/pronote/");
+    assert_eq!(first_cookies[1].1, "uuidAppliMobile");
+    assert_eq!(first_cookies[1].3, Some(300));
+    // The language cookie names the language of the interface as a number
+    // the instance knows, and lasts a year.
+    assert_eq!(first_cookies[2].0, "https://fixture.invalid/pronote/");
+    assert_eq!(first_cookies[2].1, "ielang");
+    assert!(first_cookies[2].2.bytes().all(|byte| byte.is_ascii_digit()));
+    assert_eq!(first_cookies[2].3, Some(365_u64 * 24 * 60 * 60));
+    assert_eq!(first.url, format!("{}?fd=1", espace(student)));
+    assert_eq!(first.callback, espace(student));
+    assert_eq!(
+        first.timeout,
+        ENROLLMENT_WINDOW.saturating_add(PORTAL_GRACE)
+    );
+    first.checked().unwrap();
+    // Every attempt is the same enrollment.
+    for transaction in &started {
+        assert_eq!(transaction.url, first.url);
+        assert_eq!(transaction.callback, first.callback);
+        assert_eq!(transaction.timeout, first.timeout);
+        assert_eq!(cookies(transaction)[..2], first_cookies[..2]);
+    }
+    let uuid = first.cookies[1].value.clone();
+
+    // A successful hand-off signs the application in with the token of the
+    // page, and the account keeps that token.
+    services.portal_answers(signed_in(student, PORTAL_LOGIN, PORTAL_TOKEN));
+    let client = call(&runtime, online.connect_portal(ADDRESS.into(), false, true))
+        .unwrap()
+        .data;
+    let account = stores.accounts.selected().unwrap().unwrap();
+    assert_eq!(account.id, client.id);
+    assert_eq!(account.login, PORTAL_LOGIN);
+    assert_eq!(account.space, student);
+    assert_eq!(account.instance_url, ADDRESS);
+    assert_eq!(account.display_name, "Fixture text");
+    assert!(!client.parent && client.children.len() == 1);
+    assert_eq!(
+        stores.accounts.credential(&account.id).unwrap(),
+        Credential::MobileToken {
+            token: PORTAL_TOKEN.into(),
+            application_uuid: uuid.clone()
+        }
+    );
+    let identifications = instance.identifications.lock().unwrap();
+    assert_eq!(identifications.len(), 1);
+    let identification = &identifications[0].1;
+    assert_eq!(identification["identifiant"], PORTAL_LOGIN);
+    assert_eq!(identification["enConnexionAppliMobile"], true);
+    assert_eq!(identification["demandeConnexionAppliMobile"], false);
+    assert_eq!(identification["pourENT"], false);
+    assert_eq!(identification["uuidAppliMobile"], uuid.as_str());
+    drop(identifications);
+    // The page of the account opened with the flag of a direct sign-in,
+    // which a token needs on an instance that delegates its login.
+    assert_eq!(Instance::direct_sign_in_pages(&transport), vec![true]);
+    assert_eq!(
+        *services.scheduled.lock().unwrap(),
+        vec![Duration::from_secs(60 * 60)],
+        "a kept account schedules the background sync"
+    );
+
+    // The instance refuses the application of the portal: the sign-in is
+    // refused, and nothing is stored.
+    instance.refuse_portal_token.store(true, Ordering::SeqCst);
+    let refused = isolated_stores();
+    let online = portal_provider(transport.clone(), &services, refused.clone());
+    services.portal_answers(signed_in(student, PORTAL_LOGIN, PORTAL_TOKEN));
+    assert_eq!(
+        call(&runtime, online.connect_portal(ADDRESS.into(), false, true)).err(),
+        Some(ProviderError::PortalRefused)
+    );
+    assert!(refused.accounts.list().unwrap().is_empty());
+    instance.refuse_portal_token.store(false, Ordering::SeqCst);
+
+    // A parent space of the portal ends on the child picker, as a password
+    // sign-in does.
+    instance.delegated.store(DELEGATED_PARENT, Ordering::SeqCst);
+    let parent_login = "fixture-portal-parent";
+    let parent_token = "fixture-portal-parent-token";
+    instance
+        .portal_tokens
+        .lock()
+        .unwrap()
+        .push((parent_login.into(), parent_token.into()));
+    let stores = isolated_stores();
+    let online = portal_provider(transport.clone(), &services, stores.clone());
+    services.portal_answers(signed_in(Space::Parent, parent_login, parent_token));
+    let client = call(&runtime, online.connect_portal(ADDRESS.into(), true, true))
+        .unwrap()
+        .data;
+    assert!(client.parent && client.children.len() == 2);
+    let transaction = services.portal_started().pop().unwrap();
+    assert_eq!(transaction.url, format!("{}?fd=1", espace(Space::Parent)));
+    assert_eq!(transaction.callback, espace(Space::Parent));
+    assert_eq!(
+        stores.accounts.credential(&client.id).unwrap(),
+        Credential::MobileToken {
+            token: parent_token.into(),
+            application_uuid: transaction.cookies[1].value.clone()
+        }
+    );
+    // Beside the espace of the portal, the other espace takes a password
+    // as before, and a sign-in through the portal is refused for it.
+    instance
+        .delegated
+        .store(DELEGATED_STUDENT, Ordering::SeqCst);
+    assert_eq!(
+        call(&runtime, online.login_spaces(ADDRESS.into())).unwrap(),
+        SignInSpaces {
+            direct: vec![true],
+            delegated: vec![false]
+        }
+    );
+    assert_eq!(
+        call(&runtime, online.connect(credentials(false, true))).unwrap_err(),
+        ProviderError::Unsupported
+    );
+    assert!(
+        call(&runtime, online.connect(credentials(true, true)))
+            .unwrap()
+            .data
+            .parent
+    );
+    assert_eq!(
+        call(&runtime, online.connect_portal(ADDRESS.into(), true, true)).unwrap_err(),
+        ProviderError::DelegatedSignIn
+    );
+
+    // An instance that delegates its login but publishes no token for a
+    // mobile enrollment offers no way through the portal.
+    instance
+        .delegated
+        .store(DELEGATED_WITHOUT_TOKEN, Ordering::SeqCst);
+    assert_eq!(
+        call(&runtime, online.login_spaces(ADDRESS.into())).unwrap(),
+        SignInSpaces {
+            direct: vec![true],
+            delegated: vec![]
+        }
+    );
+    assert_eq!(
+        call(&runtime, online.connect_portal(ADDRESS.into(), false, true)).unwrap_err(),
+        ProviderError::DelegatedSignIn
+    );
+    instance
+        .delegated
+        .store(DELEGATED_WITHOUT_TOKEN | DELEGATED_PARENT, Ordering::SeqCst);
+    assert_eq!(
+        call(&runtime, online.login_spaces(ADDRESS.into())).unwrap_err(),
+        ProviderError::DelegatedSignIn
+    );
+    let before = services.portal_started().len();
+    assert_eq!(
+        call(&runtime, online.connect_portal(ADDRESS.into(), true, true)).unwrap_err(),
+        ProviderError::DelegatedSignIn,
+        "and no browser opens for it"
+    );
+    assert_eq!(services.portal_started().len(), before);
+}
+
+/// Drives the welcome screen to the portal of the student espace.
+fn to_portal(headless: &Headless, screen: &Screen) {
+    screen.settle(headless, |view| view.setup() == "welcome");
+    let backend = screen.ui.global::<Backend>();
+    backend.invoke_action("setup".into(), "address".into());
+    backend.invoke_edit("address".into(), ADDRESS.into());
+    backend.invoke_action("submit-address".into(), "".into());
+    screen.settle(headless, |view| view.setup() == "space");
+    backend.invoke_action("space".into(), "student".into());
+    screen.settle(headless, |view| view.setup() == "portal");
+}
+
+/// Signs in through the portal from the welcome screen. The account opens
+/// again at a later start with its token alone, as a QR account does.
+pub(in crate::app) fn production_portal_sign_in_enrolls_and_reopens_by_token(headless: &Headless) {
+    let instance = Arc::new(Instance::new());
+    instance
+        .delegated
+        .store(DELEGATED_STUDENT, Ordering::SeqCst);
+    instance
+        .portal_tokens
+        .lock()
+        .unwrap()
+        .push((PORTAL_LOGIN.into(), PORTAL_TOKEN.into()));
+    let transport = instance.transport();
+    let services = Arc::new(RecordingServices::default());
+    let stores = isolated_stores();
+    let online = Arc::new(portal_provider(
+        transport.clone(),
+        &services,
+        stores.clone(),
+    ));
+    {
+        let screen = Screen::boot(online.clone(), None);
+        let session = screen.ui.global::<UiSession>();
+        to_portal(headless, &screen);
+        // Both espaces are offered. The student one is marked as signing in
+        // through the portal, and the parent one takes a password as before.
+        assert!(session.get_student_space() && session.get_student_delegated());
+        assert!(session.get_parent_space() && !session.get_parent_delegated());
+        assert!(session.get_portal());
+        assert!(session.get_setup_error().is_empty());
+        services.portal_answers(signed_in(Space::Student, PORTAL_LOGIN, PORTAL_TOKEN));
+        let backend = screen.ui.global::<Backend>();
+        backend.invoke_edit("remember".into(), "yes".into());
+        backend.invoke_action("connect-portal".into(), "".into());
+        screen.settle(headless, |view| view.setup() == "success");
+        assert!(!session.get_portal());
+        let account = stores.accounts.selected().unwrap().unwrap();
+        assert_eq!(account.login, PORTAL_LOGIN);
+        assert!(matches!(
+            stores.accounts.credential(&account.id).unwrap(),
+            Credential::MobileToken { .. }
+        ));
+        assert_eq!(
+            *services.scheduled.lock().unwrap(),
+            vec![Duration::from_secs(60 * 60)]
+        );
+        backend.invoke_action("setup".into(), "finish".into());
+        screen.settle(headless, |view| {
+            view.ui.global::<HomeData>().get_lessons().row_count() == 6
+                && session.get_name() == "Fixture text"
+        });
+    }
+    // A later start opens the page of the account with its token, on a
+    // platform without a browser.
+    let later = Arc::new(RecordingServices::default());
+    let screen = Screen::boot(provider(transport.clone(), &later, stores.clone()), None);
+    screen.settle(headless, |view| {
+        view.ui.global::<HomeData>().get_lessons().row_count() == 6
+            && view.ui.global::<UiSession>().get_name() == "Fixture text"
+    });
+    assert!(later.portal_started().is_empty(), "no browser opens");
+    let identifications = instance.identifications.lock().unwrap();
+    assert_eq!(
+        identifications.len(),
+        2,
+        "one sign-in with the token of the page, one with the token kept"
+    );
+    assert_eq!(identifications[1].1["identifiant"], PORTAL_LOGIN);
+    assert_eq!(identifications[1].1["enConnexionAppliMobile"], true);
+    assert_eq!(
+        Instance::direct_sign_in_pages(&transport),
+        vec![true, true],
+        "both open the page of the account with the flag of a direct sign-in"
+    );
+}
+
+/// Each way a portal sign-in ends shows on its screen: a browser the user
+/// closed is not an error, and every failure names its cause.
+pub(in crate::app) fn production_portal_reports_each_outcome_on_its_screen(headless: &Headless) {
+    let instance = Arc::new(Instance::new());
+    instance
+        .delegated
+        .store(DELEGATED_STUDENT, Ordering::SeqCst);
+    let transport = instance.transport();
+    let services = Arc::new(RecordingServices::default());
+    let stores = isolated_stores();
+    let online = Arc::new(portal_provider(
+        transport.clone(),
+        &services,
+        stores.clone(),
+    ));
+    let screen = Screen::boot(online.clone(), None);
+    let backend = screen.ui.global::<Backend>();
+    let session = screen.ui.global::<UiSession>();
+    to_portal(headless, &screen);
+    for (answer, notice, error) in [
+        // A portal the user closed is the user's choice: a neutral line,
+        // and the portal opens again from the same screen.
+        (
+            PortalAnswer::Failure(PortalFailure::Closed),
+            "portal-cancelled",
+            "",
+        ),
+        (
+            PortalAnswer::Failure(PortalFailure::TimedOut),
+            "",
+            "portal-timeout",
+        ),
+        (PortalAnswer::Unavailable, "", "portal-unavailable"),
+        (
+            PortalAnswer::Failure(PortalFailure::Failed(
+                "the portal left the secure connection".into(),
+            )),
+            "",
+            "portal-failed",
+        ),
+        (
+            signed_on(
+                "https://ent.invalid/pronote/mobile.eleve.html",
+                PORTAL_LOGIN,
+                PORTAL_TOKEN,
+            ),
+            "",
+            "portal-page",
+        ),
+        (
+            read_on(
+                Space::Student,
+                &json!({"status": 1, "message": "Identifiant ou mot de passe incorrect"}),
+            ),
+            "",
+            "portal-refused",
+        ),
+        (
+            read_on(
+                Space::Student,
+                &json!({"status": 0, "libelle": "PARENT Fanny"}),
+            ),
+            "",
+            "portal-no-token",
+        ),
+    ] {
+        services.portal_answers(answer.clone());
+        backend.invoke_action("connect-portal".into(), "".into());
+        // The connecting screen ends on the portal again.
+        headless
+            .wait_until(Instant::now() + Duration::from_secs(15), || {
+                Ok(session.get_setup() == "portal")
+            })
+            .unwrap();
+        assert_eq!(
+            session.get_setup_notice(),
+            if notice.is_empty() {
+                "".to_owned()
+            } else {
+                text(notice)
+            },
+            "{answer:?}"
+        );
+        assert_eq!(
+            session.get_setup_error(),
+            if error.is_empty() {
+                "".to_owned()
+            } else {
+                text(error)
+            },
+            "{answer:?}"
+        );
+        // The portal opens again from here.
+        assert!(session.get_portal());
+        assert!(stores.accounts.list().unwrap().is_empty(), "{answer:?}");
+    }
+    // The portal that closed left no notice once another outcome replaced it.
+    backend.invoke_action("cancel-portal".into(), "".into());
+    assert_eq!(screen.setup(), "space");
+}
+
+/// A transport over the replayed instance that holds its first request of
+/// a function until the scenario releases it. The hold waits outside the
+/// instance, which answers the other requests meanwhile: a retry goes on
+/// while the first sign-in stands.
+struct Held {
+    inner: Arc<MockTransport>,
+    /// Set once a request was held.
+    holding: AtomicBool,
+    /// Says that a request reached the gate.
+    arrived: std::sync::mpsc::Sender<()>,
+    /// Lets the held request go.
+    release: tokio::sync::Mutex<Option<tokio::sync::oneshot::Receiver<()>>>,
+}
+
+impl Transport for Held {
+    fn request<'life0, 'async_trait>(
+        &'life0 self,
+        request: HttpRequest,
+    ) -> std::pin::Pin<
+        Box<dyn Future<Output = pronote_protocol::Result<Response>> + Send + 'async_trait>,
+    >
+    where
+        'life0: 'async_trait,
+    {
+        Box::pin(async move {
+            if request.url.path().contains("/appelfonction/")
+                && !self.holding.swap(true, Ordering::SeqCst)
+            {
+                let _ = self.arrived.send(());
+                let mut release = self.release.lock().await;
+                if let Some(release) = release.as_mut() {
+                    let _ = release.await;
+                }
+            }
+            self.inner.request(request).await
+        })
+    }
+
+    fn cookie_header(&self, url: &Url) -> Option<String> {
+        self.inner.cookie_header(url)
+    }
+
+    fn set_cookie(&self, url: &Url, name: &str, value: &str) {
+        self.inner.set_cookie(url, name, value)
+    }
+
+    fn clear_cookies(&self) {
+        self.inner.clear_cookies()
+    }
+}
+
+/// The scenario's side of a [`Held`] transport.
+struct Gate {
+    release: Option<tokio::sync::oneshot::Sender<()>>,
+    arrived: std::sync::mpsc::Receiver<()>,
+}
+
+impl Gate {
+    /// Puts the gate in front of the instance: the transport the provider
+    /// uses, and the transport of the instance for what it recorded.
+    fn around(instance: &Arc<Instance>) -> (Arc<Held>, Arc<MockTransport>, Self) {
+        let inner = instance.transport();
+        let (release, released) = tokio::sync::oneshot::channel();
+        let (arrived, waited) = std::sync::mpsc::channel();
+        let held = Arc::new(Held {
+            inner: inner.clone(),
+            holding: AtomicBool::new(false),
+            arrived,
+            release: tokio::sync::Mutex::new(Some(released)),
+        });
+        (
+            held,
+            inner,
+            Self {
+                release: Some(release),
+                arrived: waited,
+            },
+        )
+    }
+
+    /// Waits until a request reached the gate.
+    fn reached(&self) {
+        self.arrived
+            .recv_timeout(Duration::from_secs(15))
+            .expect("a request of the sign-in reached the gate");
+    }
+
+    /// Lets the held request go.
+    fn release(&mut self) {
+        self.release
+            .take()
+            .expect("held once")
+            .send(())
+            .expect("the held request still waits");
+    }
+}
+
+/// A provider over `held` on the given stores.
+fn held_provider(
+    held: Arc<Held>,
+    services: &Arc<RecordingServices>,
+    stores: Arc<Stores>,
+) -> Arc<LiveProvider> {
+    let live = LiveProvider::new(services.clone(), false, move || {
+        Ok(held.clone() as Arc<dyn Transport>)
+    });
+    assert!(live.0.stores.set(Ok(stores)).is_ok());
+    Arc::new(live)
+}
+
+/// Drives the welcome screen to the form for a password, and fills it.
+fn to_credentials(headless: &Headless, screen: &Screen, remember: bool) {
+    screen.settle(headless, |view| view.setup() == "welcome");
+    let backend = screen.ui.global::<Backend>();
+    backend.invoke_action("setup".into(), "address".into());
+    backend.invoke_edit("address".into(), ADDRESS.into());
+    backend.invoke_action("submit-address".into(), "".into());
+    screen.settle(headless, |view| view.setup() == "space");
+    backend.invoke_action("space".into(), "student".into());
+    screen.settle(headless, |view| view.setup() == "credentials");
+    backend.invoke_edit("username".into(), "demo".into());
+    backend.invoke_edit(
+        "remember".into(),
+        if remember { "yes" } else { "no" }.into(),
+    );
+}
+
+/// Types the password and connects.
+fn connect(screen: &Screen) {
+    let backend = screen.ui.global::<Backend>();
+    backend.invoke_edit("password".into(), PASSWORD.into());
+    backend.invoke_action("connect".into(), "".into());
+}
+
+/// Waits until `count` kept accounts scheduled their sync, which a sign-in
+/// does last, and lets the interface take their replies.
+fn synced(headless: &Headless, services: &RecordingServices, count: usize) {
+    headless
+        .wait_until(Instant::now() + Duration::from_secs(15), || {
+            Ok(services.scheduled.lock().unwrap().len() == count)
+        })
+        .expect("the sign-ins ended");
+    headless.advance(200);
+}
+
+/// Waits until the provider holds a session for `count` accounts, and lets
+/// the interface take their replies.
+fn opened(headless: &Headless, online: &LiveProvider, count: usize) {
+    headless
+        .wait_until(Instant::now() + Duration::from_secs(15), || {
+            Ok(online.0.connections.lock().unwrap().len() == count)
+        })
+        .expect("the sign-ins ended");
+    headless.advance(200);
+}
+
+/// A sign-in is never cut. One that ends after the user left its screen, or
+/// after the interface reported a timeout, saves its account as it was
+/// asked to and the list of accounts says so. A retry adds no second
+/// account, and a session the user chose not to keep leaves nothing.
+pub(in crate::app) fn production_sign_in_that_ends_late_keeps_the_list_current(
+    headless: &Headless,
+) {
+    let instance = Arc::new(Instance::new());
+    let services = Arc::new(RecordingServices::default());
+
+    // The user goes back to the form while the sign-in runs.
+    let (held, _transport, mut gate) = Gate::around(&instance);
+    let stores = isolated_stores();
+    let online = held_provider(held, &services, stores.clone());
+    {
+        let screen = Screen::boot(online.clone(), None);
+        let backend = screen.ui.global::<Backend>();
+        let session = screen.ui.global::<UiSession>();
+        to_credentials(headless, &screen, true);
+        connect(&screen);
+        gate.reached();
+        assert_eq!(screen.setup(), "connecting");
+        assert!(services.scheduled.lock().unwrap().is_empty());
+        backend.invoke_back();
+        assert_eq!(screen.setup(), "credentials");
+        assert!(stores.accounts.list().unwrap().is_empty());
+        gate.release();
+        // The account is saved, and the picker of accounts lists it. The
+        // screen stays where the user left it and reports no failure.
+        let rows = screen.pick_accounts(headless, 1);
+        let account = stores.accounts.selected().unwrap().unwrap();
+        assert_eq!(rows[0].id, format!("account/{}", account.id));
+        assert_eq!(rows[0].title, "Fixture text · demo");
+        assert_eq!(screen.setup(), "credentials");
+        assert!(session.get_setup_error().is_empty());
+        assert_eq!(
+            stores.accounts.credential(&account.id).unwrap(),
+            Credential::Password(PASSWORD.into())
+        );
+        assert_eq!(
+            *services.scheduled.lock().unwrap(),
+            vec![Duration::from_secs(60 * 60)]
+        );
+    }
+
+    // The interface reports a timeout while the sign-in is held. The user
+    // tries again before the first one ends: the account is one, and the
+    // screen takes back the timeout once the first sign-in ended.
+    let (held, _transport, mut gate) = Gate::around(&instance);
+    let stores = isolated_stores();
+    let mut short = held_provider(held, &services, stores.clone());
+    let inner = Arc::get_mut(&mut short).expect("the provider is owned here");
+    Arc::get_mut(&mut inner.0)
+        .expect("the inner provider is owned here")
+        .sign_in_time = Duration::from_secs(1);
+    let held = short;
+    let synced_before = services.scheduled.lock().unwrap().len();
+    {
+        let screen = Screen::boot(held.clone(), None);
+        let session = screen.ui.global::<UiSession>();
+        to_credentials(headless, &screen, true);
+        connect(&screen);
+        gate.reached();
+        headless.advance(1_100);
+        assert_eq!(screen.setup(), "credentials");
+        assert_eq!(session.get_setup_error(), text("request-timeout"));
+        assert!(stores.accounts.list().unwrap().is_empty());
+        // A retry before the held sign-in ends.
+        connect(&screen);
+        screen.settle(headless, |view| view.setup() == "success");
+        let retry = stores.accounts.selected().unwrap().unwrap().id;
+        assert_eq!(session.get_setup_error(), "");
+        gate.release();
+        // Both sign-ins ended.
+        synced(headless, &services, synced_before + 2);
+        assert_eq!(
+            stores.accounts.list().unwrap().len(),
+            1,
+            "the retry added no second account"
+        );
+        assert_eq!(screen.setup(), "success");
+        assert_eq!(session.get_name(), "Fixture text");
+        let rows = screen.pick_accounts(headless, 1);
+        assert_eq!(rows[0].id, format!("account/{retry}"));
+    }
+
+    // The held sign-in ends after the timeout was reported, with nobody
+    // retrying: its account is saved, the picker lists it, and the screen
+    // takes back the timeout.
+    let (held, _transport, mut gate) = Gate::around(&instance);
+    let stores = isolated_stores();
+    let mut short = held_provider(held, &services, stores.clone());
+    let inner = Arc::get_mut(&mut short).expect("the provider is owned here");
+    Arc::get_mut(&mut inner.0)
+        .expect("the inner provider is owned here")
+        .sign_in_time = Duration::from_secs(1);
+    let held = short;
+    let synced_before = services.scheduled.lock().unwrap().len();
+    {
+        let screen = Screen::boot(held.clone(), None);
+        let session = screen.ui.global::<UiSession>();
+        to_credentials(headless, &screen, true);
+        connect(&screen);
+        gate.reached();
+        headless.advance(1_100);
+        assert_eq!(screen.setup(), "credentials");
+        assert_eq!(session.get_setup_error(), text("request-timeout"));
+        assert!(stores.accounts.list().unwrap().is_empty());
+        gate.release();
+        synced(headless, &services, synced_before + 1);
+        let rows = screen.pick_accounts(headless, 1);
+        let account = stores.accounts.selected().unwrap().unwrap();
+        assert_eq!(rows[0].id, format!("account/{}", account.id));
+        // The screen takes back the timeout it reported.
+        assert_eq!(screen.setup(), "credentials");
+        assert!(session.get_setup_error().is_empty());
+        assert_eq!(stores.accounts.list().unwrap().len(), 1);
+    }
+
+    // A sign-in the user chose not to keep stores nothing, and lists
+    // nothing once it ends.
+    let (held, _transport, mut gate) = Gate::around(&instance);
+    let stores = isolated_stores();
+    let online = held_provider(held, &services, stores.clone());
+    {
+        let screen = Screen::boot(online.clone(), None);
+        let backend = screen.ui.global::<Backend>();
+        to_credentials(headless, &screen, false);
+        connect(&screen);
+        gate.reached();
+        backend.invoke_back();
+        gate.release();
+        opened(headless, &online, 1);
+        assert!(stores.accounts.list().unwrap().is_empty());
+        assert!(screen.account_rows().is_empty());
+        let synced_before = services.scheduled.lock().unwrap().len();
+        headless.advance(200);
+        assert!(screen.account_rows().is_empty());
+        assert_eq!(services.scheduled.lock().unwrap().len(), synced_before);
+        assert_eq!(screen.setup(), "credentials");
+    }
+}
+
+/// A sign-in with the credential of an account that is saved keeps that
+/// account: the list never holds it twice. A session the user chose not to
+/// keep is never the saved one.
+#[test]
+fn a_sign_in_to_a_saved_account_keeps_that_account() {
+    let instance = Arc::new(Instance::new());
+    let services = Arc::new(RecordingServices::default());
+    let stores = isolated_stores();
+    let online = provider(instance.transport(), &services, stores.clone());
+    let runtime = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .unwrap();
+    let first = call(&runtime, online.connect(credentials(false, true)))
+        .unwrap()
+        .data
+        .id;
+    let again = call(&runtime, online.connect(credentials(false, true)))
+        .unwrap()
+        .data
+        .id;
+    assert_eq!(first, again);
+    assert_eq!(stores.accounts.list().unwrap().len(), 1);
+    // The parent space keeps the identity of each child across a new
+    // sign-in: the cache and the history of syncs of a child follow it.
+    let user = parse::user(&instance.user(Space::Parent));
+    let parent = call(&runtime, online.connect(credentials(true, true)))
+        .unwrap()
+        .data
+        .id;
+    let first_child = child_id(
+        &stores
+            .accounts
+            .account_for_child(&parent, &user, 0)
+            .unwrap(),
+    );
+    let again = call(&runtime, online.connect(credentials(true, true)))
+        .unwrap()
+        .data
+        .id;
+    assert_eq!(parent, again);
+    assert_eq!(stores.accounts.list().unwrap().len(), 2);
+    assert_eq!(
+        child_id(
+            &stores
+                .accounts
+                .account_for_child(&parent, &user, 0)
+                .unwrap()
+        ),
+        first_child
+    );
+    // Not kept: a session of its own, and nothing stored for it.
+    let temporary = call(&runtime, online.connect(credentials(false, false)))
+        .unwrap()
+        .data
+        .id;
+    assert_ne!(first, temporary);
+    assert_eq!(stores.accounts.list().unwrap().len(), 2);
 }

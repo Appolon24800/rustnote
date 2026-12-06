@@ -49,6 +49,8 @@ export global Backend {
     callback accessibility-changed(bool, int);
     callback scroll(float);
     callback save-position();
+    // The sign-in in flight is past the time the interface gives it.
+    callback sign-in-time-out();
 }
 
 export global Session {
@@ -83,6 +85,11 @@ export global Session {
     in-out property <Detail> detail;
     in-out property <string> setup;
     in-out property <string> setup-error;
+    // A neutral line of a setup screen: an outcome that is not an error,
+    // such as a portal sign-in the user gave up.
+    in-out property <string> setup-notice;
+    // The setup signs a space in through the school portal.
+    in-out property <bool> portal;
     in-out property <string> compose-error;
     in-out property <string> address;
     in-out property <string> username;
@@ -99,6 +106,10 @@ export global Session {
     in-out property <bool> can-scan;
     in-out property <bool> student-space: true;
     in-out property <bool> parent-space: true;
+    // The space takes no PRONOTE password: its sign-in goes through the
+    // school portal.
+    in-out property <bool> student-delegated;
+    in-out property <bool> parent-delegated;
     in-out property <bool> can-discover;
     in-out property <bool> can-send;
     in-out property <bool> can-mark-homework;

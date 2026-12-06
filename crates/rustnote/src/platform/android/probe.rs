@@ -5,9 +5,10 @@
 //! `probe` string extra with the name of a probe and its argument:
 //! `secret-put`, `secret-check`, `secret-remove`, `cache`, `accounts`,
 //! `notify=<page|scoped>`, `badge=<count>`, `open-url=<url>`,
-//! `share=<text>`, `browser=<url>|<stop prefix>`, `scan`, `info`, `look`,
-//! `safe-area`, `deep-link`, `forget-grade`, `sync-run`,
-//! `sync-schedule=<minutes>`, `sync-cancel`, `files`,
+//! `share=<text>`,
+//! `portal=<page>|<callback>|<seconds>|<url>,<name>,<value>,<seconds>...`,
+//! `scan`, `info`, `look`, `safe-area`, `deep-link`, `forget-grade`,
+//! `sync-run`, `sync-schedule=<minutes>`, `sync-cancel`, `files`,
 //! `open-file=<name>|<mime type>`, `share-file=<name>|<mime type>`, `motion`.
 //! `docs/BUILD-ANDROID.md` says what each one shows.
 //!
@@ -23,10 +24,11 @@ use std::time::{Duration, Instant};
 
 use pronote_core::accounts::{Account, AccountManager, Credential};
 use pronote_protocol::Space;
+use url::Url;
 
-use super::{BrowserSession, Services};
+use super::{PortalFailure, PortalSession, PortalSignIn, Services};
 use crate::app::provider::{NotificationTarget, SchoolRoute, Scope};
-use crate::platform::{Channel, Notification, Route};
+use crate::platform::{Channel, Notification, PortalCookie, Route};
 
 /// Entry of the secret store that the three secret probes share.
 const SECRET_KEY: &str = "probe/secret";
@@ -62,7 +64,7 @@ fn run(spec: &str) {
         "share" => services
             .share_text(argument)
             .map(|_| "share sheet opened".to_owned()),
-        "browser" => browser(&services, argument),
+        "portal" => portal(&services, argument),
         "scan" => scan(&services),
         "info" => info(&services),
         "look" => look(&services),
@@ -208,26 +210,130 @@ fn notify(services: &Arc<dyn Services>, target: &str) -> Result<String, String> 
     ))
 }
 
-fn browser(services: &Arc<dyn Services>, argument: &str) -> Result<String, String> {
-    let (url, stop_prefix) = argument
-        .split_once('|')
-        .ok_or("the browser probe wants <url>|<stop prefix>")?;
-    services.open_in_app_browser(
-        url,
-        stop_prefix,
-        Box::new(|result: Result<BrowserSession, String>| {
+/// Time a portal sign-in of the probe gives the user when its argument
+/// names none.
+const PROBE_PORTAL_SECONDS: u64 = 5 * 60;
+
+/// Starts a portal sign-in as the app does it for an ENT, with the cookies,
+/// the page and the callback chosen on the command line. `argument` is
+/// `<page>|<callback>|<seconds>|<cookie>...`, a cookie being
+/// `<url>,<name>,<value>,<seconds>`; `0` seconds keeps it for the session.
+/// The outcome follows when the browser closes. It names the page and the
+/// cookies it reached, and the shape of the handoff: never a value, since
+/// cookies and handoffs carry tokens.
+fn portal(services: &Arc<dyn Services>, argument: &str) -> Result<String, String> {
+    let mut fields = argument.split('|');
+    let page = fields.next().filter(|field| !field.is_empty());
+    let callback = fields.next().filter(|field| !field.is_empty());
+    let seconds = fields.next().unwrap_or("");
+    let (Some(page), Some(callback)) = (page, callback) else {
+        return Err("the portal probe wants <page>|<callback>|<seconds>|<cookie>...".to_owned());
+    };
+    let seconds = if seconds.is_empty() {
+        PROBE_PORTAL_SECONDS
+    } else {
+        seconds
+            .parse()
+            .map_err(|_| "the time of the portal probe is a number of seconds")?
+    };
+    let cookies = fields
+        .map(|field| {
+            let mut parts = field.splitn(4, ',');
+            let url = parts.next().filter(|part| !part.is_empty());
+            let name = parts.next().filter(|part| !part.is_empty());
+            let value = parts.next().filter(|part| !part.is_empty());
+            let lifetime = parts
+                .next()
+                .unwrap_or("0")
+                .parse::<u64>()
+                .map_err(|_| "the lifetime of a cookie is a number of seconds")?;
+            let (Some(url), Some(name), Some(value)) = (url, name, value) else {
+                return Err(
+                    "a cookie of the portal probe is <url>,<name>,<value>,<seconds>".to_owned(),
+                );
+            };
+            Ok(PortalCookie {
+                url: url.to_owned(),
+                name: name.to_owned(),
+                value: value.to_owned(),
+                lifetime: (lifetime > 0).then(|| Duration::from_secs(lifetime)),
+            })
+        })
+        .collect::<Result<Vec<_>, String>>()?;
+    services.open_portal(
+        PortalSignIn {
+            cookies,
+            url: page.to_owned(),
+            callback: callback.to_owned(),
+            timeout: Duration::from_secs(seconds),
+        },
+        Box::new(|result| {
             log::info!(
-                "probe browser result: {}",
+                "probe portal result: {}",
                 report(
-                    result.map(|session| format!(
-                        "{} with cookies {:?}",
-                        session.url, session.cookies
-                    ))
+                    result
+                        .map(|session| session_shape(&session))
+                        .map_err(|failure| failure.said())
                 )
             );
         }),
     );
-    Ok("browser started; its result follows when it closes".to_owned())
+    Ok("portal started; its result follows when the browser closes".to_owned())
+}
+
+/// What a probe says of a session: the page without its query, which can
+/// name a ticket of the portal, the names of its cookies and the shape of
+/// its handoff.
+fn session_shape(session: &PortalSession) -> String {
+    let names = session
+        .cookies
+        .split(';')
+        .map(|cookie| cookie.split('=').next().unwrap_or("").trim())
+        .filter(|name| !name.is_empty())
+        .collect::<Vec<_>>();
+    let page = Url::parse(&session.url)
+        .map(|mut page| {
+            page.set_query(None);
+            page.set_fragment(None);
+            page
+        })
+        .map(|page| page.to_string())
+        .unwrap_or_else(|_| "not an address".to_owned());
+    let handoff = match serde_json::from_str::<serde_json::Value>(&session.handoff) {
+        Ok(serde_json::Value::Object(fields)) => {
+            let status = fields
+                .get("status")
+                .map(serde_json::Value::to_string)
+                .unwrap_or_else(|| "none".to_owned());
+            let mut keys = fields.keys().cloned().collect::<Vec<_>>();
+            keys.sort();
+            format!(
+                "a JSON object with status {status} and the keys {}",
+                keys.join(", ")
+            )
+        }
+        _ => "no JSON object".to_owned(),
+    };
+    format!(
+        "the page {page} with the cookies [{}]; the handoff is {}",
+        names.join(", "),
+        handoff
+    )
+}
+
+/// How a probe says a portal sign-in failed. A failure carries the text of
+/// the platform alone.
+impl PortalFailure {
+    fn said(&self) -> String {
+        match self {
+            Self::Unavailable => "the platform has no in-app browser".to_owned(),
+            Self::Closed => {
+                "closed by the user before the callback page exposed a handoff".to_owned()
+            }
+            Self::TimedOut => "closed by the time given".to_owned(),
+            Self::Failed(reason) => format!("failed: {reason}"),
+        }
+    }
 }
 
 fn scan(services: &Arc<dyn Services>) -> Result<String, String> {

@@ -136,6 +136,9 @@ struct State {
     setup: String,
     setup_method: String,
     setup_error: Option<&'static str>,
+    /// A neutral line on a setup screen, such as a portal sign-in the user
+    /// gave up: an outcome that is not an error.
+    setup_notice: Option<&'static str>,
     compose_error: Option<&'static str>,
     setup_ticket: Option<Ticket>,
     startup: Option<Ticket>,
@@ -144,7 +147,14 @@ struct State {
     plain_link: Option<SchoolRoute>,
     notifications: Option<std::collections::BTreeSet<String>>,
     sync_minutes: Option<u64>,
+    /// The spaces of the address that take a PRONOTE password.
     spaces: Vec<bool>,
+    /// The spaces of the address whose sign-in goes through the school
+    /// portal.
+    portal_spaces: Vec<bool>,
+    /// The sign-ins in flight, with whether each asked to keep its account:
+    /// a reply that comes after nobody waits for it any more needs it.
+    sign_ins: Vec<(u64, bool)>,
     qr_payload: Option<String>,
     scan_generation: i32,
     save_busy: bool,
@@ -168,6 +178,9 @@ struct State {
     navigation: slint::Timer,
     clock: slint::Timer,
     links: slint::Timer,
+    /// Ends the wait of the interface for the sign-in in flight. The sign-in
+    /// itself goes on.
+    sign_in_watch: slint::Timer,
 }
 
 impl State {
@@ -219,6 +232,7 @@ impl State {
             setup: "welcome".into(),
             setup_method: String::new(),
             setup_error: None,
+            setup_notice: None,
             compose_error: None,
             setup_ticket: None,
             startup: None,
@@ -228,6 +242,8 @@ impl State {
             notifications: None,
             sync_minutes: None,
             spaces: vec![false, true],
+            portal_spaces: Vec::new(),
+            sign_ins: Vec::new(),
             qr_payload: None,
             scan_generation: 0,
             save_busy: false,
@@ -252,6 +268,7 @@ impl State {
             navigation: slint::Timer::default(),
             clock: slint::Timer::default(),
             links: slint::Timer::default(),
+            sign_in_watch: slint::Timer::default(),
         })
     }
 
@@ -775,6 +792,10 @@ impl State {
         let session = ui.global::<Session>();
         session.set_setup(self.setup.as_str().into());
         session.set_setup_error(self.setup_error.map(t).unwrap_or_default());
+        session.set_setup_notice(self.setup_notice.map(t).unwrap_or_default());
+        session.set_portal(
+            self.setup_method == "portal" && matches!(self.setup.as_str(), "portal" | "connecting"),
+        );
         session.set_compose_error(self.compose_error.map(t).unwrap_or_default());
         session.set_query(self.query.as_str().into());
         session.set_school_query(self.school_query.as_str().into());
@@ -784,8 +805,18 @@ impl State {
         session.set_demo(self.mode != Mode::Production);
         session.set_can_connect(self.provider.can_connect());
         session.set_can_scan(self.mode != Mode::Production || self.provider.can_scan());
-        session.set_student_space(self.spaces.contains(&false));
-        session.set_parent_space(self.spaces.contains(&true));
+        // A delegated space is offered through the portal where the
+        // platform can open its browser.
+        let portal = self.mode != Mode::Production || self.provider.can_connect_portal();
+        let offered = |parent: bool| {
+            self.spaces.contains(&parent) || portal && self.portal_spaces.contains(&parent)
+        };
+        let delegated =
+            |parent: bool| !self.spaces.contains(&parent) && self.portal_spaces.contains(&parent);
+        session.set_student_space(offered(false));
+        session.set_parent_space(offered(true));
+        session.set_student_delegated(delegated(false));
+        session.set_parent_delegated(delegated(true));
         session.set_can_discover(self.provider.can_discover());
         session.set_can_send(self.can_write(WriteKind::Send));
         session.set_can_mark_homework(self.can_write(WriteKind::Homework));
@@ -1429,6 +1460,13 @@ fn error_key(error: ProviderError) -> &'static str {
         ProviderError::InstanceUnavailable => "instance-unavailable",
         ProviderError::InstanceVersion => "instance-version",
         ProviderError::DelegatedSignIn => "delegated-sign-in",
+        ProviderError::PortalCancelled => "portal-cancelled",
+        ProviderError::PortalTimedOut => "portal-timeout",
+        ProviderError::PortalPage => "portal-page",
+        ProviderError::PortalRefused => "portal-refused",
+        ProviderError::PortalNoToken => "portal-no-token",
+        ProviderError::PortalUnavailable => "portal-unavailable",
+        ProviderError::PortalFailed => "portal-failed",
         ProviderError::InvalidCode => "invalid-code",
         ProviderError::Unavailable | ProviderError::CacheMiss | ProviderError::TaskFailed => {
             "resource-unavailable"
@@ -1603,6 +1641,7 @@ fn setup_controller(
     callback!(on_step, [offset], State::step);
     callback!(on_scroll, [offset], State::scroll);
     callback!(on_save_position, [], State::persist);
+    callback!(on_sign_in_time_out, [], State::sign_in_time_out);
     callback!(
         on_finish_navigation,
         [page],

@@ -1,6 +1,6 @@
 # Status
 
-Updated 2026-12-06, 04:10 CET.
+Updated 2026-12-06, 06:20 CET.
 
 ## Done and merged
 
@@ -25,26 +25,44 @@ Updated 2026-12-06, 04:10 CET.
 - Interface (`rustnote`): every screen, light and dark Material You
   themes, four catalogues, scoped account and child switching, a provider
   over the data layer, the production start with saved accounts, address
-  and QR sign-in over HTTPS. Homework in date order, one page title,
+  and QR sign-in over HTTPS, and on Android the sign-in through the school
+  portal of an instance that delegates its login. Homework in date order,
+  one page title,
   special grades named in the language of the interface. The interface
   reads the motion setting of the system and the snackbar timeout it
   recommends, opens and shares a downloaded attachment or report on
   Android, marks a discussion read, replies to it and answers a survey
   of one single-choice question. A comment of a report keeps its title
-  and a repeated comment is shown once. 36 tests, including a replay of
-  sign-in, writes, QR enrollment, token restore and routes over the
-  demonstration captures.
+  and a repeated comment is shown once. 55 tests, including replays of
+  sign-in, writes, QR enrollment, the portal sign-in, token restore and
+  routes over the demonstration captures.
+- Sign-in through the school portal: the mobile enrollment of the official
+  client in `pronote-protocol` (`ent::MobileEnrollment`: the three cookies
+  on the instance root, the espace opened with `fd=1`, and a strict reading
+  of the hand-off of the web client), a transaction of the platform
+  (`Services::open_portal`, checked on the way out and on the way back),
+  `BrowserActivity` on Android (a WebView profile emptied at both ends, the
+  hand-off read only on the espace, no permission and nothing over plain
+  HTTP), the provider that signs in with the token of the page, and the
+  screens with their four catalogues. The account that follows opens again
+  by token, as a QR account does. The path is verified by its tests only:
+  no ENT account was available, and nothing of it ran on a device
+  ([ent/flows.md](ent/flows.md)).
 - Android shell: Gradle project, JNI services (Keystore secrets,
   notifications and channels, links, the look, the safe area), background
   sync with a request budget, files handed to other apps through a
   `FileProvider`, the animator scale and the accessibility timeout read on
   Android. Build scripts, CI workflow.
 - Review of 2026-12-06 (Gemini 4 Neon, findings only) over the live
-  provider, the background sync and the writes: twelve findings, eleven
-  fixed, nine with a regression test, one open
+  provider, the background sync and the writes: twelve findings, twelve
+  fixed, ten with a regression test
   ([resolutions](reviews/live-2026-12-06-resolutions.md)). The device pass
   of the same night found two defects of the interface, fixed there too.
-- Workspace: format check and strict clippy clean, 256 tests passing,
+  The last finding, a sign-in cut while it saves its account, was closed
+  with the portal sign-in, which changes the same functions: a sign-in now
+  runs to its end, the reply of one nobody waits for keeps the list of
+  accounts current, and a retry keeps the account the first one saved.
+- Workspace: format check and strict clippy clean, 275 tests passing,
   6 ignored (the live tests against the demonstration instance and the
   catalogue parity test).
 
@@ -86,18 +104,21 @@ Against the public demonstration instance (PRONOTE 2026.2.9), read-only:
 
 ## Open
 
-- Headless and browser-based ENT sign-in stay out of the app for this
-  release ([resolutions](reviews/protocol-security-2026-12-05-resolutions.md)).
+- Headless ENT sign-in stays out of the app
+  ([resolutions](reviews/protocol-security-2026-12-05-resolutions.md)).
+- The sign-in through the school portal on a real instance: see
+  [Not verified](#not-verified). Three points need an authorized account,
+  listed in [ent/flows.md](ent/flows.md).
+- The account index cannot replace the credential of a saved account. A
+  sign-in that remembers its account keeps the account saved with the same
+  credential; with a changed password, or with a new mobile token from a QR
+  code or a portal, it adds a second account for the same login, and the
+  interface of production has no way to remove an account.
 - The remaining partially fixed security review items (structured error
-  metadata, cookie jar SameSite behaviour, delegated browser callback
-  handoff, durable mobile-token rotation, unused dependency features) are
-  tracked in
+  metadata, cookie jar SameSite behaviour, durable mobile-token rotation,
+  unused dependency features) are tracked in
   [resolutions](reviews/protocol-security-2026-12-05-resolutions.md).
 - An instance without encryption is refused. The sign-in screen says so.
-- A sign-in that is cancelled or that times out while its account is being
-  saved can leave the account saved while the interface reports the
-  contrary, and a retry then fails on the identifier of the account
-  ([resolutions](reviews/live-2026-12-06-resolutions.md), finding 5).
 - Continuous integration: the Android job failed on every run of
   2026-12-05. Its setup step installed an SDK package that no longer
   exists, then the build stopped for want of NDK r30 because the image of
@@ -111,6 +132,15 @@ Against the public demonstration instance (PRONOTE 2026.2.9), read-only:
 - Encrypted and compressed sessions.
 - QR-code and token logins, two-factor authentication, ENT logins, on a
   real instance.
+- The sign-in through the school portal, on a real instance and on a
+  device. No ENT account was available: the path is verified by its replay
+  tests only. Not seen: the espace opened with the cookies of the enrollment
+  ending with the web client in validation mode after the portal returns,
+  for each kind of portal; the instance accepting the token of the page for
+  this application; a token account of an instance that delegates its login
+  opening again, since this client sends `login=true` where the official
+  shell sends the cookie `appliMobile=1`; the look of the portal in the
+  browser of a device, and the window the system creates again.
 - The news read-state request, discussion replies and survey answers
   against an instance that has them: the demonstration student account has
   messaging disabled and no news.

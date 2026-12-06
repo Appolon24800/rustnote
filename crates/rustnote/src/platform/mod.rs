@@ -5,13 +5,15 @@
 //!
 //! Calls run on the calling thread and return at once, except the ones that
 //! wait for the user: [`Services::scan_qr_code`] and
-//! [`Services::open_in_app_browser`] hand their result to a callback on the
-//! UI thread.
+//! [`Services::open_portal`] hand their result to a callback on the UI
+//! thread.
 
 use std::ffi::OsStr;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::Duration;
+
+use url::Url;
 
 use pronote_store::{Cache, SecretStore, StoreError};
 
@@ -156,19 +158,201 @@ pub type ServiceResult = Result<(), String>;
 /// permission refused).
 pub type ScanCallback = Box<dyn FnOnce(Result<String, String>) + Send>;
 
-/// A page reached in the in-app browser and the cookies the site set for it.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct BrowserSession {
-    /// Address of the first page loaded under the stop prefix.
+/// Longest address, cookie name, cookie value and handoff a transaction
+/// carries. The enrollment sends three short cookies, and the handoff holds
+/// a login, a token and a label.
+const PORTAL_TEXT_LIMIT: usize = 16 * 1024;
+/// Longest time a transaction may take.
+const PORTAL_TIME_LIMIT: Duration = Duration::from_secs(60 * 60);
+/// Longest time a browser keeps a cookie: what browsers cap a cookie at.
+const PORTAL_COOKIE_LIFETIME_LIMIT: Duration = Duration::from_secs(400 * 24 * 60 * 60);
+
+/// A cookie the browser profile holds before the first page of a portal
+/// sign-in loads.
+#[derive(Clone, PartialEq, Eq)]
+pub struct PortalCookie {
+    /// Address whose origin and directory the cookie is bound to, an HTTPS
+    /// page of the instance.
     pub url: String,
-    /// Value of the `Cookie` header for `url`, in the browser's cookie jar.
-    /// Empty when the site set none.
-    pub cookies: String,
+    pub name: String,
+    /// Opaque to the platform: it can be a token of the instance.
+    pub value: String,
+    /// How long the browser keeps the cookie from now. `None` keeps it
+    /// until the profile is cleared.
+    pub lifetime: Option<Duration>,
 }
 
-/// Result of an in-app browser session: the session, or why there is none
-/// (closed by the user).
-pub type BrowserCallback = Box<dyn FnOnce(Result<BrowserSession, String>) + Send>;
+impl std::fmt::Debug for PortalCookie {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("PortalCookie")
+            .field("url", &self.url)
+            .field("name", &self.name)
+            .field("value", &"[redacted]")
+            .field("lifetime", &self.lifetime)
+            .finish()
+    }
+}
+
+/// One sign-in the user completes in the app's browser: the school portal
+/// of an instance that delegates its login.
+///
+/// The browser empties its profile, sets [`PortalSignIn::cookies`] on their
+/// addresses, opens [`PortalSignIn::url`] and reads the handoff while, and
+/// only while, its address is [`PortalSignIn::callback`]. It then empties
+/// the profile again.
+#[derive(Clone, PartialEq, Eq)]
+pub struct PortalSignIn {
+    /// Set before the first page loads.
+    pub cookies: Vec<PortalCookie>,
+    /// The page the sign-in starts on, over HTTPS.
+    pub url: String,
+    /// The address the sign-in ends on: an HTTPS page whose origin and path
+    /// are compared exactly, whatever its query and fragment are.
+    pub callback: String,
+    /// Time the user has. The browser closes itself afterwards.
+    pub timeout: Duration,
+}
+
+impl std::fmt::Debug for PortalSignIn {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("PortalSignIn")
+            .field("url", &self.url)
+            .field("callback", &self.callback)
+            .field("timeout", &self.timeout)
+            .field("cookies", &self.cookies)
+            .finish()
+    }
+}
+
+/// What the browser hands back when it reaches the callback page.
+#[derive(Clone, PartialEq, Eq)]
+pub struct PortalSession {
+    /// Address the handoff was read on: the callback page, as the browser
+    /// saw it.
+    pub url: String,
+    /// Value of the `Cookie` header for `url` in the browser's profile.
+    /// Empty when the instance set none.
+    pub cookies: String,
+    /// The handoff as the page exposed it. The caller parses it and trusts
+    /// nothing in it before the instance confirms it.
+    pub handoff: String,
+}
+
+impl std::fmt::Debug for PortalSession {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        // The query of the page can name a ticket the portal issued.
+        let mut page = Url::parse(&self.url)
+            .unwrap_or_else(|_| Url::parse("about:blank").expect("a fixed address"));
+        page.set_query(None);
+        page.set_fragment(None);
+        f.debug_struct("PortalSession")
+            .field("url", &page.as_str())
+            .field("cookies", &"[redacted]")
+            .field("handoff", &"[redacted]")
+            .finish()
+    }
+}
+
+/// Why a portal sign-in ended without a session. The variants name no
+/// secret: the text of [`PortalFailure::Failed`] comes from the platform
+/// alone.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum PortalFailure {
+    /// The platform has no in-app browser, or its WebView is missing.
+    Unavailable,
+    /// The user closed the browser before the sign-in reached the callback
+    /// page.
+    Closed,
+    /// The sign-in did not reach the callback page in the time given.
+    TimedOut,
+    /// The browser could not run the transaction: a request it refuses, a
+    /// cookie it did not store, a page renderer that ended, a portal that
+    /// left HTTPS, or a report that did not stand its check.
+    Failed(String),
+}
+
+/// Result of a portal sign-in, on the UI thread.
+pub type PortalCallback = Box<dyn FnOnce(Result<PortalSession, PortalFailure>) + Send>;
+
+/// Whether a character is valid in a cookie name.
+fn cookie_name_byte(byte: u8) -> bool {
+    byte.is_ascii_graphic() && !b"()<>@,;:\\\"/[]?={}".contains(&byte)
+}
+
+/// Whether a character is valid in a cookie value.
+fn cookie_value_byte(byte: u8) -> bool {
+    byte >= 0x80 || (byte.is_ascii_graphic() && !b"\" ,;\\".contains(&byte))
+}
+
+/// The HTTPS address in `text`, with a host and without user information.
+fn https_address(text: &str) -> Option<Url> {
+    let url = Url::parse(text).ok()?;
+    (url.scheme() == "https"
+        && url.has_host()
+        && url.username().is_empty()
+        && url.password().is_none())
+    .then_some(url)
+}
+
+impl PortalSignIn {
+    /// Whether `address` is the callback page: same HTTPS origin and exact
+    /// path as [`PortalSignIn::callback`], whatever its query and fragment
+    /// are.
+    pub fn is_callback(&self, address: &str) -> bool {
+        let Some(expected) = https_address(&self.callback) else {
+            return false;
+        };
+        https_address(address)
+            .is_some_and(|url| url.origin() == expected.origin() && url.path() == expected.path())
+    }
+
+    /// Checks the transaction before the platform gets it: the page and the
+    /// callback are HTTPS addresses, the cookies are well formed and bound
+    /// to an HTTPS address, and the time is neither missing nor unbounded.
+    /// The platform refuses anything else, so this keeps the refusal the
+    /// same everywhere.
+    pub fn checked(&self) -> Result<(), PortalFailure> {
+        let refusal = |what: &str| PortalFailure::Failed(what.to_owned());
+        let (Some(page), Some(callback)) =
+            (https_address(&self.url), https_address(&self.callback))
+        else {
+            return Err(refusal("the page and the callback must be HTTPS addresses"));
+        };
+        if page.origin() != callback.origin() {
+            return Err(refusal("the page and the callback must share an origin"));
+        }
+        if self.timeout.is_zero() || self.timeout > PORTAL_TIME_LIMIT {
+            return Err(refusal("the time of the sign-in is out of range"));
+        }
+        for text in [&self.url, &self.callback] {
+            if text.len() > PORTAL_TEXT_LIMIT {
+                return Err(refusal("an address of the sign-in is too long"));
+            }
+        }
+        for cookie in &self.cookies {
+            let bound = https_address(&cookie.url).ok_or_else(|| {
+                refusal("a cookie of the sign-in is not bound to an HTTPS address")
+            })?;
+            if bound.origin() != callback.origin() {
+                return Err(refusal("a cookie of the sign-in belongs to another origin"));
+            }
+            if cookie.url.len() > PORTAL_TEXT_LIMIT
+                || cookie.name.is_empty()
+                || cookie.name.len() > PORTAL_TEXT_LIMIT
+                || !cookie.name.bytes().all(cookie_name_byte)
+                || cookie.value.is_empty()
+                || cookie.value.len() > PORTAL_TEXT_LIMIT
+                || !cookie.value.bytes().all(cookie_value_byte)
+                || cookie
+                    .lifetime
+                    .is_some_and(|lifetime| lifetime > PORTAL_COOKIE_LIFETIME_LIMIT)
+            {
+                return Err(refusal("a cookie of the sign-in is not well formed"));
+            }
+        }
+        Ok(())
+    }
+}
 
 /// Called on the UI thread each time the system look changed: dark mode
 /// switched, or the wallpaper colours on Android 12 and newer. The UI reads
@@ -232,11 +416,14 @@ pub trait Services: Send + Sync {
         on_result(Err("qr scan: no camera on this platform".to_owned()));
     }
 
-    /// Opens `url` in the app's own browser, used for ENT logins, until a
-    /// page whose address starts with `stop_prefix` loads. `on_result` then
-    /// receives that page and its cookies, on the UI thread.
-    fn open_in_app_browser(&self, _url: &str, _stop_prefix: &str, on_result: BrowserCallback) {
-        on_result(Err("browser: not available on this platform".to_owned()));
+    /// Runs a sign-in the user completes in the app's own browser, as
+    /// [`PortalSignIn`] describes, and gives its outcome to `on_result`, on
+    /// the UI thread. The browser profile is empty before and after: a
+    /// platform that keeps one clears it. A platform without an in-app
+    /// browser answers [`PortalFailure::Unavailable`] at once, on the
+    /// calling thread.
+    fn open_portal(&self, _request: PortalSignIn, on_result: PortalCallback) {
+        on_result(Err(PortalFailure::Unavailable));
     }
 
     /// Takes the page the app was asked to open and has not read yet: a
@@ -385,6 +572,10 @@ pub(crate) fn download_name(name: &str) -> &str {
 pub mod android;
 #[cfg(not(target_os = "android"))]
 pub mod desktop;
+// Kotlin reaches the transaction through the Android services alone; the
+// rest of the platform keeps its conversions for the tests only.
+#[cfg(any(target_os = "android", test))]
+mod portal;
 /// The background sync. Its session opening is checked by the replays of the
 /// live provider, which have the pages of an instance.
 pub(crate) mod sync;
@@ -503,5 +694,253 @@ mod tests {
         assert!(shared.contains("not available"), "{shared}");
         assert!(!services.reduced_motion());
         assert_eq!(services.snackbar_timeout_ms(), DEFAULT_SNACKBAR_TIMEOUT_MS);
+    }
+
+    /// A portal sign-in to the student espace of a school, as the enrollment
+    /// builds it.
+    fn portal_sign_in() -> PortalSignIn {
+        PortalSignIn {
+            cookies: vec![PortalCookie {
+                url: "https://school.example/pronote/".into(),
+                name: "validationAppliMobile".into(),
+                value: "cas-token".into(),
+                lifetime: Some(Duration::from_secs(5 * 60)),
+            }],
+            url: "https://school.example/pronote/mobile.eleve.html?fd=1".into(),
+            callback: "https://school.example/pronote/mobile.eleve.html".into(),
+            timeout: Duration::from_secs(5 * 60),
+        }
+    }
+
+    #[test]
+    fn a_platform_without_a_browser_answers_at_once() {
+        let services = desktop::DesktopServices::new();
+        let answered = Arc::new(std::sync::Mutex::new(None));
+        let slot = answered.clone();
+        services.open_portal(
+            portal_sign_in(),
+            Box::new(move |result| *slot.lock().expect("the answer") = Some(result)),
+        );
+        assert_eq!(
+            answered.lock().expect("the answer").clone(),
+            Some(Err(PortalFailure::Unavailable)),
+            "the answer comes before the call returns"
+        );
+    }
+
+    #[test]
+    fn the_callback_is_the_exact_page_of_the_expected_origin() {
+        let sign_in = portal_sign_in();
+        for address in [
+            "https://school.example/pronote/mobile.eleve.html",
+            "https://school.example/pronote/mobile.eleve.html?fd=1",
+            "https://school.example/pronote/mobile.eleve.html?ticket=ST-1#done",
+            "https://school.example:443/pronote/mobile.eleve.html",
+            "https://SCHOOL.example/pronote/mobile.eleve.html",
+        ] {
+            assert!(sign_in.is_callback(address), "{address}");
+        }
+        for address in [
+            // Another origin.
+            "https://ent.example/pronote/mobile.eleve.html",
+            "https://school.example.eu/pronote/mobile.eleve.html",
+            "https://school.example:8443/pronote/mobile.eleve.html",
+            "https://school.example@ent.example/pronote/mobile.eleve.html",
+            // Another path: another espace, the directory, a suffix.
+            "https://school.example/pronote/mobile.parent.html",
+            "https://school.example/pronote/",
+            "https://school.example/pronote/mobile.eleve.html/",
+            "https://school.example/mobile.eleve.html",
+            "https://school.example/ent/pronote/mobile.eleve.html",
+            // Not HTTPS.
+            "http://school.example/pronote/mobile.eleve.html",
+            "file:///pronote/mobile.eleve.html",
+            "pronote://school.example/pronote/mobile.eleve.html",
+            "about:blank",
+            "",
+            "school.example/pronote/mobile.eleve.html",
+            // With user information.
+            "https://user@school.example/pronote/mobile.eleve.html",
+            "https://user:pw@school.example/pronote/mobile.eleve.html",
+        ] {
+            assert!(!sign_in.is_callback(address), "{address}");
+        }
+        let other = PortalSignIn {
+            callback: "https://school.example:8443/pronote/mobile.eleve.html".into(),
+            ..portal_sign_in()
+        };
+        assert!(other.is_callback("https://school.example:8443/pronote/mobile.eleve.html"));
+        assert!(!other.is_callback("https://school.example/pronote/mobile.eleve.html"));
+        let invalid = PortalSignIn {
+            callback: "http://school.example/pronote/mobile.eleve.html".into(),
+            ..portal_sign_in()
+        };
+        assert!(!invalid.is_callback("http://school.example/pronote/mobile.eleve.html"));
+    }
+
+    /// The transaction after `edit`, which the platform must refuse.
+    fn refused(edit: impl FnOnce(&mut PortalSignIn)) -> PortalFailure {
+        let mut sign_in = portal_sign_in();
+        edit(&mut sign_in);
+        match sign_in.checked() {
+            Err(failure) => failure,
+            Ok(()) => panic!("the platform took {sign_in:?}"),
+        }
+    }
+
+    /// The transaction after `edit` touched its first cookie, which the
+    /// platform must refuse.
+    fn refused_cookie(edit: impl FnOnce(&mut PortalCookie)) -> PortalFailure {
+        refused(|sign_in| edit(&mut sign_in.cookies[0]))
+    }
+
+    #[test]
+    fn a_transaction_is_checked_before_the_platform_gets_it() {
+        portal_sign_in().checked().unwrap();
+        for (page, callback) in [
+            // The page over HTTP.
+            (
+                "http://school.example/pronote/mobile.eleve.html?fd=1",
+                "https://school.example/pronote/mobile.eleve.html",
+            ),
+            // The callback over HTTP, or without a scheme.
+            (
+                "https://school.example/pronote/mobile.eleve.html?fd=1",
+                "http://school.example/pronote/mobile.eleve.html",
+            ),
+            (
+                "https://school.example/pronote/mobile.eleve.html?fd=1",
+                "school.example/pronote/mobile.eleve.html",
+            ),
+            // Neither is an address.
+            ("", "https://school.example/pronote/mobile.eleve.html"),
+            ("https://school.example/pronote/mobile.eleve.html?fd=1", ""),
+            // User information in either.
+            (
+                "https://user@school.example/pronote/mobile.eleve.html?fd=1",
+                "https://school.example/pronote/mobile.eleve.html",
+            ),
+            (
+                "https://school.example/pronote/mobile.eleve.html?fd=1",
+                "https://user:pw@school.example/pronote/mobile.eleve.html",
+            ),
+        ] {
+            assert_eq!(
+                refused(|sign_in| {
+                    sign_in.url = page.into();
+                    sign_in.callback = callback.into();
+                }),
+                PortalFailure::Failed("the page and the callback must be HTTPS addresses".into()),
+                "{page} / {callback}"
+            );
+        }
+        // Another port, another host: the callback belongs to the page.
+        for callback in [
+            "https://school.example:8443/pronote/mobile.eleve.html",
+            "https://ent.example/pronote/mobile.eleve.html",
+        ] {
+            assert_eq!(
+                refused(|sign_in| sign_in.callback = callback.into()),
+                PortalFailure::Failed("the page and the callback must share an origin".into()),
+                "{callback}"
+            );
+        }
+        assert_eq!(
+            refused(|sign_in| sign_in.cookies[0].url = "http://school.example/pronote/".into()),
+            PortalFailure::Failed(
+                "a cookie of the sign-in is not bound to an HTTPS address".into()
+            )
+        );
+        assert_eq!(
+            refused(|sign_in| sign_in.cookies[0].url = "https://ent.example/".into()),
+            PortalFailure::Failed("a cookie of the sign-in belongs to another origin".into())
+        );
+        for bad in [
+            "https://user@school.example/pronote/",
+            "school.example/pronote/",
+            "",
+        ] {
+            refused(|sign_in| sign_in.cookies[0].url = bad.into());
+        }
+        for name in ["", "a b", "a;b", "a=b", "a,b", "a\"b", "a\nb", "éléve"] {
+            refused_cookie(|cookie| cookie.name = name.into());
+        }
+        for value in ["", "a b", "a;b", "a,b", "a\"b", "a\\b", "a\nb"] {
+            refused_cookie(|cookie| cookie.value = value.into());
+        }
+        refused(|sign_in| sign_in.timeout = Duration::ZERO);
+        refused(|sign_in| sign_in.timeout = Duration::from_secs(2 * 60 * 60));
+        refused_cookie(|cookie| {
+            cookie.lifetime = Some(Duration::from_secs(401 * 24 * 60 * 60));
+        });
+        refused(|sign_in| {
+            sign_in.url = format!(
+                "https://school.example/pronote/{}",
+                "a".repeat(PORTAL_TEXT_LIMIT)
+            );
+        });
+        refused_cookie(|cookie| cookie.value = "v".repeat(PORTAL_TEXT_LIMIT + 1));
+        // The enrollment cookies: a year for the language, five minutes for
+        // the rest.
+        let mut year = portal_sign_in();
+        year.cookies[0].lifetime = Some(Duration::from_secs(365 * 24 * 60 * 60));
+        year.cookies[0].value = "1036".into();
+        year.cookies[0].name = "ielang".into();
+        year.checked().unwrap();
+        year.cookies[0].lifetime = None;
+        year.checked().unwrap();
+        // A long address and a long cookie are still taken below the limit.
+        let mut long = portal_sign_in();
+        long.url = format!(
+            "https://school.example/pronote/mobile.eleve.html?fd=1&{}",
+            "a".repeat(8192)
+        );
+        long.checked().unwrap();
+        let mut several = portal_sign_in();
+        several.cookies.push(PortalCookie {
+            url: "https://school.example/pronote/".into(),
+            name: "uuidAppliMobile".into(),
+            value: "0f2e9d6c-4b3a-4215-9687-1a2b3c4d5e6f".into(),
+            lifetime: Some(Duration::from_secs(5 * 60)),
+        });
+        several.checked().unwrap();
+        assert_eq!(
+            refused(|sign_in| sign_in.cookies.push(PortalCookie {
+                url: "https://school.example/pronote/".into(),
+                name: "uuidAppliMobile".into(),
+                value: "with space".into(),
+                lifetime: None,
+            })),
+            PortalFailure::Failed("a cookie of the sign-in is not well formed".into()),
+            "every cookie is checked, not the first alone"
+        );
+    }
+
+    #[test]
+    fn a_transaction_prints_no_cookie_value_nor_session() {
+        let secret = "PRIVATE-CREDENTIAL";
+        let mut sign_in = portal_sign_in();
+        sign_in.cookies[0].value = secret.into();
+        let session = PortalSession {
+            url: format!("{}?ticket={secret}#{secret}", sign_in.callback),
+            cookies: format!("session={secret}"),
+            handoff: format!(r#"{{"status":0,"mdp":"{secret}"}}"#),
+        };
+        let failure = PortalFailure::Failed("the page renderer ended".into());
+        for text in [
+            format!("{sign_in:?}"),
+            format!("{sign_in:#?}"),
+            format!("{:?}", sign_in.cookies[0]),
+            format!("{session:?}"),
+            format!("{session:#?}"),
+            format!("{:?}", PortalFailure::Closed),
+            format!("{:?}", PortalFailure::Unavailable),
+            format!("{:?}", PortalFailure::TimedOut),
+            format!("{failure:?}"),
+        ] {
+            assert!(!text.contains(secret), "{text}");
+        }
+        assert!(format!("{sign_in:?}").contains("validationAppliMobile"));
+        assert!(format!("{session:?}").contains(&sign_in.callback));
     }
 }

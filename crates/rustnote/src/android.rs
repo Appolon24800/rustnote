@@ -74,17 +74,31 @@ pub extern "system" fn Java_dev_appolon_rustnote_NativeBridge_onQrResult<'caller
         .resolve::<LogErrorAndDefault>();
 }
 
+/// Kotlin reports the outcome of a portal sign-in: `code` is one of the
+/// `PORTAL_*` constants of `NativeBridge`. A success carries the page the
+/// handoff was read on, its cookies and the handoff; the other codes carry
+/// nothing.
 #[unsafe(no_mangle)]
-pub extern "system" fn Java_dev_appolon_rustnote_NativeBridge_onBrowserResult<'caller>(
+pub extern "system" fn Java_dev_appolon_rustnote_NativeBridge_onPortalResult<'caller>(
     mut unowned: EnvUnowned<'caller>,
     _this: JObject<'caller>,
     id: jint,
+    code: jint,
     url: JString<'caller>,
     cookies: JString<'caller>,
+    handoff: JString<'caller>,
+    reason: JString<'caller>,
 ) {
     unowned
         .with_env(|env| -> JavaResult<()> {
-            android::browser_result(id, text(env, &url)?, text(env, &cookies)?);
+            android::portal_result(
+                id,
+                code,
+                text(env, &url)?,
+                text(env, &cookies)?,
+                text(env, &handoff)?,
+                text(env, &reason)?,
+            );
             Ok(())
         })
         .resolve::<LogErrorAndDefault>();

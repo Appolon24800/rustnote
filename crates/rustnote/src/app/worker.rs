@@ -56,11 +56,13 @@ impl PreparedRead {
 }
 
 pub(super) enum Response {
-    LoginSpaces(u64, Result<Vec<bool>, ProviderError>),
+    LoginSpaces(u64, Result<SignInSpaces, ProviderError>),
     Roster(u64, u64, String, Result<Option<ClientInfo>, ProviderError>),
     Startup(u64, Result<(Startup, Vec<ClientInfo>), ProviderError>),
     Read(u64, u64, ReadKey, ReadMode, Box<ReadResult>),
     Establishments(u64, Result<Resource<Vec<Establishment>>, ProviderError>),
+    /// How a sign-in ended. It always comes, late or not: a sign-in is
+    /// never cut.
     Connection(u64, Result<Resource<ClientInfo>, ProviderError>),
     Write(
         u64,
@@ -82,12 +84,21 @@ pub(super) struct WriteReceipt {
 
 pub(super) struct Ticket {
     id: u64,
-    abort: AbortHandle,
+    /// What stops the work when nobody waits for it any more. A sign-in
+    /// has none: see [`Worker::sign_in`].
+    abort: Option<AbortHandle>,
 }
 
 impl Ticket {
+    /// The identifier the reply of the request must name.
+    pub fn id(&self) -> u64 {
+        self.id
+    }
+
     pub fn abort(&self) {
-        self.abort.abort();
+        if let Some(abort) = &self.abort {
+            abort.abort();
+        }
     }
 }
 
@@ -95,6 +106,22 @@ impl Drop for Ticket {
     fn drop(&mut self) {
         self.abort();
     }
+}
+
+/// What a spawned task answered, as the request it ran reports.
+fn answered<T>(
+    joined: Result<Result<T, ProviderError>, tokio::task::JoinError>,
+) -> Result<T, ProviderError> {
+    joined.unwrap_or(Err(ProviderError::TaskFailed))
+}
+
+/// Wakes the interface: a reply waits in the channel.
+fn wake(ui: slint::Weak<App>) {
+    let _ = slint::invoke_from_event_loop(move || {
+        if let Some(ui) = ui.upgrade() {
+            ui.global::<Backend>().invoke_received();
+        }
+    });
 }
 
 pub(super) fn matches(ticket: &Option<Ticket>, id: u64) -> bool {
@@ -140,29 +167,34 @@ impl Worker {
         work: impl Future<Output = Result<T, ProviderError>> + Send + 'static,
         reply: impl FnOnce(u64, Result<T, ProviderError>) -> Response + Send + 'static,
     ) -> (u64, AbortHandle) {
+        let timeout = self.timeout;
+        self.spawn_with_deadline(ui, timeout, work, reply)
+    }
+
+    fn spawn_with_deadline<T: Send + 'static>(
+        &mut self,
+        ui: &App,
+        timeout: Duration,
+        work: impl Future<Output = Result<T, ProviderError>> + Send + 'static,
+        reply: impl FnOnce(u64, Result<T, ProviderError>) -> Response + Send + 'static,
+    ) -> (u64, AbortHandle) {
         self.generation += 1;
         let id = self.generation;
         let runtime = self.runtime.as_ref().expect("worker running");
         let mut task = runtime.spawn(work);
         let abort = task.abort_handle();
-        let timeout = self.timeout;
         let send = self.send.clone();
         let weak = ui.as_weak();
         runtime.spawn(async move {
             let result = match tokio::time::timeout(timeout, &mut task).await {
-                Ok(Ok(result)) => result,
-                Ok(Err(_)) => Err(ProviderError::TaskFailed),
+                Ok(joined) => answered(joined),
                 Err(_) => {
                     task.abort();
                     Err(ProviderError::Timeout)
                 }
             };
             if send.send(reply(id, result)).is_ok() {
-                let _ = slint::invoke_from_event_loop(move || {
-                    if let Some(ui) = weak.upgrade() {
-                        ui.global::<Backend>().invoke_received();
-                    }
-                });
+                wake(weak);
             }
         });
         (id, abort)
@@ -175,7 +207,37 @@ impl Worker {
         reply: impl FnOnce(u64, Result<T, ProviderError>) -> Response + Send + 'static,
     ) -> Ticket {
         let (id, abort) = self.spawn(ui, work, reply);
-        Ticket { id, abort }
+        Ticket {
+            id,
+            abort: Some(abort),
+        }
+    }
+
+    /// Starts a sign-in and returns the ticket its reply must match. The
+    /// work is never cut: a sign-in saves its account from a thread that an
+    /// aborted task does not stop, so a sign-in cut while it saves leaves the
+    /// account saved and the interface saying otherwise. Its reply always
+    /// comes, and the controller gives up on it in its own time.
+    pub fn sign_in(
+        &mut self,
+        ui: &App,
+        work: impl Future<Output = Result<Resource<ClientInfo>, ProviderError>> + Send + 'static,
+    ) -> Ticket {
+        self.generation += 1;
+        let id = self.generation;
+        let runtime = self.runtime.as_ref().expect("worker running");
+        let task = runtime.spawn(work);
+        let send = self.send.clone();
+        let weak = ui.as_weak();
+        runtime.spawn(async move {
+            if send
+                .send(Response::Connection(id, answered(task.await)))
+                .is_ok()
+            {
+                wake(weak);
+            }
+        });
+        Ticket { id, abort: None }
     }
 
     // Aborting a write cannot undo a possibly committed server operation.

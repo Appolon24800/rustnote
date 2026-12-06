@@ -60,7 +60,7 @@ mod redaction_tests {
 
     use super::*;
     use crate::auth::QrCode;
-    use crate::ent::{forms, BrowserFlow, EntFlowSpec};
+    use crate::ent::{forms, BrowserFlow, EntFlowSpec, Handoff, MobileEnrollment};
     use crate::session::{LoginOptions, Reply, SessionOptions};
     use crate::transport::{CookieJar, MockReply, Request as HttpRequest};
 
@@ -114,6 +114,19 @@ mod redaction_tests {
                 &url,
                 &format!("<form><input name='csrf' value='{secret}'></form>"),
             )),
+            Box::new(Handoff {
+                login: secret.into(),
+                token: secret.into(),
+            }),
+            Box::new(
+                MobileEnrollment::new(
+                    &Url::parse("https://school.example/pronote/mobile.eleve.html").unwrap(),
+                    secret,
+                    secret,
+                    1036,
+                )
+                .unwrap(),
+            ),
             Box::new(MockReply::text(secret).at(url.clone())),
             Box::new(
                 HttpRequest::post(url.clone(), secret.as_bytes()).with_header("Cookie", secret),

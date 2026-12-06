@@ -27,6 +27,14 @@ expected espace page. `BrowserFlow::validate_callback` checks the HTTPS
 origin and exact espace path. A host must still authenticate the browser
 transaction before accepting cookies or a mobile token.
 
+The Android application offers one browser path only, the mobile
+enrollment of [Browser fallback and mobile enrollment](#browser-fallback-and-mobile-enrollment):
+the user signs in on the pages of the portal, and the application keeps the
+mobile token that the web client of the espace exposes, never a password
+and never the cookies of the portal. `ent::MobileEnrollment` names the
+cookies, the page and the hand-off of that path and reads the hand-off
+strictly. The headless adapters of this crate stay out of the application.
+
 The sections below describe the observed provider flows and browser steps.
 
 ## Find the entry point
@@ -395,3 +403,69 @@ implementation](https://github.com/PapillonApp/Papillon/blob/3d983b338b821828609
 also consumes the mobile token after the browser returns. Confirm the
 student and parent paths separately; the local demo has delegation
 disabled and did not issue this handoff during the research.
+
+### What the application implements
+
+Rustnote on Android signs in to a delegated espace with the enrollment
+above and with nothing else. Headless ENT stays out of the application:
+Rust never receives, stores or sends the password of the portal.
+
+1. When the user picks an espace, the provider reads `InfoMobileApp.json`
+   again. An espace is offered through the portal when it carries
+   `avecDelegation` and the instance publishes `CAS.jetonCAS`, whatever
+   `CAS.actif` says, as the official shell reads it. Without the token the
+   espace is not offered through the portal, and the screen says to use a
+   QR code. An espace that takes a password is offered as before.
+2. `Services::open_portal` gives the in-app browser one transaction. Rust
+   checks it first; the platform would refuse anything else. The browser
+   removes every cookie of its profile, clears its storage and cache, sets
+   `validationAppliMobile`, `uuidAppliMobile` for five minutes and
+   `ielang` for a year on the instance root, then opens the espace with
+   `fd=1`.
+3. The hand-off is read with `evaluateJavascript` only while the address of
+   the WebView is the espace: HTTPS, the same origin and the exact path,
+   whatever the query is. The script checks the address of its own page a
+   second time. Nothing is exposed to the page. The browser closes itself
+   when the enrollment window and twenty seconds more have passed, and
+   empties its profile again before it reports.
+4. Rust trusts nothing of the report on its word. The platform checks that
+   the page is the callback of the transaction; the provider checks the
+   hand-off against the espace it computed, with
+   `MobileEnrollment::handoff`. A page that is not the espace, `status: 1`
+   and a hand-off without a login or without a token are three outcomes of
+   their own, and none stores an account.
+5. The application signs in with `Credentials::MobileToken`, under the
+   login of the page, with the identifier of the application the cookies
+   named. The account keeps the token and that identifier as a QR account
+   does, and opens again with the flag of a direct sign-in, without the
+   browser. The cookies of the callback page are reported for the probes
+   and are not used.
+6. A browser the user closed is a neutral line on the portal screen, not an
+   error. A timeout, a refusal, a page that is not the espace, a missing
+   token and a browser that is missing or could not run the transaction
+   each have their message. The reason of a failure goes to the log alone,
+   and no token, cookie or hand-off reaches a log, an error or a `Debug`
+   output.
+
+`docs/BUILD-ANDROID.md` describes `BrowserActivity` and the probe
+`portal=`.
+
+Nothing of this path ran against an instance that delegates its login: no
+ENT account was available. The replays of the provider cover the student
+and the parent espace, every outcome, and the reopening of the account by
+token, over the captured pages of the demonstration instance. Three points
+need an authorized test:
+
+- That the espace opened with the cookies ends, after the portal returns
+  to it, with the web client in validation mode and `window.loginState`
+  set, for each kind of portal, with MFA and with a redirect chain.
+- That the instance accepts the token of the page for this application,
+  which sends `uuidAppliMobile` again with the token, for a student and
+  for a parent.
+- That the account opens again by token on an instance that delegates its
+  login. This client opens the page of a token account with `login=true`,
+  as pronotepy does. The official shell opens it with the cookie
+  `appliMobile=1` and without `login=true` unless the user chose a direct
+  sign-in, and says in a comment that a server not configured for
+  `login=true` then refuses the mobile token. If a school refuses it, the
+  session stops on a redirect and the account cannot reopen.

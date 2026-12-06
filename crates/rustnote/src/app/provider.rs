@@ -1,6 +1,11 @@
 //! Scoped, object-safe boundary between the controller and the repository.
 
-use std::{future::Future, path::PathBuf, pin::Pin, time::Instant};
+use std::{
+    future::Future,
+    path::PathBuf,
+    pin::Pin,
+    time::{Duration, Instant},
+};
 
 use chrono::{DateTime, NaiveDate, NaiveDateTime, Utc};
 use serde::{Deserialize, Serialize};
@@ -68,6 +73,23 @@ impl<T> Resource<T> {
     }
 }
 
+/// The spaces an instance offers for a sign-in by address.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct SignInSpaces {
+    /// Spaces that take a PRONOTE password: student, then parent.
+    pub direct: Vec<bool>,
+    /// Spaces whose sign-in goes through the school portal, in a browser:
+    /// student, then parent.
+    pub delegated: Vec<bool>,
+}
+
+impl SignInSpaces {
+    /// Whether the instance offers no space this client can sign in to.
+    pub fn is_empty(&self) -> bool {
+        self.direct.is_empty() && self.delegated.is_empty()
+    }
+}
+
 /// Failure classes that the controller can distinguish from valid empty data.
 #[derive(Clone, Copy, Debug, Eq, PartialEq, thiserror::Error)]
 pub enum ProviderError {
@@ -89,8 +111,31 @@ pub enum ProviderError {
     InstanceUnavailable,
     #[error("instance version unsupported")]
     InstanceVersion,
-    #[error("delegated sign-in unsupported")]
+    #[error("instance delegates sign-in to a portal Rustnote cannot run")]
     DelegatedSignIn,
+    /// The user closed the school portal before it handed over a sign-in.
+    #[error("portal sign-in cancelled")]
+    PortalCancelled,
+    /// The school portal did not hand over a sign-in in the time given.
+    #[error("portal sign-in timed out")]
+    PortalTimedOut,
+    /// The sign-in ended on a page that is not the espace of the instance.
+    #[error("portal sign-in ended away from the espace")]
+    PortalPage,
+    /// The portal or the instance refused the sign-in.
+    #[error("portal sign-in refused")]
+    PortalRefused,
+    /// The instance gave no mobile token for this application.
+    #[error("portal sign-in gave no mobile token")]
+    PortalNoToken,
+    /// The platform has no in-app browser to sign in with.
+    #[error("portal sign-in unavailable")]
+    PortalUnavailable,
+    /// The browser could not run the transaction: a cookie it did not
+    /// store, a page renderer that ended, a portal that left HTTPS, or a
+    /// report that did not stand its check.
+    #[error("portal sign-in failed")]
+    PortalFailed,
     #[error("QR code or confirmation code invalid")]
     InvalidCode,
     #[error("request timed out")]
@@ -98,6 +143,13 @@ pub enum ProviderError {
     #[error("request task failed")]
     TaskFailed,
 }
+
+/// Time the interface gives a sign-in by password or by QR code before it
+/// reports a timeout and stops waiting for it. Every request of the protocol
+/// has a shorter time of its own, so a sign-in that needs this long is one
+/// the network is failing. The sign-in goes on, and its outcome follows
+/// when it has one.
+pub const SIGN_IN_TIME: Duration = Duration::from_secs(60);
 
 /// A sendable operation, polled on the application's worker runtime.
 pub type Request<'a, T> = Pin<Box<dyn Future<Output = Result<T, ProviderError>> + Send + 'a>>;
@@ -475,9 +527,45 @@ pub trait DataProvider: Send + Sync {
         false
     }
 
-    /// Lists the supported spaces at a manually entered address.
-    fn login_spaces(&self, _address: String) -> Request<'_, Vec<bool>> {
-        Box::pin(async { Ok(vec![false, true]) })
+    /// Lists the spaces at a manually entered address, with how each one
+    /// takes a sign-in.
+    fn login_spaces(&self, _address: String) -> Request<'_, SignInSpaces> {
+        Box::pin(async {
+            Ok(SignInSpaces {
+                direct: vec![false, true],
+                delegated: Vec::new(),
+            })
+        })
+    }
+
+    /// Whether this platform can run the browser of a portal sign-in.
+    fn can_connect_portal(&self) -> bool {
+        false
+    }
+
+    /// Time the interface gives a sign-in by password or by QR code before
+    /// it reports a timeout. See [`SIGN_IN_TIME`].
+    fn sign_in_time(&self) -> Duration {
+        SIGN_IN_TIME
+    }
+
+    /// Time the interface gives a sign-in through the school portal before
+    /// it reports a timeout. The browser ends the transaction itself at the
+    /// time of the enrollment; this ends the wait of the interface.
+    fn portal_time(&self) -> Duration {
+        SIGN_IN_TIME
+    }
+
+    /// Signs in to the space `parent` selects at `address` through the
+    /// school portal, in the platform's browser, and enrolls this
+    /// application with the mobile token the instance hands over.
+    fn connect_portal(
+        &self,
+        _address: String,
+        _parent: bool,
+        _remember: bool,
+    ) -> Request<'_, Resource<ClientInfo>> {
+        Box::pin(async { Err(ProviderError::Unsupported) })
     }
 
     /// Enrolls a scanned code using the separate four-digit confirmation code.
