@@ -56,7 +56,7 @@ impl PreparedRead {
 }
 
 pub(super) enum Response {
-    LoginSpaces(u64, Result<Vec<bool>, ProviderError>),
+    LoginSpaces(u64, Result<SignInSpaces, ProviderError>),
     Roster(u64, u64, String, Result<Option<ClientInfo>, ProviderError>),
     Startup(u64, Result<(Startup, Vec<ClientInfo>), ProviderError>),
     Read(u64, u64, ReadKey, ReadMode, Box<ReadResult>),
@@ -140,12 +140,22 @@ impl Worker {
         work: impl Future<Output = Result<T, ProviderError>> + Send + 'static,
         reply: impl FnOnce(u64, Result<T, ProviderError>) -> Response + Send + 'static,
     ) -> (u64, AbortHandle) {
+        let timeout = self.timeout;
+        self.spawn_with_deadline(ui, timeout, work, reply)
+    }
+
+    fn spawn_with_deadline<T: Send + 'static>(
+        &mut self,
+        ui: &App,
+        timeout: Duration,
+        work: impl Future<Output = Result<T, ProviderError>> + Send + 'static,
+        reply: impl FnOnce(u64, Result<T, ProviderError>) -> Response + Send + 'static,
+    ) -> (u64, AbortHandle) {
         self.generation += 1;
         let id = self.generation;
         let runtime = self.runtime.as_ref().expect("worker running");
         let mut task = runtime.spawn(work);
         let abort = task.abort_handle();
-        let timeout = self.timeout;
         let send = self.send.clone();
         let weak = ui.as_weak();
         runtime.spawn(async move {
@@ -175,6 +185,21 @@ impl Worker {
         reply: impl FnOnce(u64, Result<T, ProviderError>) -> Response + Send + 'static,
     ) -> Ticket {
         let (id, abort) = self.spawn(ui, work, reply);
+        Ticket { id, abort }
+    }
+
+    /// Starts a request that waits for the user, with the deadline `limit`
+    /// in place of the one of the other requests. A portal sign-in gives the
+    /// platform its own time and reports the outcome itself; the deadline
+    /// ends a request whose platform never answered.
+    pub fn start_interactive<T: Send + 'static>(
+        &mut self,
+        ui: &App,
+        limit: Duration,
+        work: impl Future<Output = Result<T, ProviderError>> + Send + 'static,
+        reply: impl FnOnce(u64, Result<T, ProviderError>) -> Response + Send + 'static,
+    ) -> Ticket {
+        let (id, abort) = self.spawn_with_deadline(ui, limit, work, reply);
         Ticket { id, abort }
     }
 

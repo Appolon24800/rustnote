@@ -97,6 +97,19 @@ component FormAlert inherits Rectangle {
     }
 }
 
+// The shape of an alert, for a line that is not an error.
+component FormNotice inherits Rectangle {
+    in property <string> text;
+    min-height: max(52px, body.min-height + 16px);
+    border-radius: Shape.medium;
+    background: Palette.secondary-container;
+    body := Label {
+        x: 12px; width: parent.width - 24px; height: parent.height;
+        text: root.text; wrap: word-wrap; color: Palette.on-secondary-container;
+        font-weight: 600;
+    }
+}
+
 export component Setup inherits Flickable {
     mouse-drag-pan-enabled: true;
     content-width: self.width;
@@ -128,6 +141,7 @@ export component Setup inherits Flickable {
             title: Tr.text(Session.setup == "welcome" ? "welcome-title" : "setup-" + Session.setup);
             description: Tr.text(Session.setup == "welcome" ? "welcome-description" :
                 Session.setup == "credentials" && Session.demo ? "setup-hint-credentials-demo" :
+                Session.setup == "connecting" && Session.portal ? "setup-hint-connecting-portal" :
                 "setup-hint-" + Session.setup);
         }
         if Session.setup-error != "" && Session.setup != "address" && Session.setup != "credentials": FormAlert { text: Session.setup-error; }
@@ -173,12 +187,43 @@ export component Setup inherits Flickable {
         if Session.setup == "space": VerticalLayout {
             spacing: 8px;
             if Session.student-space: RecordRow {
-                item: { title: Tr.text("student"), subtitle: Tr.text("student-space-hint"), icon: @image-url("../icons/person.svg"), tint: Palette.primary };
+                item: {
+                    title: Tr.text("student"),
+                    subtitle: Tr.text(Session.student-delegated ? "portal-space-hint" : "student-space-hint"),
+                    icon: @image-url("../icons/person.svg"),
+                    tint: Session.student-delegated ? Palette.secondary : Palette.primary
+                };
                 opened(id) => { Backend.action("space", "student"); }
             }
             if Session.parent-space: RecordRow {
-                item: { title: Tr.text("parent"), subtitle: Tr.text("parent-space-hint"), icon: @image-url("../icons/people.svg"), tint: Palette.tertiary };
+                item: {
+                    title: Tr.text("parent"),
+                    subtitle: Tr.text(Session.parent-delegated ? "portal-space-hint" : "parent-space-hint"),
+                    icon: @image-url("../icons/people.svg"),
+                    tint: Session.parent-delegated ? Palette.secondary : Palette.tertiary
+                };
                 opened(id) => { Backend.action("space", "parent"); }
+            }
+        }
+        // A space whose sign-in goes through the school portal: the portal
+        // opens in the browser of the application and the account follows
+        // from what it hands over.
+        if Session.setup == "portal": VerticalLayout {
+            spacing: 12px;
+            if Session.setup-notice != "": FormNotice { text: Session.setup-notice; }
+            if !Session.demo: CheckBox {
+                width: parent.width;
+                label: Tr.text("remember"); description: self.label; checked: Session.remember;
+                activated => { Backend.edit("remember", Session.remember ? "no" : "yes"); }
+            }
+            Button {
+                label: Tr.text("open-portal");
+                has-icon: true; glyph: @image-url("../icons/lock.svg");
+                activated => { Backend.action("connect-portal", ""); }
+            }
+            Button {
+                label: Tr.text("cancel-action"); style: ButtonStyle.text;
+                activated => { Backend.action("cancel-portal", ""); }
             }
         }
         if Session.setup == "credentials": VerticalLayout {

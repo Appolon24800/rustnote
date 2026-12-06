@@ -4,6 +4,10 @@
 //! supported HTTPS password form. Interactive routes use a browser.
 //! After a delegated PRONOTE page is reached, open the session with the same
 //! transport and authenticate with `Credentials::Password { pour_ent: true }`.
+//!
+//! [`MobileEnrollment`] is the other way: the browser signs in on the espace
+//! itself and hands over the mobile token the instance issues there, and the
+//! session then authenticates with `Credentials::MobileToken`.
 
 //!
 //! ```no_run
@@ -23,6 +27,7 @@
 pub mod forms;
 
 mod catalogue;
+mod enrollment;
 mod flows;
 
 use async_trait::async_trait;
@@ -34,6 +39,10 @@ use crate::transport::{validate_http_url, Request, Response, Transport};
 use crate::Space;
 
 pub use catalogue::{EntFlowKind, EntFlowVariant, EntHeadless, EntRoute, EntRouteKind};
+pub use enrollment::{
+    EnrollmentCookie, Handoff, HandoffError, MobileEnrollment, ENROLLMENT_WINDOW,
+    LANGUAGE_COOKIE_LIFETIME,
+};
 
 /// Every login route of the catalogue, sorted by id.
 pub fn routes() -> &'static [EntRoute] {

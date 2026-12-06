@@ -31,18 +31,43 @@ object NativeBridge {
     /** Runs one background sync. Returns `SYNC_DONE`, `SYNC_RETRY` or `SYNC_FAILED`. */
     external fun nativeSync(): Int
 
-    /**
-     * Ends the scan that Rust started under `requestId`. `content` is null
+    /** Ends the scan that Rust started under `requestId`. `content` is null
      * when the user backed out or the camera was refused.
      */
     external fun onQrResult(requestId: Int, content: String?)
 
-    /**
-     * Ends the browser session that Rust started under `requestId`. `url` is
-     * null when the browser closed before the page under the stop prefix
-     * loaded.
+    /** The portal sign-in reached its callback page and read the handoff there. */
+    const val PORTAL_DONE: Int = 0
+
+    /** The user closed the browser before the callback page handed over a sign-in. */
+    const val PORTAL_CLOSED: Int = 1
+
+    /** The sign-in did not reach the callback page in the time given. */
+    const val PORTAL_TIMED_OUT: Int = 2
+
+    /** The device has no WebView, or the browser could not open. */
+    const val PORTAL_UNAVAILABLE: Int = 3
+
+    /** The browser could not run the transaction: it refused the request, a
+     * cookie was not stored, or the page renderer ended.
      */
-    external fun onBrowserResult(requestId: Int, url: String?, cookies: String?)
+    const val PORTAL_FAILED: Int = 4
+
+    /**
+     * Ends the portal sign-in that Rust started under `requestId`. `code` is
+     * one of the `PORTAL_*` constants. `PORTAL_DONE` carries the page the
+     * handoff was read on, the cookies of that page and the handoff; the
+     * other codes carry nothing. `reason` names a `PORTAL_FAILED` outcome in
+     * the words of this application, never of a page.
+     */
+    external fun onPortalResult(
+        requestId: Int,
+        code: Int,
+        url: String?,
+        cookies: String?,
+        handoff: String?,
+        reason: String?,
+    )
 
     /** Reports a link the activity was asked to open, such as `rustnote://grades`. */
     external fun onDeepLink(url: String?)

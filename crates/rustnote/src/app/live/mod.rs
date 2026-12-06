@@ -18,8 +18,9 @@ use pronote_core::{
 };
 use pronote_protocol::{
     auth::{decrypt_qr_code, QrCode},
-    discovery::instance_info,
-    session::SessionOptions,
+    discovery::{instance_info, InstanceInfo},
+    ent::{HandoffError, MobileEnrollment, ENROLLMENT_WINDOW},
+    session::{instance_root, SessionOptions},
     transport::{ReqwestTransportBuilder, Transport, DEFAULT_USER_AGENT},
     Error, Session, SessionConfig, Space,
 };
@@ -28,7 +29,7 @@ use serde::{Deserialize, Serialize};
 use url::Url;
 
 use super::{model::*, provider::*};
-use crate::platform::Services;
+use crate::platform::{PortalCookie, PortalFailure, PortalSession, PortalSignIn, Services};
 
 const UUID_KEY: &str = "ui/application-uuid";
 const DEMO_ADDRESS: &str = "https://demo.index-education.net/pronote/mobile.eleve.html";
@@ -501,6 +502,7 @@ impl LiveProvider {
             && !self
                 .spaces(account.instance_url.clone())
                 .await?
+                .direct
                 .contains(&input.parent)
         {
             return Err(ProviderError::Unsupported);
@@ -518,8 +520,14 @@ impl LiveProvider {
             .await
     }
 
-    async fn spaces(&self, address: String) -> Result<Vec<bool>, ProviderError> {
-        let url = parse_address(&address)?;
+    async fn spaces(&self, address: String) -> Result<SignInSpaces, ProviderError> {
+        self.instance(&address).await.map(|(_, spaces)| spaces)
+    }
+
+    /// What the information file of the instance at `address` says, and the
+    /// spaces it offers for a sign-in.
+    async fn instance(&self, address: &str) -> Result<(InstanceInfo, SignInSpaces), ProviderError> {
+        let url = parse_address(address)?;
         let transport = (self.0.transport)().map_err(protocol_error)?;
         let info = instance_info(transport.as_ref(), &url)
             .await
@@ -528,22 +536,45 @@ impl LiveProvider {
         if info.version.first().is_none_or(|version| *version < 2026) {
             return Err(ProviderError::InstanceVersion);
         }
-        let spaces: Vec<_> = [Space::Student, Space::Parent]
-            .into_iter()
-            .filter(|space| {
-                info.cas_url.is_none()
-                    && info.spaces.iter().any(|entry| {
-                        entry.genre == space.mobile_genre()
-                            && entry.page == space.page(true)
-                            && !entry.delegated
-                    })
-            })
-            .map(|space| space == Space::Parent)
-            .collect();
+        let mut spaces = SignInSpaces::default();
+        for space in [Space::Student, Space::Parent] {
+            let Some(entry) = info.spaces.iter().find(|entry| {
+                entry.genre == space.mobile_genre() && entry.page == space.page(true)
+            }) else {
+                continue;
+            };
+            let parent = space == Space::Parent;
+            if entry.delegated {
+                // The portal hands over a mobile token only with the
+                // validation token the instance publishes for it.
+                if info.cas_token.is_some() {
+                    spaces.delegated.push(parent);
+                }
+            } else if info.cas_url.is_none() {
+                spaces.direct.push(parent);
+            }
+        }
         if spaces.is_empty() {
             return Err(ProviderError::DelegatedSignIn);
         }
-        Ok(spaces)
+        Ok((info, spaces))
+    }
+
+    /// The stable identifier of this application on the device, created on
+    /// first use. Every mobile enrollment sends it, and every later token
+    /// sign-in names it again.
+    async fn application_uuid(&self, stores: Arc<Stores>) -> Result<String, ProviderError> {
+        let this = self.clone();
+        blocking(move || {
+            let _guard = this.0.enroll.lock().expect("application UUID");
+            if let Some(uuid) = stores.secrets.try_get(UUID_KEY).map_err(store_error)? {
+                return Ok(uuid);
+            }
+            let uuid = new_uuid();
+            stores.secrets.set(UUID_KEY, &uuid).map_err(store_error)?;
+            Ok(uuid)
+        })
+        .await
     }
 
     async fn qr(
@@ -571,20 +602,7 @@ impl LiveProvider {
             return Err(ProviderError::InvalidCode);
         }
         let stores = self.stores().await?;
-        let app_uuid = blocking({
-            let this = self.clone();
-            let stores = stores.clone();
-            move || {
-                let _guard = this.0.enroll.lock().expect("application UUID");
-                if let Some(uuid) = stores.secrets.try_get(UUID_KEY).map_err(store_error)? {
-                    return Ok(uuid);
-                }
-                let uuid = new_uuid();
-                stores.secrets.set(UUID_KEY, &uuid).map_err(store_error)?;
-                Ok(uuid)
-            }
-        })
-        .await?;
+        let app_uuid = self.application_uuid(stores.clone()).await?;
         let account = Account::new("", space, url.to_string(), &login);
         let (mut session, clock) = self.open(&account, qr.with_login_page).await?;
         let info = session
@@ -610,6 +628,127 @@ impl LiveProvider {
         };
         self.enroll(stores, account, session, clock, credential, remember)
             .await
+    }
+
+    /// Signs in to a delegated space through the school portal. The browser
+    /// runs the enrollment of the espace; what it hands over is checked
+    /// again here, and the token is worth an account only once the instance
+    /// accepted it.
+    async fn portal(
+        &self,
+        address: String,
+        parent: bool,
+        remember: bool,
+    ) -> Result<ClientInfo, ProviderError> {
+        let (info, spaces) = self.instance(&address).await?;
+        let space = if parent {
+            Space::Parent
+        } else {
+            Space::Student
+        };
+        if !spaces.delegated.contains(&parent) {
+            return Err(ProviderError::DelegatedSignIn);
+        }
+        let cas_token = info.cas_token.ok_or(ProviderError::DelegatedSignIn)?;
+        let address = parse_address(&address)?;
+        let espace = instance_root(&address)
+            .and_then(|root| {
+                root.join(space.page(true))
+                    .map_err(|error| Error::Protocol(format!("bad espace page URL: {error}")))
+            })
+            .map_err(|_| ProviderError::DelegatedSignIn)?;
+        let stores = self.stores().await?;
+        let app_uuid = self.application_uuid(stores.clone()).await?;
+        let enrollment =
+            MobileEnrollment::new(&espace, &cas_token, &app_uuid, pronote_i18n::locale().lcid)
+                .map_err(|_| ProviderError::DelegatedSignIn)?;
+        let transaction = PortalSignIn {
+            cookies: enrollment
+                .cookies()
+                .iter()
+                .map(|cookie| PortalCookie {
+                    url: cookie.url.to_string(),
+                    name: cookie.name.to_owned(),
+                    value: cookie.value.clone(),
+                    lifetime: cookie.lifetime,
+                })
+                .collect(),
+            url: enrollment.page().to_string(),
+            callback: enrollment.espace().to_string(),
+            timeout: ENROLLMENT_WINDOW,
+        };
+        // The browser profile holds the portal session. This side keeps the
+        // token only: the cookies of the callback page are not used.
+        let PortalSession { url, handoff, .. } = self.browser(transaction).await?;
+        let handoff = enrollment
+            .handoff(
+                &Url::parse(&url).map_err(|_| ProviderError::PortalPage)?,
+                &handoff,
+            )
+            .map_err(|error| match error {
+                HandoffError::NotTheEspace => ProviderError::PortalPage,
+                HandoffError::Refused => ProviderError::PortalRefused,
+                HandoffError::NoToken => ProviderError::PortalNoToken,
+            })?;
+        let account = Account::new("", space, espace.to_string(), &handoff.login);
+        let (mut session, clock) = self.open(&account, true).await?;
+        let info = session
+            .login(&pronote_protocol::session::Credentials::MobileToken {
+                login: handoff.login,
+                token: handoff.token.clone(),
+                app_uuid: app_uuid.clone(),
+                account_pin: None,
+                device_name: None,
+            })
+            .await
+            .map_err(|error| match error {
+                // The instance took the portal sign-in and refused this
+                // application: that is a refusal of the sign-in, not of a
+                // password the user typed here.
+                Error::Refused(_) | Error::AuthFailed(_) => ProviderError::PortalRefused,
+                other => login_error(other),
+            })?;
+        if info.needs_pin {
+            return Err(ProviderError::Unsupported);
+        }
+        let credential = Credential::MobileToken {
+            // A token the instance replaced during the sign-in supersedes
+            // the one the page exposed.
+            token: info
+                .mobile_token
+                .filter(|token| !token.is_empty())
+                .unwrap_or(handoff.token),
+            application_uuid: app_uuid,
+        };
+        self.enroll(stores, account, session, clock, credential, remember)
+            .await
+    }
+
+    /// Runs a portal sign-in in the browser of the platform and waits for
+    /// its outcome. The platform ends the transaction itself when the user
+    /// gives up or the time is over.
+    async fn browser(&self, transaction: PortalSignIn) -> Result<PortalSession, ProviderError> {
+        let (send, receive) = tokio::sync::oneshot::channel();
+        self.0.services.open_portal(
+            transaction,
+            Box::new(move |result| {
+                let _ = send.send(result);
+            }),
+        );
+        receive
+            .await
+            .map_err(|_| ProviderError::Unavailable)?
+            .map_err(|failure| match failure {
+                PortalFailure::Closed => ProviderError::PortalCancelled,
+                PortalFailure::TimedOut => ProviderError::PortalTimedOut,
+                PortalFailure::Unavailable => ProviderError::PortalUnavailable,
+                // The reason is the platform's own; it belongs in the log
+                // and not in an error the interface shows.
+                PortalFailure::Failed(reason) => {
+                    log::info!("portal sign-in: {reason}");
+                    ProviderError::Unavailable
+                }
+            })
     }
 
     async fn enroll(
@@ -1132,13 +1271,19 @@ impl DataProvider for LiveProvider {
         cfg!(target_os = "android") && !self.0.demo
     }
 
+    fn can_connect_portal(&self) -> bool {
+        // Android is the platform with an in-app browser. The read-only
+        // demonstration sign-in never opens a portal.
+        cfg!(target_os = "android") && !self.0.demo
+    }
+
     fn can_reply(&self) -> bool {
         // The repository answers a discussion from the reply context of its
         // messages, on the one-shot session that sends a new message.
         ONE_SHOT_AVAILABLE && !self.0.demo
     }
 
-    fn login_spaces(&self, address: String) -> Request<'_, Vec<bool>> {
+    fn login_spaces(&self, address: String) -> Request<'_, SignInSpaces> {
         Box::pin(self.spaces(address))
     }
 
@@ -1157,6 +1302,19 @@ impl DataProvider for LiveProvider {
         remember: bool,
     ) -> Request<'_, Resource<ClientInfo>> {
         Box::pin(async move { self.qr(text, pin, remember).await.map(Resource::fresh) })
+    }
+
+    fn connect_portal(
+        &self,
+        address: String,
+        parent: bool,
+        remember: bool,
+    ) -> Request<'_, Resource<ClientInfo>> {
+        Box::pin(async move {
+            self.portal(address, parent, remember)
+                .await
+                .map(Resource::fresh)
+        })
     }
 }
 

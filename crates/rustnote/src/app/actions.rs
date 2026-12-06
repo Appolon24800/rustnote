@@ -2,9 +2,16 @@
 
 use std::{ffi::OsStr, path::Path};
 
+use pronote_protocol::ent::ENROLLMENT_WINDOW;
+
 use super::{worker::WriteReceipt, *};
 use slint::Model;
 use url::Url;
+
+/// Deadline of a portal sign-in in the worker. The platform ends the
+/// transaction itself when the enrollment window is over; this ends a
+/// request whose platform never answered.
+const PORTAL_DEADLINE: Duration = ENROLLMENT_WINDOW.saturating_add(Duration::from_secs(60));
 
 impl State {
     pub(super) fn enter_demo(&mut self, ui: &App) {
@@ -163,9 +170,10 @@ impl State {
         } else if !self.setup.is_empty() {
             let next = match self.setup.as_str() {
                 "connecting" if self.setup_method == "qr" => "welcome",
+                "connecting" if self.setup_method == "portal" => "portal",
                 "connecting" => "credentials",
                 "finding-spaces" => "address",
-                "credentials" => "space",
+                "credentials" | "portal" => "space",
                 "space" if !self.setup_method.is_empty() => self.setup_method.as_str(),
                 "welcome" if self.scope.is_none() => return changing,
                 "welcome" | "success" => "",
@@ -1090,6 +1098,7 @@ impl State {
             "address" | "space" | "credentials" | "success" => {
                 self.provider.can_connect() || self.mode == Mode::Preview
             }
+            "portal" => self.provider.can_connect_portal() || self.mode == Mode::Preview,
             "welcome" | "finish" | "" => true,
             _ => false,
         };
@@ -1097,6 +1106,7 @@ impl State {
             return;
         }
         self.setup_error = None;
+        self.setup_notice = None;
         self.setup_ticket = None;
         let session = ui.global::<Session>();
         session.set_searching(false);
@@ -1194,20 +1204,25 @@ impl State {
         &mut self,
         ui: &App,
         id: u64,
-        result: Result<Vec<bool>, ProviderError>,
+        result: Result<SignInSpaces, ProviderError>,
     ) {
         if self.setup != "finding-spaces" || !worker::matches(&self.setup_ticket, id) {
             return;
         }
         self.setup_ticket = None;
         match result {
-            Ok(spaces) if !spaces.is_empty() => {
-                self.spaces = spaces;
-                self.setup(ui, "space");
-            }
-            Ok(_) => {
-                self.setup = "address".into();
-                self.setup_error = Some("delegated-sign-in");
+            Ok(spaces) => {
+                self.spaces = spaces.direct;
+                self.portal_spaces = spaces.delegated;
+                // A delegated space is a way in only where the platform can
+                // open the portal.
+                let portal = self.mode != Mode::Production || self.provider.can_connect_portal();
+                if !self.spaces.is_empty() || portal && !self.portal_spaces.is_empty() {
+                    self.setup(ui, "space");
+                } else {
+                    self.setup = "address".into();
+                    self.setup_error = Some("delegated-sign-in");
+                }
             }
             Err(error) => {
                 self.setup = "address".into();
@@ -1215,6 +1230,33 @@ impl State {
             }
         }
         self.render(ui);
+    }
+
+    /// Opens the school portal for the space chosen at the address. The
+    /// platform runs the sign-in and names its outcome; the provider then
+    /// signs in with what the portal handed over.
+    fn connect_portal(&mut self, ui: &App) {
+        if self.setup != "portal"
+            || (self.mode == Mode::Production && !self.provider.can_connect_portal())
+        {
+            return;
+        }
+        let Some(address) = school_address(&self.credentials.address) else {
+            self.setup_error = Some("invalid-address");
+            return;
+        };
+        self.setup = "connecting".into();
+        self.setup_error = None;
+        self.setup_notice = None;
+        let provider = self.provider.clone();
+        let parent = self.credentials.parent;
+        let remember = self.credentials.remember;
+        self.setup_ticket = Some(self.worker.start_interactive(
+            ui,
+            PORTAL_DEADLINE,
+            async move { provider.connect_portal(address, parent, remember).await },
+            Response::Connection,
+        ));
     }
 
     fn connect_qr(&mut self, ui: &App) {
@@ -1303,11 +1345,23 @@ impl State {
                 self.persist(ui);
             }
             Err(error) => {
-                self.setup_error = Some(error_key(error));
                 if self.setup_method == "qr" {
+                    self.setup_error = Some(error_key(error));
                     self.setup = "welcome".into();
                     self.push_sheet(ui, Sheet::Scanner);
+                } else if self.setup_method == "portal" {
+                    // A portal closed before it signed in is the user's
+                    // choice, not an error; the portal opens again from here.
+                    if error == ProviderError::PortalCancelled {
+                        self.setup_notice = Some("portal-cancelled");
+                        self.setup_error = None;
+                    } else {
+                        self.setup_notice = None;
+                        self.setup_error = Some(error_key(error));
+                    }
+                    self.setup = "portal".into();
                 } else {
+                    self.setup_error = Some(error_key(error));
                     self.setup = "credentials".into();
                 }
             }
@@ -1674,13 +1728,25 @@ impl State {
                     self.discover_spaces(ui);
                 }
             }
-            "space"
-                if self.setup == "space"
-                    && matches!(id, "student" | "parent")
-                    && self.spaces.contains(&(id == "parent")) =>
-            {
-                self.credentials.parent = id == "parent";
-                self.setup(ui, "credentials");
+            "space" if self.setup == "space" && matches!(id, "student" | "parent") => {
+                let parent = id == "parent";
+                let portal = self.mode != Mode::Production || self.provider.can_connect_portal();
+                if self.spaces.contains(&parent) {
+                    self.credentials.parent = parent;
+                    self.setup(ui, "credentials");
+                } else if self.portal_spaces.contains(&parent) && portal {
+                    self.credentials.parent = parent;
+                    self.setup_method = "portal".into();
+                    self.setup(ui, "portal");
+                }
+            }
+            "connect-portal" => {
+                self.connect_portal(ui);
+                return;
+            }
+            "cancel-portal" if self.setup == "portal" => {
+                self.setup(ui, "space");
+                return;
             }
             "submit-address" if self.setup == "address" => {
                 if let Some(address) = school_address(&self.credentials.address) {
