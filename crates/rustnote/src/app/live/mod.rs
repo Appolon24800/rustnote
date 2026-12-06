@@ -68,6 +68,9 @@ struct Stores {
 #[derive(Default)]
 struct Connection {
     signed: Option<SignedIn>,
+    /// The account is a session the user chose not to keep, which has no
+    /// entry in the account index and cannot be opened again once it ends.
+    temporary: bool,
     failure: Option<(Instant, ProviderError)>,
 }
 
@@ -190,7 +193,7 @@ impl LiveProvider {
         id: &str,
         connection: &'a mut Connection,
     ) -> Result<&'a mut SignedIn, ProviderError> {
-        let temporary = connection.signed.as_ref().is_some_and(|row| row.temporary);
+        let temporary = connection.temporary;
         let stores = self.stores().await?;
         let account = if temporary {
             None
@@ -622,7 +625,11 @@ impl LiveProvider {
             .finish_sign_in(stores, account, session, clock, Some(credential), remember)
             .await?;
         let client = signed.roster.client.clone();
-        self.connection(&client.id).lock().await.signed = Some(signed);
+        let held = self.connection(&client.id);
+        let mut connection = held.lock().await;
+        connection.temporary = signed.temporary;
+        connection.signed = Some(signed);
+        drop(connection);
         if remember && !self.0.demo {
             let startup = self.startup().await.unwrap_or_default();
             if let Err(error) = self

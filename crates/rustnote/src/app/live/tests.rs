@@ -2480,6 +2480,7 @@ fn a_failure_before_the_write_went_out_is_not_uncertain() {
         "{outcome:?}"
     );
 }
+
 /// The background sync opens the page of an account with a mobile token with
 /// the flag of a direct sign-in, as the interface does: an instance that
 /// delegates its login to an ENT would otherwise send the session away.
@@ -2512,6 +2513,57 @@ fn the_background_sync_opens_a_token_account_with_the_direct_sign_in_flag() {
     }
 }
 
+/// A session the user chose not to keep has no entry in the account index.
+/// Its copy of the records serves the reads of the cache, and once it ends
+/// it reports its records as unavailable, not as refused.
+#[test]
+fn a_session_that_is_not_kept_keeps_its_copy_and_ends_as_unavailable() {
+    let instance = Arc::new(Instance::new());
+    let services = Arc::new(RecordingServices::default());
+    let runtime = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .unwrap();
+    let online = provider(instance.transport(), &services, isolated_stores());
+    let client = call(
+        &runtime,
+        online.connect(Credentials {
+            address: ADDRESS.into(),
+            username: "demo".into(),
+            password: PASSWORD.into(),
+            parent: false,
+            remember: false,
+        }),
+    )
+    .unwrap()
+    .data;
+    let scope = Scope {
+        account: client.id,
+        child: "student".into(),
+    };
+    let home = ReadKey::Home;
+
+    call(
+        &runtime,
+        online.read(scope.clone(), home.clone(), ReadMode::Force),
+    )
+    .unwrap();
+    // The account index does not know the account, and the copy of the
+    // session still answers the reads of the cache.
+    let stores = call(&runtime, online.stores()).unwrap();
+    assert!(stores.accounts.get(&scope.account).is_err());
+    let copy = call(&runtime, online.cached(&scope, &home)).unwrap();
+    assert!(matches!(copy.data, SchoolResource::Home(_)));
+
+    // Once the session ends, its records are unavailable.
+    call(&runtime, async {
+        online.connection(&scope.account).lock().await.signed = None;
+    });
+    assert!(matches!(
+        call(&runtime, online.read(scope, home, ReadMode::Force)),
+        Err(ProviderError::Unavailable)
+    ));
+}
 
 /// The transport of a live run, letting one identification through: a lost
 /// session ends the run instead of signing in again.

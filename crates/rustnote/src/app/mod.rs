@@ -102,6 +102,9 @@ struct State {
     default_account: String,
     roster: Vec<ClientInfo>,
     temporary_account: Option<String>,
+    /// The last startup record that names the account to open, kept while a
+    /// session the user chose not to keep is the active account.
+    restore_point: Startup,
     remembered_children: HashMap<String, String>,
     scope: Option<Scope>,
     scope_epoch: u64,
@@ -186,6 +189,7 @@ impl State {
             default_account: String::new(),
             roster: Vec::new(),
             temporary_account: None,
+            restore_point: Startup::default(),
             remembered_children: HashMap::new(),
             scope: None,
             scope_epoch: 0,
@@ -1003,6 +1007,7 @@ impl State {
     ) {
         match result {
             Ok((startup, roster)) => {
+                self.restore_point = startup.clone();
                 self.roster = roster;
                 self.notifications = startup.notification_categories;
                 self.sync_minutes = startup.sync_minutes;
@@ -1158,35 +1163,66 @@ impl State {
         self.save_busy = true;
         self.save_again = false;
         let can_restore = self.temporary_account.as_deref() != Some(&self.account);
+        // A session the user chose not to keep does not become the account
+        // the next start opens. The record of the account that was kept
+        // before stays in it; the settings follow the session.
+        let kept = if can_restore {
+            Startup::default()
+        } else {
+            self.restore_point.clone()
+        };
         let startup = Startup {
-            account: (can_restore && !self.account.is_empty()).then(|| self.account.clone()),
+            account: if can_restore {
+                (!self.account.is_empty()).then(|| self.account.clone())
+            } else {
+                kept.account.clone()
+            },
             child: if can_restore {
                 self.scope.as_ref().map(|scope| scope.child.clone())
             } else {
-                None
+                kept.child.clone()
             },
             route: if can_restore {
                 self.current_route()
             } else {
-                None
+                kept.route.clone()
             },
             language: Some(self.language.clone()),
             periods: if can_restore {
                 self.periods.clone()
             } else {
-                HashMap::new()
+                kept.periods.clone()
             },
-            week_offset: if can_restore { self.week } else { 0 },
-            day: if can_restore { self.day } else { 0 },
-            day_list: can_restore && self.day_list,
-            filter: if can_restore { self.filter } else { 0 },
+            week_offset: if can_restore {
+                self.week
+            } else {
+                kept.week_offset
+            },
+            day: if can_restore { self.day } else { kept.day },
+            day_list: if can_restore {
+                self.day_list
+            } else {
+                kept.day_list
+            },
+            filter: if can_restore {
+                self.filter
+            } else {
+                kept.filter
+            },
             theme_mode: self.appearance.mode,
             theme_seed: self.appearance.seed,
             reduced_motion: self.appearance.reduced,
             notification_categories: self.notifications.clone(),
             sync_minutes: self.sync_minutes,
-            scroll_offset: if can_restore { self.scroll_offset } else { 0.0 },
+            scroll_offset: if can_restore {
+                self.scroll_offset
+            } else {
+                kept.scroll_offset
+            },
         };
+        if can_restore {
+            self.restore_point = startup.clone();
+        }
         let provider = self.provider.clone();
         self.worker.detached(
             ui,

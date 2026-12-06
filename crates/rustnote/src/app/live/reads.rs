@@ -49,29 +49,52 @@ impl LiveProvider {
         key: &ReadKey,
     ) -> Result<Resource<SchoolResource>, ProviderError> {
         let stores = self.stores().await?;
+        // A session the user chose not to keep has no entry in the account
+        // index. Its copy is in the cache of its connection, in memory.
+        let temporary = {
+            let connection = self.connection(&scope.account);
+            let connection = connection.lock().await;
+            connection
+                .signed
+                .as_ref()
+                .filter(|signed| signed.temporary)
+                .and_then(|signed| {
+                    signed
+                        .roster
+                        .account(scope)
+                        .cloned()
+                        .map(|account| (account, signed.cache.clone()))
+                })
+        };
         let this = self.clone();
         let scope = scope.clone();
         let key = key.clone();
         let runtime = tokio::runtime::Handle::current();
         blocking(move || {
-            let account = stores.accounts.get(&scope.account).map_err(account_error)?;
-            let roster = this.0.roster.read().expect("account roster");
-            let account = roster
-                .get(&scope.account)
-                .and_then(|row| row.account(&scope))
-                .cloned()
-                .or_else(|| {
-                    (account.space == Space::Student && scope.child == "student").then_some(account)
-                })
-                .ok_or(ProviderError::Forbidden)?;
-            drop(roster);
-            let repository = Repository::cached_only(account, stores.cache.clone());
+            let (account, cache): (Account, Arc<dyn Cache>) = match temporary {
+                Some(temporary) => temporary,
+                None => {
+                    let account = stores.accounts.get(&scope.account).map_err(account_error)?;
+                    let roster = this.0.roster.read().expect("account roster");
+                    let account = roster
+                        .get(&scope.account)
+                        .and_then(|row| row.account(&scope))
+                        .cloned()
+                        .or_else(|| {
+                            (account.space == Space::Student && scope.child == "student")
+                                .then_some(account)
+                        })
+                        .ok_or(ProviderError::Forbidden)?;
+                    (account, stores.cache.clone())
+                }
+            };
+            let repository = Repository::cached_only(account, cache.clone());
             runtime.block_on(this.project(
                 &scope,
                 &key,
                 ReadMode::CacheOnly,
                 &repository,
-                &stores.cache,
+                &cache,
                 None,
             ))
         })
