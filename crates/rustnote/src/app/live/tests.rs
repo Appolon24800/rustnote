@@ -1860,6 +1860,9 @@ fn a_long_download_name_is_cut_and_keeps_its_extension() {
     let kept = cache_name(&accented);
     assert!(kept.len() <= 255 && kept.ends_with(".pdf"), "{kept}");
     assert_eq!(cache_name(&"x".repeat(300)).len(), 255);
+    // An extension as long as the limit leaves no stem: the name is cut whole.
+    let long_extension = format!("a.{}", "x".repeat(255));
+    assert_eq!(cache_name(&long_extension).len(), 255);
 }
 
 /// A row of a detail as the replays compare it.

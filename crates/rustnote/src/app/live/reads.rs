@@ -893,7 +893,15 @@ pub(super) fn cache_name(name: &str) -> String {
         Some((stem, extension)) if !stem.is_empty() => (stem, ".", extension),
         _ => (name, "", ""),
     };
-    let mut end = MAX_FILE_NAME_BYTES.saturating_sub(dot.len() + extension.len());
+    if dot.len() + extension.len() >= MAX_FILE_NAME_BYTES {
+        // The extension alone fills the name: nothing of a stem fits.
+        let mut end = MAX_FILE_NAME_BYTES;
+        while !name.is_char_boundary(end) {
+            end -= 1;
+        }
+        return name[..end].to_owned();
+    }
+    let mut end = MAX_FILE_NAME_BYTES - (dot.len() + extension.len());
     while !stem.is_char_boundary(end) {
         end -= 1;
     }
