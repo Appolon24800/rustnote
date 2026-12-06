@@ -582,7 +582,10 @@ impl LiveProvider {
             FileRequest::Attachment(_) => return Err(ProviderError::Unsupported),
         };
         // The download goes where the platform serves files to other
-        // applications, the one place another one can read them from.
+        // applications, the one place another one can read them from. The
+        // connection is released first: reads and writes of the account
+        // wait on it, and they do not depend on the file being saved.
+        drop(connection);
         let services = self.0.services.clone();
         let path = blocking(move || save_download(services.as_ref(), &name, &bytes)).await?;
         Ok(OpenFile::PrivatePath(path))
