@@ -3,7 +3,8 @@
 //! `AndroidServices` holds nothing that needs the Java VM. Each call attaches
 //! the calling thread, makes a few JNI calls with the handles of [`jni`] and
 //! returns. The two calls that wait for the user, the QR scan and the
-//! in-app browser, hand their result to a callback on the Slint thread.
+//! portal sign-in in the in-app browser, hand their result to a callback on
+//! the Slint thread.
 //!
 //! Kotlin reaches Rust through [`attach`] and the report functions below,
 //! which `crate::android` exports as native methods.
@@ -31,8 +32,9 @@ use slint::android::AndroidApp;
 use self::java::{call, object, static_call};
 pub(crate) use self::java::{JavaError, JavaResult};
 use super::{
-    BrowserCallback, BrowserSession, LookChangeHandler, MotionChangeHandler, Notification, Route,
-    SafeAreaChangeHandler, ScanCallback, ServiceResult, Services,
+    portal, LookChangeHandler, MotionChangeHandler, Notification, PortalCallback, PortalFailure,
+    PortalSignIn, PortalSession, Route, SafeAreaChangeHandler, ScanCallback, ServiceResult,
+    Services,
 };
 
 /// `Build.VERSION_CODES.S`: Material You palettes and their resources.
@@ -52,7 +54,6 @@ const BROWSER_ACTIVITY: &str = "dev.appolon.rustnote.BrowserActivity";
 const SYNC_WORKER: &str = "dev.appolon.rustnote.SyncWorker";
 
 const SCAN_CANCELLED: &str = "QR scan cancelled";
-const BROWSER_CLOSED: &str = "browser closed before the sign-in page loaded";
 
 /// Services on Android. Each call reads the process-wide handles of [`jni`].
 pub struct AndroidServices;
@@ -72,7 +73,7 @@ impl Default for AndroidServices {
 /// Waits for Java to report. One entry per request in flight.
 enum Pending {
     Scan(ScanCallback),
-    Browser(BrowserCallback),
+    Portal(PortalCallback),
 }
 
 static PENDING: LazyLock<Mutex<Vec<(i32, Pending)>>> = LazyLock::new(|| Mutex::new(Vec::new()));
@@ -119,7 +120,10 @@ pub fn stop() {
     for (id, request) in waiting {
         match request {
             Pending::Scan(_) => complete_scan(id, Err("the app window closed".to_owned())),
-            Pending::Browser(_) => complete_browser(id, Err("the app window closed".to_owned())),
+            Pending::Portal(_) => complete_portal(
+                id,
+                Err(PortalFailure::Failed("the app window closed".into())),
+            ),
         }
     }
 }
@@ -149,17 +153,18 @@ pub(crate) fn qr_result(id: i32, content: Option<String>) {
     complete_scan(id, content.ok_or_else(|| SCAN_CANCELLED.to_owned()));
 }
 
-/// Hands the outcome of the in-app browser to the app. `None` for `url` is a
-/// browser closed before reaching the stop address.
-pub(crate) fn browser_result(id: i32, url: Option<String>, cookies: Option<String>) {
-    let result = match url {
-        Some(url) => Ok(BrowserSession {
-            url,
-            cookies: cookies.unwrap_or_default(),
-        }),
-        None => Err(BROWSER_CLOSED.to_owned()),
-    };
-    complete_browser(id, result);
+/// Hands the outcome of a portal sign-in to the app. `code` is one of the
+/// codes of [`portal`]; a success carries its page, its cookies and its
+/// handoff, a failure carries nothing.
+pub(crate) fn portal_result(
+    id: i32,
+    code: i32,
+    url: Option<String>,
+    cookies: Option<String>,
+    handoff: Option<String>,
+    reason: Option<String>,
+) {
+    complete_portal(id, portal::outcome(code, url, cookies, handoff, reason));
 }
 
 /// Keeps the page of a link the activity was asked to open, until the app
@@ -290,8 +295,8 @@ fn complete_scan(id: i32, result: Result<String, String>) {
     }
 }
 
-fn complete_browser(id: i32, result: Result<BrowserSession, String>) {
-    if let Some(Pending::Browser(callback)) = take_pending(id) {
+fn complete_portal(id: i32, result: Result<PortalSession, PortalFailure>) {
+    if let Some(Pending::Portal(callback)) = take_pending(id) {
         run_on_ui(move || callback(result));
     }
 }
@@ -658,28 +663,33 @@ impl Services for AndroidServices {
         }
     }
 
-    fn open_in_app_browser(&self, url: &str, stop_prefix: &str, on_result: BrowserCallback) {
-        let id = register(Pending::Browser(on_result));
-        let (url, stop_prefix) = (url.to_owned(), stop_prefix.to_owned());
+    fn open_portal(&self, request: PortalSignIn, on_result: PortalCallback) {
+        let id = register(Pending::Portal(on_result));
+        // A request the platform refuses ends before any window opens.
+        let spec = match portal::spec(&request) {
+            Ok(spec) => spec,
+            Err(failure) => return complete_portal(id, Err(failure)),
+        };
         let posted = java::post_to_main(move |env, activity| {
             let class = java::app_class(env, activity, BROWSER_ACTIVITY)?;
-            let url = env.new_string(&url)?;
-            let stop_prefix = env.new_string(&stop_prefix)?;
+            let spec = env.new_string(&spec)?;
             env.call_static_method(
                 &class,
                 jni_str!("open"),
-                jni_sig!("(Landroid/content/Context;ILjava/lang/String;Ljava/lang/String;)V"),
+                jni_sig!("(Landroid/content/Context;ILjava/lang/String;)V"),
                 &[
                     JValue::Object(activity),
                     id.into(),
-                    JValue::Object(&url),
-                    JValue::Object(&stop_prefix),
+                    JValue::Object(&spec),
                 ],
             )?;
             Ok(())
         });
         if let Err(error) = posted {
-            complete_browser(id, Err(error.to_string()));
+            // The text of the Java error names the call that failed, never
+            // the request: the spec stays out of it.
+            log::warn!("portal sign-in: the browser did not open: {error}");
+            complete_portal(id, Err(PortalFailure::Unavailable));
         }
     }
 

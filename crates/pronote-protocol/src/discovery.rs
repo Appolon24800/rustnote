@@ -56,6 +56,10 @@ pub struct InstanceInfo {
     /// Untrusted CAS address advertised by the instance. Use the ENT
     /// catalogue or an explicitly configured origin before sending credentials.
     pub cas_url: Option<String>,
+    /// `CAS.jetonCAS` of the information file: what a delegated espace
+    /// expects in the `validationAppliMobile` cookie of a mobile enrollment.
+    /// `None` when the instance publishes none.
+    pub cas_token: Option<String>,
     /// The complete document, for anything not modelled above.
     pub raw: Value,
 }
@@ -184,6 +188,12 @@ pub fn parse_instance_info(document: &Value) -> Result<InstanceInfo> {
         let parsed = Url::parse(url).ok()?;
         (active && validate_http_url(&parsed, false).is_ok()).then(|| url.to_owned())
     });
+    let cas_token = document
+        .pointer("/CAS/jetonCAS")
+        .and_then(Value::as_str)
+        .map(str::trim)
+        .filter(|token| !token.is_empty())
+        .map(str::to_owned);
     Ok(InstanceInfo {
         spaces,
         version,
@@ -193,6 +203,7 @@ pub fn parse_instance_info(document: &Value) -> Result<InstanceInfo> {
             .filter(|name| !name.is_empty())
             .map(str::to_owned),
         cas_url: cas,
+        cas_token,
         raw: document.clone(),
     })
 }
@@ -377,6 +388,7 @@ mod tests {
         assert_eq!(info.version_text(), "2026.2.9");
         assert_eq!(info.establishment.as_deref(), Some("SITE DE DEMONSTRATION"));
         assert_eq!(info.cas_url, None);
+        assert_eq!(info.cas_token, None);
         assert_eq!(info.spaces.len(), 3);
         let parents = info.space(Space::Parent).unwrap();
         assert_eq!(
@@ -401,8 +413,33 @@ mod tests {
         }))
         .unwrap();
         assert_eq!(cas.cas_url.as_deref(), Some("https://cas.example.fr/"));
+        assert_eq!(cas.cas_token, None, "no token in that file");
         assert_eq!(cas.version_text(), "2024.1.2");
         assert!(cas.establishment.is_none());
+        // The token of the enrollment, as a delegated instance publishes it.
+        let delegated = parse_instance_info(&json!({
+            "espaces": [{"nom": "Élèves", "URL": "mobile.eleve.html", "genreEspace": 6, "avecDelegation": true}],
+            "version": [2026, 2, 9],
+            "CAS": {"actif": true, "casURL": "", "jetonCAS": " a-cas-token "}
+        }))
+        .unwrap();
+        assert_eq!(delegated.cas_token.as_deref(), Some("a-cas-token"));
+        assert!(delegated.cas_url.is_none());
+        assert!(delegated.space(Space::Student).unwrap().delegated);
+        for cas in [
+            json!({"actif": true, "jetonCAS": "  "}),
+            json!({"actif": true, "jetonCAS": ""}),
+            json!({"actif": true, "jetonCAS": 42}),
+            json!({"actif": true}),
+            json!({"actif": false, "jetonCAS": "token-of-an-inactive-cas"}),
+        ] {
+            let info = parse_instance_info(&json!({
+                "espaces": [{"nom": "Élèves", "URL": "mobile.eleve.html", "genreEspace": 6}],
+                "CAS": cas
+            }))
+            .unwrap();
+            assert_eq!(info.cas_token, None);
+        }
         let inactive = parse_instance_info(&json!({"espaces": [{"nom": "a", "URL": "parent.html", "genreEspace": 2}], "CAS": {"actif": true, "casURL": ""} })).unwrap();
         assert_eq!(inactive.cas_url, None);
         assert!(

@@ -68,6 +68,23 @@ impl<T> Resource<T> {
     }
 }
 
+/// The spaces an instance offers for a sign-in by address.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct SignInSpaces {
+    /// Spaces that take a PRONOTE password: student, then parent.
+    pub direct: Vec<bool>,
+    /// Spaces whose sign-in goes through the school portal, in a browser:
+    /// student, then parent.
+    pub delegated: Vec<bool>,
+}
+
+impl SignInSpaces {
+    /// Whether the instance offers no space this client can sign in to.
+    pub fn is_empty(&self) -> bool {
+        self.direct.is_empty() && self.delegated.is_empty()
+    }
+}
+
 /// Failure classes that the controller can distinguish from valid empty data.
 #[derive(Clone, Copy, Debug, Eq, PartialEq, thiserror::Error)]
 pub enum ProviderError {
@@ -89,8 +106,26 @@ pub enum ProviderError {
     InstanceUnavailable,
     #[error("instance version unsupported")]
     InstanceVersion,
-    #[error("delegated sign-in unsupported")]
+    #[error("instance delegates sign-in to a portal Rustnote cannot run")]
     DelegatedSignIn,
+    /// The user closed the school portal before it handed over a sign-in.
+    #[error("portal sign-in cancelled")]
+    PortalCancelled,
+    /// The school portal did not hand over a sign-in in the time given.
+    #[error("portal sign-in timed out")]
+    PortalTimedOut,
+    /// The sign-in ended on a page that is not the espace of the instance.
+    #[error("portal sign-in ended away from the espace")]
+    PortalPage,
+    /// The portal or the instance refused the sign-in.
+    #[error("portal sign-in refused")]
+    PortalRefused,
+    /// The instance gave no mobile token for this application.
+    #[error("portal sign-in gave no mobile token")]
+    PortalNoToken,
+    /// The platform has no in-app browser to sign in with.
+    #[error("portal sign-in unavailable")]
+    PortalUnavailable,
     #[error("QR code or confirmation code invalid")]
     InvalidCode,
     #[error("request timed out")]
@@ -471,9 +506,32 @@ pub trait DataProvider: Send + Sync {
         false
     }
 
-    /// Lists the supported spaces at a manually entered address.
-    fn login_spaces(&self, _address: String) -> Request<'_, Vec<bool>> {
-        Box::pin(async { Ok(vec![false, true]) })
+    /// Lists the spaces at a manually entered address, with how each one
+    /// takes a sign-in.
+    fn login_spaces(&self, _address: String) -> Request<'_, SignInSpaces> {
+        Box::pin(async {
+            Ok(SignInSpaces {
+                direct: vec![false, true],
+                delegated: Vec::new(),
+            })
+        })
+    }
+
+    /// Whether this platform can run the browser of a portal sign-in.
+    fn can_connect_portal(&self) -> bool {
+        false
+    }
+
+    /// Signs in to the space `parent` selects at `address` through the
+    /// school portal, in the platform's browser, and enrolls this
+    /// application with the mobile token the instance hands over.
+    fn connect_portal(
+        &self,
+        _address: String,
+        _parent: bool,
+        _remember: bool,
+    ) -> Request<'_, Resource<ClientInfo>> {
+        Box::pin(async { Err(ProviderError::Unsupported) })
     }
 
     /// Enrolls a scanned code using the separate four-digit confirmation code.
