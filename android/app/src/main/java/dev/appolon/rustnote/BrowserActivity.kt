@@ -532,7 +532,12 @@ class BrowserActivity : ComponentActivity() {
         // the system destroys to create it again keeps the transaction: the
         // new window runs it under the same request, which keeps waiting.
         if (isFinishing) end(Outcome.Closed)
-        webView?.destroy()
+        // The view comes out of the window first: destroyed while attached,
+        // WebView reports the end of its renderer as a crash.
+        webView?.let { view ->
+            (view.parent as? android.view.ViewGroup)?.removeView(view)
+            view.destroy()
+        }
         webView = null
         super.onDestroy()
     }
