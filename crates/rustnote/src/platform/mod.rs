@@ -266,7 +266,8 @@ pub enum PortalFailure {
     /// The sign-in did not reach the callback page in the time given.
     TimedOut,
     /// The browser could not run the transaction: a request it refuses, a
-    /// cookie it did not store, a page renderer that ended.
+    /// cookie it did not store, a page renderer that ended, a portal that
+    /// left HTTPS, or a report that did not stand its check.
     Failed(String),
 }
 

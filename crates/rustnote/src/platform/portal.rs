@@ -81,15 +81,21 @@ pub(crate) fn outcome(
     reason: Option<String>,
 ) -> Result<PortalSession, PortalFailure> {
     if code != DONE {
+        let failed = || {
+            PortalFailure::Failed(
+                reason
+                    .filter(|reason| !reason.is_empty() && reason.len() <= PORTAL_TEXT_LIMIT)
+                    .unwrap_or_else(|| UNSPECIFIED.into()),
+            )
+        };
         return match code {
             CLOSED => Err(PortalFailure::Closed),
             TIMED_OUT => Err(PortalFailure::TimedOut),
             UNAVAILABLE => Err(PortalFailure::Unavailable),
-            _ => Err(PortalFailure::Failed(
-                reason
-                    .filter(|reason| !reason.is_empty() && reason.len() <= PORTAL_TEXT_LIMIT)
-                    .unwrap_or_else(|| UNSPECIFIED.into()),
-            )),
+            // A failure the browser named.
+            FAILED => Err(failed()),
+            // A code of a later version, with whatever came with it.
+            _ => Err(failed()),
         };
     }
     let incomplete = || {

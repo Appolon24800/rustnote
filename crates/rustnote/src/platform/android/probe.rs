@@ -26,9 +26,9 @@ use pronote_core::accounts::{Account, AccountManager, Credential};
 use pronote_protocol::Space;
 use url::Url;
 
-use super::{PortalCookie, PortalFailure, PortalSession, PortalSignIn, Services};
+use super::{PortalFailure, PortalSession, PortalSignIn, Services};
 use crate::app::provider::{NotificationTarget, SchoolRoute, Scope};
-use crate::platform::{Channel, Notification, Route};
+use crate::platform::{Channel, Notification, PortalCookie, Route};
 
 /// Entry of the secret store that the three secret probes share.
 const SECRET_KEY: &str = "probe/secret";
