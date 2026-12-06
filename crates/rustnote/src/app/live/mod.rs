@@ -834,8 +834,9 @@ impl SignedIn {
 /// espace is that account again: it is kept, with the identities of its
 /// children and its history of syncs, and nothing is stored a second time.
 /// So a retry after the interface gave up on a sign-in adds no second
-/// account. A credential that changed belongs to a new account, since the
-/// account index cannot replace one.
+/// account. A credential that changed for the same login, a new password or
+/// the token an instance issues again, replaces the stored one: the
+/// instance accepted it, and the account keeps its record.
 fn saved_account(
     stores: Arc<Stores>,
     account: Account,
@@ -857,15 +858,20 @@ fn saved_account(
                 && saved.instance_url == root
         });
     match saved {
-        Some(saved)
-            if stores
-                .accounts
-                .credential(&saved.id)
-                .is_ok_and(|stored| stored == kept) =>
-        {
-            Ok((saved, None))
-        }
-        _ => Ok((account, credential)),
+        Some(saved) => match stores.accounts.credential(&saved.id) {
+            Ok(stored) if stored == kept => Ok((saved, None)),
+            Ok(_) => {
+                stores
+                    .accounts
+                    .replace_credential(&saved.id, &kept)
+                    .map_err(account_error)?;
+                Ok((saved, None))
+            }
+            // The saved account has no readable credential: it is not one
+            // this sign-in can take over.
+            Err(_) => Ok((account, credential)),
+        },
+        None => Ok((account, credential)),
     }
 }
 

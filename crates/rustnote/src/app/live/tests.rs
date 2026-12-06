@@ -3825,6 +3825,58 @@ pub(in crate::app) fn production_sign_in_that_ends_late_keeps_the_list_current(
     }
 }
 
+/// A sign-in of a saved account with a credential that changed, as the token
+/// an instance issues again, keeps that account: the list never holds it
+/// twice, and the stored credential is the new one.
+#[test]
+fn a_sign_in_with_a_changed_credential_keeps_the_saved_account() {
+    let instance = Arc::new(Instance::new());
+    instance
+        .delegated
+        .store(DELEGATED_STUDENT, Ordering::SeqCst);
+    instance
+        .portal_tokens
+        .lock()
+        .unwrap()
+        .push((PORTAL_LOGIN.into(), PORTAL_TOKEN.into()));
+    let services = Arc::new(RecordingServices::default());
+    let stores = isolated_stores();
+    let online = portal_provider(instance.transport(), &services, stores.clone());
+    let runtime = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .unwrap();
+    let student = Space::Student;
+
+    services.portal_answers(signed_in(student, PORTAL_LOGIN, PORTAL_TOKEN));
+    let first = call(&runtime, online.connect_portal(ADDRESS.into(), false, true))
+        .unwrap()
+        .data
+        .id;
+
+    // The instance issues another token for the same login.
+    instance
+        .portal_tokens
+        .lock()
+        .unwrap()
+        .push((PORTAL_LOGIN.into(), "a-second-token".into()));
+    services.portal_answers(signed_in(student, PORTAL_LOGIN, "a-second-token"));
+    let again = call(&runtime, online.connect_portal(ADDRESS.into(), false, true))
+        .unwrap()
+        .data
+        .id;
+
+    assert_eq!(first, again);
+    assert_eq!(stores.accounts.list().unwrap().len(), 1);
+    assert!(matches!(
+        stores.accounts.credential(&first).unwrap(),
+        Credential::MobileToken {
+            ref token,
+            ..
+        } if token == "a-second-token"
+    ));
+}
+
 /// A sign-in with the credential of an account that is saved keeps that
 /// account: the list never holds it twice. A session the user chose not to
 /// keep is never the saved one.

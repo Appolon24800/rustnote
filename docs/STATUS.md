@@ -109,11 +109,9 @@ Against the public demonstration instance (PRONOTE 2026.2.9), read-only:
 - The sign-in through the school portal on a real instance: see
   [Not verified](#not-verified). Three points need an authorized account,
   listed in [ent/flows.md](ent/flows.md).
-- The account index cannot replace the credential of a saved account. A
-  sign-in that remembers its account keeps the account saved with the same
-  credential; with a changed password, or with a new mobile token from a QR
-  code or a portal, it adds a second account for the same login, and the
-  interface of production has no way to remove an account.
+- The interface of production has no way to remove an account. (A sign-in
+  that remembers its account keeps the account saved for the same login,
+  and a credential that changed replaces the stored one.)
 - The remaining partially fixed security review items (structured error
   metadata, cookie jar SameSite behaviour, durable mobile-token rotation,
   unused dependency features) are tracked in

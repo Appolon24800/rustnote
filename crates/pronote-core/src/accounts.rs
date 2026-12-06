@@ -431,6 +431,19 @@ impl AccountManager {
         serde_json::from_str(&value).map_err(|_| AccountError::Data)
     }
 
+    /// Replaces the credential of a saved account and keeps its record: its
+    /// children identities, its cached resources and its history of syncs.
+    pub fn replace_credential(
+        &self,
+        id: &str,
+        credential: &Credential,
+    ) -> Result<Account, AccountError> {
+        self.get(id)?;
+        let secret = serde_json::to_string(credential).map_err(|_| AccountError::Data)?;
+        self.secrets.set(&account_key(id), &secret)?;
+        self.get(id)
+    }
+
     /// Removes an account, its cached resources, and its credential.
     pub fn remove(&self, id: &str) -> Result<(), AccountError> {
         self.update(|index, tx| {

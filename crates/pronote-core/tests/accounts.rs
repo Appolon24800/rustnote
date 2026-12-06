@@ -199,3 +199,33 @@ fn recovers_an_account_after_the_credential_write_commits_first() {
     assert_eq!(reopened.selected().unwrap().unwrap().id, id);
     assert_eq!(reopened.credential(&id).unwrap(), credential);
 }
+
+#[test]
+fn a_replaced_credential_keeps_the_record_of_the_account() {
+    let cache = Arc::new(SqliteCache::in_memory().unwrap());
+    let secrets = Arc::new(MemorySecretStore::default());
+    let manager = AccountManager::new(cache, secrets);
+    let account = Account::new(
+        "Student",
+        Space::Student,
+        "https://test.invalid/pronote",
+        "student",
+    );
+    let saved = manager
+        .add(account, &Credential::Password("first password".into()))
+        .unwrap();
+    let token = Credential::MobileToken {
+        token: "token of a sign-in".into(),
+        application_uuid: "application".into(),
+    };
+
+    // The instance accepted a credential that changed: the record stays.
+    let kept = manager.replace_credential(&saved.id, &token).unwrap();
+    assert_eq!(kept, saved);
+    assert_eq!(manager.list().unwrap(), vec![saved.clone()]);
+    assert_eq!(manager.credential(&saved.id).unwrap(), token);
+    assert!(matches!(
+        manager.replace_credential("missing", &token),
+        Err(AccountError::Unknown(id)) if id == "missing"
+    ));
+}
