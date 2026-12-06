@@ -9,9 +9,15 @@
   memory and is a development tool.
 - **Cache.** Server answers are cached in the app's private storage to show
   data at start and offline. Calendar tokens are kept out of it.
-- **Network.** Instances are reached over HTTPS. Cleartext is permitted only
-  because some instances have no HTTPS; the app shows when a connection is
-  not encrypted.
+- **Network.** Instances are reached over HTTPS only. An instance without
+  encryption is refused.
+- **The portal of a school.** When an instance delegates its sign-in to the
+  portal of the school, that sign-in runs in the in-app browser of the app.
+  The password of the portal goes to the pages of the portal and never
+  reaches the application, which keeps only the mobile token the instance
+  issues on its own espace. The browser profile is emptied before and after
+  the sign-in, the page gets no permission and no file access, and nothing
+  loads over plain HTTP.
 - **Nothing else.** No analytics, no advertising, no third-party server. Push
   notifications are local: a background job polls the user's instance.
 
