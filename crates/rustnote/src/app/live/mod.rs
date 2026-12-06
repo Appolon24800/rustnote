@@ -30,7 +30,6 @@ use url::Url;
 use super::{model::*, provider::*};
 use crate::platform::Services;
 
-const STARTUP_KEY: &str = "ui/startup-v1";
 const UUID_KEY: &str = "ui/application-uuid";
 const DEMO_ADDRESS: &str = "https://demo.index-education.net/pronote/mobile.eleve.html";
 /// `SessionApi` sends a selection or a change once, on the session that

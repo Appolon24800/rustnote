@@ -289,7 +289,11 @@ pub enum OpenFile {
 }
 
 /// The account and child can be restored independently of cached school records.
-#[derive(Default, Deserialize, Serialize)]
+/// Row of the cache that holds the [`Startup`] record. The background sync
+/// reads the categories of notifications the family kept there.
+pub(crate) const STARTUP_KEY: &str = "ui/startup-v1";
+
+#[derive(Clone, Default, Deserialize, Serialize)]
 #[serde(default)]
 pub struct Startup {
     pub account: Option<String>,

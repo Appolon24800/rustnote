@@ -664,12 +664,25 @@ fn announce(
     }
 
     let scope = school_scope(account);
+    // A category the family muted in the settings is not announced. The
+    // change counts as delivered, so it does not appear when the category
+    // is enabled again.
+    let enabled = stores
+        .cache
+        .get(crate::app::provider::STARTUP_KEY)
+        .and_then(|(raw, _)| serde_json::from_str::<crate::app::provider::Startup>(&raw).ok())
+        .and_then(|startup| startup.notification_categories);
     let mut delivered = Vec::new();
     for pending in &result.pending {
-        match stores
-            .services
-            .notify(describe(pending, &scope, child_name))
+        let notification = describe(pending, &scope, child_name);
+        if enabled
+            .as_ref()
+            .is_some_and(|categories| !categories.contains(notification.channel.id()))
         {
+            delivered.push(pending.id.clone());
+            continue;
+        }
+        match stores.services.notify(notification) {
             Ok(()) => {
                 report.notifications += 1;
                 delivered.push(pending.id.clone());
@@ -1541,6 +1554,57 @@ mod tests {
         assert_eq!(grade_body(&grade("|8")), "Congratulations");
         assert_eq!(grade_body(&grade("12,5")), "12.5");
         assert!(pronote_i18n::set_locale(&original));
+    }
+
+    /// A category the family muted in the settings is not announced. The
+    /// change counts as delivered, so it does not appear when the category is
+    /// enabled again.
+    #[tokio::test]
+    async fn a_muted_category_is_not_announced_and_stays_delivered() {
+        let services = Recording::new();
+        let account = services.add("Demo", Space::Student);
+        let today = NaiveDate::from_ymd_opt(2026, 11, 30).unwrap();
+        let first = refresh_on(&services, &fixtures(), REQUEST_BUDGET, today).await;
+        assert_eq!(first.notifications, 0, "{first}");
+        // The baseline lacks one grade.
+        let key = snapshot_key(&account);
+        let (mut snapshot, at) = services.snapshot(&key);
+        snapshot["grades"]
+            .as_object_mut()
+            .unwrap()
+            .values_mut()
+            .find_map(|period| period.as_array_mut()?.pop())
+            .expect("a grade to remove from the baseline");
+        services.cache.put(&key, &snapshot.to_string(), at).unwrap();
+        let save = |categories: Option<Vec<&str>>| {
+            let startup = crate::app::provider::Startup {
+                notification_categories: categories
+                    .map(|names| names.into_iter().map(str::to_owned).collect()),
+                ..Default::default()
+            };
+            services
+                .cache
+                .put(
+                    crate::app::provider::STARTUP_KEY,
+                    &serde_json::to_string(&startup).unwrap(),
+                    1,
+                )
+                .unwrap();
+        };
+
+        // Grades are muted: the new grade is not announced.
+        save(Some(vec!["homework"]));
+        let muted = refresh_on(&services, &fixtures(), REQUEST_BUDGET, today).await;
+        assert_eq!(muted.notifications, 0, "{muted}");
+        assert!(services.notifications().is_empty());
+
+        // Enabled again, the category does not announce the grade that
+        // changed while it was muted.
+        save(None);
+        let again = refresh_on(&services, &fixtures(), REQUEST_BUDGET, today).await;
+        assert_eq!(again.notifications, 0, "{again}");
+        let (snapshot, _) = services.snapshot(&key);
+        assert!(snapshot["pending"].as_array().is_none_or(Vec::is_empty));
     }
 
     /// Against the public demonstration instance:
