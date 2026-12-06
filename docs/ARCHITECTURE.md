@@ -32,7 +32,7 @@ crates/rustnote            UI glue, platform services, headless preview
 
 | Crate | Owns | Must not |
 | --- | --- | --- |
-| `pronote-protocol` | HTTP, cookies, crypto, request numbering, login, request payloads | Know about lessons or grades |
+| `pronote-protocol` | HTTP, cookies, crypto, request numbering, login, the mobile enrollment of a delegated espace, request payloads | Know about lessons or grades |
 | `pronote-core` | Domain types, `Value` to model parsing, accounts, cache orchestration, change detection | Touch Slint or the OS |
 | `pronote-store` | `SecretStore`, `Cache` traits and the SQLite cache | Hold business logic |
 | `pronote-i18n` | Catalogues, locale choice, server LCID | Depend on Slint |
@@ -70,7 +70,8 @@ captured against a mock.
 ### UI to OS
 
 `rustnote::platform::Services` is the only OS surface: secret store,
-notifications, URLs, share sheet, badge, accent colour, dark mode, locale.
+notifications, URLs, share sheet, badge, accent colour, dark mode, locale,
+and the in-app browser of a sign-in through a school portal.
 Android implements it over JNI; desktop implementations are development aids.
 
 ### Slint to Rust
@@ -80,11 +81,45 @@ store global with `loading`, `error` and model properties. Rust sets data;
 Slint never computes business values. Strings come from `pronote-i18n` through
 a `lang` property so bindings re-evaluate on language change.
 
+## The portal of a school
+
+An instance can delegate the sign-in of an espace to the portal of the
+school. The application signs in there with the mobile enrollment of the
+official client and with nothing else: no password of the portal reaches
+Rust, and the headless ENT adapters of the protocol stay out of the app.
+Three layers share the work, and each checks the one below.
+
+- `pronote-protocol::ent::MobileEnrollment` names the three cookies of the
+  enrollment on the instance root, the espace opened with `fd=1`, and reads
+  the hand-off of the web client strictly: only from the espace, with
+  `status: 0` and a login and a token. It never talks to a network or to a
+  browser.
+- `rustnote::platform::Services::open_portal` hands one `PortalSignIn` to
+  the platform and answers with a `PortalSession` or a `PortalFailure`.
+  The transaction is checked before the platform gets it, and the report of
+  the platform is checked against it before the application sees it. A
+  platform without a browser answers `Unavailable` at once.
+- `BrowserActivity` on Android runs the transaction in a WebView whose
+  profile is empty before and after, reads the hand-off only while the
+  address of the view is the espace, gives the page no permission and no
+  access, and loads nothing that is not HTTPS.
+
+The provider of the application (`app/live`) then signs in with the token
+of the hand-off, `Credentials::MobileToken`, and the account keeps it as a
+QR account does. A hand-off that is not the espace, a refusal, a missing
+token, a browser closed, a timeout and a browser that cannot run the
+transaction are outcomes of their own, and none of them stores an account.
+No token, cookie or hand-off reaches a log, an error or a `Debug` output.
+
 ## Threading
 
 - UI thread: Slint event loop. All widget access.
 - Runtime thread: Tokio multi-thread runtime, network and storage only.
 - JNI: the Java VM is attached on the calling thread. Calls are short.
+- A portal sign-in waits on a runtime thread while `BrowserActivity` reports
+  from the UI thread. A sign-in is never cut: it runs to its end even after
+  the interface gave up on it, because it saves its account from a thread
+  that an aborted task does not stop.
 
 ## Theming
 

@@ -66,11 +66,9 @@ keytool -genkeypair -v -keystore rustnote.jks -alias rustnote \
 
 | File | Role |
 | --- | --- |
-| File | Role |
-| --- | --- |
 | `RustnoteApp.kt` | The application class. It gives WorkManager its configuration the day the first sync is scheduled, so that the interface starts without it. |
 | `MainActivity.kt` | The `NativeActivity` that loads the library and shows the Slint window. It hands the link of the intent to Rust, reports the window insets and the look changes, asks for the camera and the right to notify, and hosts the QR scanner. |
-| `BrowserActivity.kt` | The in-app browser of the ENT logins. It reports the page under the stop prefix and its cookies to Rust, and keeps its toolbar and page out of the system bars and the keyboard. |
+| `BrowserActivity.kt` | The in-app browser of a sign-in through the school portal. Rust gives it one transaction as JSON: it empties the profile of the WebView, sets the cookies of the mobile enrollment, opens the espace with `fd=1`, and reads the hand-off of the web client while the address of the view is that espace and nowhere else. It reports the page and the hand-off to Rust once the cookies are gone, and keeps its toolbar and page out of the system bars and the keyboard. See [Sign in through a school portal](#sign-in-through-a-school-portal). |
 | `SyncWorker.kt` | The periodic background sync, through WorkManager. |
 | `NativeBridge.kt` | The `external` methods of `librustnote.so`. |
 | `src/debug/` | Only in the debug build type. `DebugHost.kt` starts the service probes and pads the window for the safe area check, `NativeDebug.kt` declares their native methods, and `DebugAccountReceiver.kt` saves an account without the interface. |
@@ -79,6 +77,7 @@ keytool -genkeypair -v -keystore rustnote.jks -alias rustnote \
 | `crates/rustnote/src/android.rs` | Their Rust side, and `android_main`. |
 | `crates/rustnote/src/platform/android/` | The `Services` implementation over JNI: Keystore secrets, the shared cache, notifications and channels, links, the look, the safe area, files handed to other apps. `files.rs` builds the view and share intents, `motion.rs` reads the animator duration scale and the recommended timeout. |
 | `crates/rustnote/src/platform/sync.rs` | The background sync itself: accounts, sessions, budget, change detection and the texts of the notifications. |
+| `crates/rustnote/src/platform/portal.rs` | The portal sign-in between Rust and Kotlin: the transaction as one JSON document, and the report of the browser checked against it before the application sees it. |
 
 The application id is `dev.appolon.rustnote`. The app keeps its data in its
 private files directory: `rustnote/secrets.bin` holds the credentials, each
@@ -213,7 +212,73 @@ see a notification from a change, run the probe `forget-grade` and send the
 command again. Stop the periodic runs with the probe `sync-cancel` when the
 account is on the demonstration instance, which limits the logins.
 
-### Links
+## Sign in through a school portal
+
+An instance can delegate the sign-in of an espace to the portal of the
+school, its ENT. The user then signs in on the pages of the portal, and the
+web client of the instance, back on the espace, exposes a mobile token for
+the application. `BrowserActivity` runs that enrollment in the in-app
+browser. Rust gives it one transaction, `Services::open_portal`, which the
+intent carries as JSON:
+
+```json
+{"cookies": [{"url": "https://host/pronote/", "name": "validationAppliMobile", "value": "...", "max_age": 300}],
+ "url": "https://host/pronote/mobile.eleve.html?fd=1",
+ "callback": "https://host/pronote/mobile.eleve.html",
+ "timeout_ms": 320000}
+```
+
+What the browser does and never does:
+
+- It removes every cookie of the profile and clears its storage, cache,
+  form data and history before it sets the cookies of the enrollment and
+  opens `url`, and again when the transaction ends. The report to Rust
+  follows the removal of the cookies, with a bound of two seconds, and the
+  empty jar is written to disk.
+- The hand-off is read with `evaluateJavascript`, and only while the
+  address of the view is `callback`: HTTPS, the same origin and the same
+  path, whatever the query is. The script checks the address of its page a
+  second time before it reads `window.loginState`. Nothing is exposed to
+  the page with `addJavascriptInterface`.
+- The page gets no file, content or camera access, no popup and no second
+  window, no position, no microphone and no permission at all. It downloads
+  nothing. A navigation to anything that is not HTTPS is cancelled, a
+  request over plain HTTP meets an empty answer, and the sign-in ends when
+  the main frame lands on plain HTTP.
+
+The report names the page the hand-off was read on. Rust checks that page
+against the callback of the transaction again (`platform::portal`), then
+the provider checks the hand-off against the espace through the protocol.
+Only then does the application sign in with the token, and the account
+keeps that token as a QR account does.
+
+A window the system closes for good is a sign-in the user gave up. One it
+creates again, after a change the manifest does not handle, runs the
+transaction over under the same request, which keeps waiting in Rust.
+
+No ENT account was available: nothing of this path ran on a device. The
+enrollment is verified by the replays of the provider only.
+
+The probe runs the browser with the cookies, the page and the callback of
+your choice. Quote the argument for the shell of the device, since it
+contains `|` and `?`:
+
+```sh
+adb shell "am start -n dev.appolon.rustnote/.MainActivity \
+  -a dev.appolon.rustnote.PROBE --es probe \
+  'portal=https://school.example/pronote/mobile.eleve.html?fd=1|https://school.example/pronote/mobile.eleve.html|300|https://school.example/pronote/,ielang,1036,0'"
+adb logcat -s rustnote:R
+```
+
+The sign-in closes itself after the seconds given. `probe portal result:`
+then says how it ended: the page without its query and the names of its
+cookies when a hand-off was read, or `FAILED,` and why: `closed by the user
+before the callback page exposed a handoff`, `closed by the time given`,
+`failed: ...` with the reason of the platform, or that the platform has no
+in-app browser. A page that is not the callback gives `failed: the browser
+reported a page that is not the callback`.
+
+## Links
 
 A notification opens its page through a `rustnote://<page>` link
 (`home`, `timetable`, `homework`, `grades`, `skills`, `reports`,
@@ -339,7 +404,7 @@ adb logcat -s rustnote:R
 | `files` | Writes `probe.pdf` and `probe.txt` where the downloads go, through `cache_file_path` |
 | `open-file=<name>\|<mime type>`, `share-file=<name>\|<mime type>` | Opens one of them in another app, or the share sheet with it. An empty type lets the system read it from the file name. The log says why it failed when the file is missing, outside `cache/downloads/`, or of a type that no app opens. |
 | `motion` | Registers the handler and logs reduced motion and the snackbar timeout. Each change of the animator duration scale or of the accessibility timeout logs both again. |
-| `browser=<url>\|<stop prefix>` | Opens the in-app browser. When it closes, the page and its cookies. |
+| `portal=<page>\|<callback>\|<seconds>\|<cookie>...` | Runs a portal sign-in in the in-app browser, as the application does for an ENT. A cookie is `<url>,<name>,<value>,<seconds>`, and `0` seconds keeps it for the session. When the browser closes: the page without its query, the names of its cookies and the shape of its hand-off, or why it ended. Never a value. See [Sign in through a school portal](#sign-in-through-a-school-portal). |
 | `scan` | Starts the QR scanner. When it closes, the text or why not. |
 | `deep-link` | The link that waits for the interface. The launch intent can carry it: `-d rustnote://grades` |
 | `forget-grade` | Takes one grade out of the saved comparison of the first student account. The next sync reports it as new. |
@@ -361,7 +426,7 @@ adb logcat -d | grep "Displayed dev.appolon.rustnote" | tail -1
 Nothing of the platform runs at start besides loading the library, the
 `attach` call that gives Rust the application context, and the listeners
 for the window insets and for the animator duration scale. WorkManager opens with the first schedule, the WebView
-provider with the first ENT login, and the notifications with the first
+provider with the first portal sign-in, and the notifications with the first
 notification. The file provider is installed at start like every provider
 of the manifest, and reads the directory it serves with the first file
 handed over. A release build compiles the probes out and ships no debug

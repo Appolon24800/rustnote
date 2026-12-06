@@ -14,7 +14,7 @@ two findings of the device pass of the same night come at the end.
 | 3b | A download held the connection of its account until the file was written. | Fixed | `53a881d` | The connection is released before the file is saved. |
 | 4a | The background sync opened the page of an account with a mobile token without the flag of a direct sign-in, which the interface sets. On an instance that delegates its login to an ENT, the sync failed and asked to sign in again. | Fixed | `0eb923d` | `platform::sync::open_session` opens the session for the sync, with the flag for a token account. Test: `the_background_sync_opens_a_token_account_with_the_direct_sign_in_flag`. |
 | 4b | The background sync announced every change and never read the categories the family muted in the settings. | Fixed | `7781fb6` | A change of a muted category is not announced and counts as delivered. Test: `a_muted_category_is_not_announced_and_stays_delivered`. |
-| 5 | A sign-in that is cancelled or that times out while its account is being saved can leave the account saved while the interface reports the contrary. A retry then fails on the identifier of the account. | Open | None | The save runs on a blocking thread that an aborted task does not stop. Next: run the sign-in detached, keep the list of accounts current when its reply arrives after the user left, and check a retry. To do after the merge of the ENT sign-in, which changes the same functions. |
+| 5 | A sign-in that is cancelled or that times out while its account is being saved can leave the account saved while the interface reports the contrary. A retry then fails on the identifier of the account. | Fixed | `49b552e` | The worker runs every sign-in to its end, and the interface gives up on it in its own time with a timer of the controller. The reply of a sign-in nobody waits for, because the user left its screen or because its screen reported a timeout, puts a remembered account in the picker of accounts and takes back that timeout; a failure reports to nobody. A retry keeps the account the first sign-in saved when the credential is the same, since the saves run one at a time. Tests: `production_sign_in_that_ends_late_keeps_the_list_current`, `a_sign_in_to_a_saved_account_keeps_that_account`. A new mobile token still adds a second account for the same login: the account index cannot replace a credential. |
 | 6 | A stored page kept after an error of the server was classified by comparing the text of the error in lower case. The text is in capitals, so the interface showed a problem of the resource and the session was not retired. | Fixed | `56ffdf2` | The comparison reads `HTTP 5`. Test: `a_stored_page_kept_after_a_failed_refresh_names_the_cause`. |
 | 7 | The sign-in filed a session that the instance ended under the message of an unsupported version of the instance, against its own comment. | Fixed | `248c673` | The sign-in reports it as an instance that cannot be reached for the moment. |
 | 8 | A session the user chose not to keep has no entry in the account index. The reads of its cache answered that access was refused, a session that ended came back as a refusal, and the startup record of the account remembered before was erased. | Fixed | `9afa348` | The reads of the cache take the copy the session keeps in memory, the connection remembers that its account is temporary, and the startup record keeps the account to open at the next start. Test: `a_session_that_is_not_kept_keeps_its_copy_and_ends_as_unavailable`. |
@@ -44,3 +44,12 @@ already says of the demonstration instance.
 On `main` with the fixed commits, 2026-12-06 at 04:07 CET: `cargo fmt --all
 -- --check`, `cargo clippy --workspace --all-targets -- -D warnings` and
 `cargo test --workspace` pass, with 256 tests and 6 ignored.
+
+With the sign-in through the school portal and finding 5, on `4921ac8` on
+2026-12-06 at 06:19 CET, the same three commands pass, with 275 tests and 6
+ignored, and `CARGO_BUILD_JOBS=2 scripts/build-android.sh --debug --abi
+x86_64` passes. On the retry of finding 5: a sign-in gives its account a
+new identifier, so a retry did not fail on one in this code. It added a
+second account for the same login. The replays cover what the finding
+describes, the account saved behind a screen that reports the contrary,
+and the retry, which now keeps the account the first sign-in saved.
