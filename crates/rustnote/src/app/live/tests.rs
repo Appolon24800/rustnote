@@ -227,7 +227,12 @@ impl Instance {
 
     /// A transport over which every session, page and write reaches this instance.
     fn transport(self: &Arc<Self>) -> Arc<MockTransport> {
-        let transport = Arc::new(MockTransport::new());
+        self.serve_on(Arc::new(MockTransport::new()))
+    }
+
+    /// Answers on `transport`, after the routes it has: a test can put a
+    /// failure of the network in front of the instance.
+    fn serve_on(self: &Arc<Self>, transport: Arc<MockTransport>) -> Arc<MockTransport> {
         transport.route(
             |request| request.url.path().ends_with("InfoMobileApp.json"),
             |_| {
@@ -2024,7 +2029,7 @@ pub(in crate::app) fn production_survey_shows_its_question_and_takes_an_answer(
                 }
             )
         ),
-        Err(ProviderError::Unsupported)
+        Ok(WriteOutcome::Failed(ProviderError::Unsupported))
     ));
     assert_eq!(instance.writes("SaisieAccueil").len(), 2);
 }
@@ -2132,7 +2137,7 @@ pub(in crate::app) fn production_thread_is_marked_read_and_answered(headless: &H
             &runtime,
             student.online.write(scope.clone(), reply(&thread.id))
         ),
-        Err(ProviderError::Unsupported)
+        Ok(WriteOutcome::Failed(ProviderError::Unsupported))
     ));
     assert_eq!(instance.writes("SaisieMessage").len(), 2);
     // Nor does a discussion the inbox does not hold, for a reply or for its
@@ -2142,7 +2147,7 @@ pub(in crate::app) fn production_thread_is_marked_read_and_answered(headless: &H
             &runtime,
             student.online.write(scope.clone(), reply("missing"))
         ),
-        Err(ProviderError::Unavailable)
+        Ok(WriteOutcome::Failed(ProviderError::Unavailable))
     ));
     assert!(matches!(
         call(
@@ -2154,7 +2159,7 @@ pub(in crate::app) fn production_thread_is_marked_read_and_answered(headless: &H
                 }
             )
         ),
-        Err(ProviderError::Unavailable)
+        Ok(WriteOutcome::Failed(ProviderError::Unavailable))
     ));
 
     // Without the right to messaging, the session offers neither the read
@@ -2377,6 +2382,76 @@ fn report_comments_keep_their_title_and_drop_repeats() {
     assert_eq!(
         report.comment,
         "Appréciation CPE : Bons résultats.\nAppréciation globale : Bons résultats."
+    );
+}
+
+/// A failure before a write goes out has a known outcome: nothing was sent.
+/// The controller treats only a lost reply as uncertain, and an uncertain
+/// message closes the messaging of its account.
+#[test]
+fn a_failure_before_the_write_went_out_is_not_uncertain() {
+    let instance = Arc::new(Instance::new());
+    let transport = Arc::new(MockTransport::new());
+    // While it is set, every numbered request fails as on an instance that
+    // cannot be reached.
+    let down = Arc::new(AtomicBool::new(false));
+    transport.route(
+        {
+            let down = down.clone();
+            move |request| {
+                request.method == Method::Post
+                    && request.url.path().contains("/appelfonction/")
+                    && down.load(Ordering::SeqCst)
+            }
+        },
+        |_| MockReply::status(503),
+    );
+    instance.serve_on(transport.clone());
+    // The provider alone: the writes go through it, with no interface.
+    let services = Arc::new(RecordingServices::default());
+    let runtime = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .unwrap();
+    let stores = isolated_stores();
+    let online = provider(transport.clone(), &services, stores.clone());
+    let account = call(&runtime, async {
+        stores
+            .accounts
+            .add(
+                Account::new("Fixture text", Space::Student, ADDRESS, "demo"),
+                &Credential::Password(PASSWORD.into()),
+            )
+            .unwrap()
+    });
+    let scope = Scope {
+        account: account.id,
+        child: "student".into(),
+    };
+    let assignment = || Mutation::Homework {
+        id: "not-an-assignment".into(),
+        done: true,
+    };
+
+    down.store(true, Ordering::SeqCst);
+    let outcome = call(&runtime, online.write(scope.clone(), assignment()));
+    down.store(false, Ordering::SeqCst);
+
+    assert!(
+        matches!(outcome, Ok(WriteOutcome::Failed(ProviderError::Offline))),
+        "{outcome:?}"
+    );
+    assert_eq!(
+        Instance::requests(&transport, "SaisieTAFFaitEleve"),
+        0,
+        "nothing was sent while the instance could not be reached"
+    );
+
+    // With the instance back, the same write gets past its lookups.
+    let outcome = call(&runtime, online.write(scope, assignment()));
+    assert!(
+        matches!(outcome, Ok(WriteOutcome::Failed(_))),
+        "{outcome:?}"
     );
 }
 

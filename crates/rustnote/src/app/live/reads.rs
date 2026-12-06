@@ -430,7 +430,24 @@ impl LiveProvider {
         Ok(resource)
     }
 
+    /// Sends one write. An error means that nothing went out: it rose in the
+    /// sign-in or in a lookup before the write. The result of the write
+    /// itself is always an outcome.
     pub(super) async fn submit(
+        &self,
+        scope: Scope,
+        mutation: Mutation,
+    ) -> Result<WriteOutcome, ProviderError> {
+        // An error that comes back here rose before the write went out, so
+        // its outcome is known: the controller must not treat it as a write
+        // that may have gone through.
+        Ok(match self.send_write(scope, mutation).await {
+            Ok(outcome) => outcome,
+            Err(error) => WriteOutcome::Failed(error),
+        })
+    }
+
+    async fn send_write(
         &self,
         scope: Scope,
         mutation: Mutation,
