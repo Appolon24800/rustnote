@@ -106,7 +106,10 @@ fi
 major=$(ndk_major_of "$ndk_dir")
 if [[ ! "$major" =~ ^[0-9]+$ || "$major" -lt "$ndk_major" ]]; then
     echo "error: no NDK r$ndk_major or newer. Slint's prebuilt Skia needs its C++ library." >&2
-    echo "       sdkmanager \"ndk;30.0.16248370\", or set ANDROID_NDK_HOME" >&2
+    if [[ -n "${ANDROID_NDK_HOME:-}" ]]; then
+        echo "       ANDROID_NDK_HOME names this NDK: $ndk_dir" >&2
+    fi
+    echo "       sdkmanager \"ndk;30.0.16248370\", or point ANDROID_NDK_HOME at r$ndk_major or newer" >&2
     exit 1
 fi
 export ANDROID_NDK_HOME="$ndk_dir"
