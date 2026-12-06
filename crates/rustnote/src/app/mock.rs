@@ -599,6 +599,7 @@ fn information() -> Vec<Information> {
             } else {
                 vec![]
             },
+            is_survey: i == 0,
             survey: (i == 0).then(|| Survey {
                 question: "Quel atelier aimeriez-vous suivre ?".into(),
                 options: ["Photographie", "Théâtre", "Échecs"]

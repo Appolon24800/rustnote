@@ -358,6 +358,9 @@ pub struct Information {
     pub summary: String,
     pub paragraphs: Vec<String>,
     pub attachments: Vec<Attachment>,
+    /// The school acknowledges a survey by its answer, never by opening it,
+    /// whether the interface has a form for it or not.
+    pub is_survey: bool,
     pub survey: Option<Survey>,
 }
 

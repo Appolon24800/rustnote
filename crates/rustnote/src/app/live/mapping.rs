@@ -625,6 +625,7 @@ pub(super) fn news(rows: Vec<core::NewsItem>) -> Vec<Information> {
                     .iter()
                     .flat_map(|row| attachments(&format!("news/{id}"), &row.attachments))
                     .collect(),
+                is_survey: row.is_survey,
                 survey: answered.map(|(_, survey)| survey),
             })
         })
