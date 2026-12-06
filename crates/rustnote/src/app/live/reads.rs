@@ -846,7 +846,7 @@ fn projected<T>(
 ) -> Resource<SchoolResource> {
     let freshness = if let Some(error) = fetched.refresh_error {
         let cause = if error.starts_with("network error:")
-            || error.starts_with("http 5")
+            || error.starts_with("HTTP 5")
             || error == "this account is offline"
         {
             ProviderError::Offline
