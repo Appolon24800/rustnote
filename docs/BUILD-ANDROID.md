@@ -184,7 +184,7 @@ To force a run on an emulator or a device:
 ```sh
 adb shell dumpsys jobscheduler | grep -A3 dev.appolon.rustnote   # the job id
 adb shell cmd jobscheduler run -f dev.appolon.rustnote <job id>
-adb logcat -s rustnote:R Rustnote:I WM-WorkerWrapper:I
+adb logcat -s rustnote Rustnote:I WM-WorkerWrapper:I
 ```
 
 ### Add an account without the interface
@@ -201,7 +201,7 @@ adb shell am broadcast -n dev.appolon.rustnote/.DebugAccountReceiver \
   -a dev.appolon.rustnote.DEBUG_ACCOUNT \
   --es address https://demo.index-education.net/pronote/mobile.eleve.html \
   --es space student --es identifiant demonstration --es password <password>
-adb logcat -s rustnote:R Rustnote:I WM-WorkerWrapper:I
+adb logcat -s rustnote Rustnote:I WM-WorkerWrapper:I
 ```
 
 `space` is `student` or `parent`. Grant the right to notify first, since no
@@ -271,7 +271,7 @@ contains `|` and `?`:
 adb shell "am start -n dev.appolon.rustnote/.MainActivity \
   -a dev.appolon.rustnote.PROBE --es probe \
   'portal=https://school.example/pronote/mobile.eleve.html?fd=1|https://school.example/pronote/mobile.eleve.html|300|https://school.example/pronote/,ielang,1036,0'"
-adb logcat -s rustnote:R
+adb logcat -s rustnote
 ```
 
 The sign-in closes itself after the seconds given. `probe portal result:`
@@ -389,7 +389,7 @@ tag `rustnote`. The release build has no probe.
 ```sh
 adb shell am start -n dev.appolon.rustnote/.MainActivity \
   -a dev.appolon.rustnote.PROBE --es probe info
-adb logcat -s rustnote:R
+adb logcat -s rustnote
 ```
 
 | Probe | What the log shows |
