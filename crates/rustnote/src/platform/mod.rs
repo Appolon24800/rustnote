@@ -240,8 +240,13 @@ pub struct PortalSession {
 
 impl std::fmt::Debug for PortalSession {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        // The query of the page can name a ticket the portal issued.
+        let mut page = Url::parse(&self.url)
+            .unwrap_or_else(|_| Url::parse("about:blank").expect("a fixed address"));
+        page.set_query(None);
+        page.set_fragment(None);
         f.debug_struct("PortalSession")
-            .field("url", &self.url)
+            .field("url", &page.as_str())
             .field("cookies", &"[redacted]")
             .field("handoff", &"[redacted]")
             .finish()
@@ -414,7 +419,8 @@ pub trait Services: Send + Sync {
     /// [`PortalSignIn`] describes, and gives its outcome to `on_result`, on
     /// the UI thread. The browser profile is empty before and after: a
     /// platform that keeps one clears it. A platform without an in-app
-    /// browser answers [`PortalFailure::Unavailable`] at once.
+    /// browser answers [`PortalFailure::Unavailable`] at once, on the
+    /// calling thread.
     fn open_portal(&self, _request: PortalSignIn, on_result: PortalCallback) {
         on_result(Err(PortalFailure::Unavailable));
     }
@@ -915,7 +921,7 @@ mod tests {
         let mut sign_in = portal_sign_in();
         sign_in.cookies[0].value = secret.into();
         let session = PortalSession {
-            url: sign_in.callback.clone(),
+            url: format!("{}?ticket={secret}#{secret}", sign_in.callback),
             cookies: format!("session={secret}"),
             handoff: format!(r#"{{"status":0,"mdp":"{secret}"}}"#),
         };

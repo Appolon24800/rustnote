@@ -73,7 +73,12 @@ impl Default for AndroidServices {
 /// Waits for Java to report. One entry per request in flight.
 enum Pending {
     Scan(ScanCallback),
-    Portal(PortalCallback),
+    /// A portal sign-in in flight: its transaction, which the report of the
+    /// browser is checked against, and who waits for the outcome.
+    Portal {
+        request: PortalSignIn,
+        on_result: PortalCallback,
+    },
 }
 
 static PENDING: LazyLock<Mutex<Vec<(i32, Pending)>>> = LazyLock::new(|| Mutex::new(Vec::new()));
@@ -120,10 +125,9 @@ pub fn stop() {
     for (id, request) in waiting {
         match request {
             Pending::Scan(_) => complete_scan(id, Err("the app window closed".to_owned())),
-            Pending::Portal(_) => complete_portal(
-                id,
-                Err(PortalFailure::Failed("the app window closed".into())),
-            ),
+            Pending::Portal { .. } => {
+                fail_portal(id, PortalFailure::Failed("the app window closed".into()))
+            }
         }
     }
 }
@@ -155,7 +159,8 @@ pub(crate) fn qr_result(id: i32, content: Option<String>) {
 
 /// Hands the outcome of a portal sign-in to the app. `code` is one of the
 /// codes of [`portal`]; a success carries its page, its cookies and its
-/// handoff, a failure carries nothing.
+/// handoff, a failure carries nothing. The page is checked against the
+/// transaction the app made before anything reaches it.
 pub(crate) fn portal_result(
     id: i32,
     code: i32,
@@ -164,7 +169,11 @@ pub(crate) fn portal_result(
     handoff: Option<String>,
     reason: Option<String>,
 ) {
-    complete_portal(id, portal::outcome(code, url, cookies, handoff, reason));
+    // A request the app gave up on already, or never made, reports to nobody.
+    if let Some((request, on_result)) = take_portal(id) {
+        let result = portal::outcome(&request, code, url, cookies, handoff, reason);
+        run_on_ui(move || on_result(result));
+    }
 }
 
 /// Keeps the page of a link the activity was asked to open, until the app
@@ -295,9 +304,18 @@ fn complete_scan(id: i32, result: Result<String, String>) {
     }
 }
 
-fn complete_portal(id: i32, result: Result<PortalSession, PortalFailure>) {
-    if let Some(Pending::Portal(callback)) = take_pending(id) {
-        run_on_ui(move || callback(result));
+/// Takes the portal sign-in `id` while it still waits for its outcome.
+fn take_portal(id: i32) -> Option<(PortalSignIn, PortalCallback)> {
+    match take_pending(id) {
+        Some(Pending::Portal { request, on_result }) => Some((request, on_result)),
+        _ => None,
+    }
+}
+
+/// Ends the portal sign-in `id` with `failure` when it still waits.
+fn fail_portal(id: i32, failure: PortalFailure) {
+    if let Some((_, on_result)) = take_portal(id) {
+        run_on_ui(move || on_result(Err(failure)));
     }
 }
 
@@ -664,12 +682,12 @@ impl Services for AndroidServices {
     }
 
     fn open_portal(&self, request: PortalSignIn, on_result: PortalCallback) {
-        let id = register(Pending::Portal(on_result));
         // A request the platform refuses ends before any window opens.
         let spec = match portal::spec(&request) {
             Ok(spec) => spec,
-            Err(failure) => return complete_portal(id, Err(failure)),
+            Err(failure) => return run_on_ui(move || on_result(Err(failure))),
         };
+        let id = register(Pending::Portal { request, on_result });
         let posted = java::post_to_main(move |env, activity| {
             let class = java::app_class(env, activity, BROWSER_ACTIVITY)?;
             let spec = env.new_string(&spec)?;
@@ -685,7 +703,7 @@ impl Services for AndroidServices {
             // The text of the Java error names the call that failed, never
             // the request: the spec stays out of it.
             log::warn!("portal sign-in: the browser did not open: {error}");
-            complete_portal(id, Err(PortalFailure::Unavailable));
+            fail_portal(id, PortalFailure::Unavailable);
         }
     }
 

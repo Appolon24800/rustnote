@@ -24,6 +24,7 @@ use std::time::{Duration, Instant};
 
 use pronote_core::accounts::{Account, AccountManager, Credential};
 use pronote_protocol::Space;
+use url::Url;
 
 use super::{PortalCookie, PortalFailure, PortalSession, PortalSignIn, Services};
 use crate::app::provider::{NotificationTarget, SchoolRoute, Scope};
@@ -277,11 +278,12 @@ fn portal(services: &Arc<dyn Services>, argument: &str) -> Result<String, String
             );
         }),
     );
-    Ok("browser started; its result follows when it closes".to_owned())
+    Ok("portal started; its result follows when the browser closes".to_owned())
 }
 
-/// What a probe says of a session: the page, the names of its cookies and
-/// the shape of its handoff.
+/// What a probe says of a session: the page without its query, which can
+/// name a ticket of the portal, the names of its cookies and the shape of
+/// its handoff.
 fn session_shape(session: &PortalSession) -> String {
     let names = session
         .cookies
@@ -289,6 +291,14 @@ fn session_shape(session: &PortalSession) -> String {
         .map(|cookie| cookie.split('=').next().unwrap_or("").trim())
         .filter(|name| !name.is_empty())
         .collect::<Vec<_>>();
+    let page = Url::parse(&session.url)
+        .map(|mut page| {
+            page.set_query(None);
+            page.set_fragment(None);
+            page
+        })
+        .map(|page| page.to_string())
+        .unwrap_or_else(|_| "not an address".to_owned());
     let handoff = match serde_json::from_str::<serde_json::Value>(&session.handoff) {
         Ok(serde_json::Value::Object(fields)) => {
             let status = fields
@@ -305,14 +315,14 @@ fn session_shape(session: &PortalSession) -> String {
         _ => "no JSON object".to_owned(),
     };
     format!(
-        "the page {} with the cookies [{}]; the handoff is {}",
-        session.url,
+        "the page {page} with the cookies [{}]; the handoff is {}",
         names.join(", "),
         handoff
     )
 }
 
-/// How a probe says a portal sign-in failed.
+/// How a probe says a portal sign-in failed. A failure carries the text of
+/// the platform alone.
 impl PortalFailure {
     fn said(&self) -> String {
         match self {
