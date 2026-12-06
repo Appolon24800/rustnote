@@ -2565,6 +2565,48 @@ fn a_session_that_is_not_kept_keeps_its_copy_and_ends_as_unavailable() {
     ));
 }
 
+/// A stored page kept after a failed refresh carries the cause. An instance
+/// that could not serve it makes the copy offline for the interface, and any
+/// other failure keeps its own meaning.
+#[test]
+fn a_stored_page_kept_after_a_failed_refresh_names_the_cause() {
+    let cause = |error: &str| {
+        super::reads::projected(
+            pronote_core::repository::Fetched {
+                data: (),
+                freshness: pronote_core::repository::Freshness::Fresh,
+                fetched_at: Utc::now(),
+                refresh_error: Some(error.to_owned()),
+                cache_error: None,
+            },
+            ReadMode::Normal,
+            |_| SchoolResource::Teachers(Vec::new()),
+        )
+        .freshness
+    };
+    let offline = |freshness: Freshness| {
+        matches!(
+            freshness,
+            Freshness::Stale {
+                cause: Some(ProviderError::Offline),
+                ..
+            }
+        )
+    };
+
+    // The text of an HTTP error is in capitals.
+    assert!(offline(cause("HTTP 503")));
+    assert!(offline(cause("network error: connection reset")));
+    assert!(offline(cause("this account is offline")));
+    assert!(matches!(
+        cause("missing or invalid period reference"),
+        Freshness::Stale {
+            cause: Some(ProviderError::Unavailable),
+            ..
+        }
+    ));
+}
+
 /// The transport of a live run, letting one identification through: a lost
 /// session ends the run instead of signing in again.
 struct SingleLogin(ReqwestTransport, AtomicUsize);

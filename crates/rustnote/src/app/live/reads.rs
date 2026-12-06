@@ -862,7 +862,9 @@ async fn lesson_source(
     }
 }
 
-fn projected<T>(
+/// Projects what a read fetched, with the state of its copy: fresh, or kept
+/// after a failed refresh with the cause of that failure.
+pub(super) fn projected<T>(
     fetched: Fetched<T>,
     mode: ReadMode,
     project: impl FnOnce(T) -> SchoolResource,
