@@ -1370,11 +1370,12 @@ pub(in crate::app) fn production_student_records_writes_and_routes(
         });
         let home = ui.global::<HomeData>();
         assert!(home.get_greeting().contains("Fixture"));
-        // An assignment without a theme shows its subject as the title.
+        // An assignment without a theme shows its subject as the title and
+        // the first line of its text under it.
         let coming = home.get_homework();
         assert_eq!(coming.row_count(), 3);
         assert_eq!(coming.row_data(0).unwrap().title, "Subject 0");
-        assert!(coming.row_data(0).unwrap().subtitle.is_empty());
+        assert_eq!(coming.row_data(0).unwrap().subtitle, "Fixture text");
 
         // Every page the interface opens reads its capture.
         for (page, rows) in [

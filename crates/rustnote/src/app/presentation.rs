@@ -540,8 +540,24 @@ fn homework_heading(item: &Homework) -> (SharedString, SharedString) {
     }
 }
 
+/// The first line of the text of an assignment. An instance gives most
+/// assignments no theme, and two of one subject differ only in their text.
+fn assignment_line(item: &Homework) -> SharedString {
+    item.description
+        .lines()
+        .map(str::trim)
+        .find(|line| !line.is_empty())
+        .unwrap_or_default()
+        .into()
+}
+
 fn homework_row(item: &Homework, today: NaiveDate, pending: Option<bool>) -> Entry {
     let (title, subtitle) = homework_heading(item);
+    let subtitle = if subtitle.is_empty() {
+        assignment_line(item)
+    } else {
+        subtitle
+    };
     Entry {
         checked: pending.unwrap_or(item.done),
         pending: pending.is_some(),

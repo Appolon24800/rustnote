@@ -1318,3 +1318,60 @@ fn homework_page_sorts_by_due_date_and_merges_date_groups() {
 
     assert!(pronote_i18n::set_locale(original));
 }
+
+#[test]
+fn homework_rows_name_the_assignment_under_its_subject() {
+    let _locale = LOCALE
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner());
+    let original = pronote_i18n::locale().id;
+    assert!(pronote_i18n::set_locale("en"));
+    let today = NaiveDate::from_ymd_opt(2026, 9, 21).unwrap();
+    let item = |title: &str, description: &str| Homework {
+        id: "h".into(),
+        subject: Subject {
+            id: "m".into(),
+            name: "MATHÉMATIQUES".into(),
+            short_name: "MATHS".into(),
+            color: 0xff1b6ef3,
+        },
+        due: today,
+        title: title.into(),
+        description: description.into(),
+        done: false,
+        manual_switch: true,
+        attachments: Vec::new(),
+    };
+
+    // An instance gives most assignments no theme: the row names the
+    // assignment under its subject, as two of one subject differ only there.
+    let rows = view::homework_rows(
+        &[item("", "Exercices n°5, 6 et 7 p.43")],
+        0,
+        today,
+        &HashMap::new(),
+    );
+    assert_eq!(rows[0].title, "MATHÉMATIQUES");
+    assert_eq!(rows[0].subtitle, "Exercices n°5, 6 et 7 p.43");
+
+    // A theme stays the first line, with the subject under it.
+    let rows = view::homework_rows(
+        &[item("Fractions", "Exercices n°5")],
+        0,
+        today,
+        &HashMap::new(),
+    );
+    assert_eq!(rows[0].title, "Fractions");
+    assert_eq!(rows[0].subtitle, "MATHÉMATIQUES");
+
+    // The first line of a text of several lines is the one shown.
+    let rows = view::homework_rows(
+        &[item("", "\n  Lire le document 2\nRépondre aux questions")],
+        0,
+        today,
+        &HashMap::new(),
+    );
+    assert_eq!(rows[0].subtitle, "Lire le document 2");
+
+    assert!(pronote_i18n::set_locale(original));
+}
