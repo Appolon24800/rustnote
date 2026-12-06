@@ -1344,6 +1344,37 @@ impl State {
         self.sign_in_timed_out(ui, id);
     }
 
+    /// The provider removed an account. The list follows, and the scope
+    /// goes to another account or to the welcome screen when none is left.
+    pub(super) fn account_removed(
+        &mut self,
+        ui: &App,
+        id: String,
+        result: Result<(), ProviderError>,
+    ) {
+        match result {
+            Ok(()) => {
+                self.roster.retain(|row| row.id != id);
+                self.temporary_account.take_if(|temporary| *temporary == id);
+                if self.default_account == id {
+                    self.default_account.clear();
+                }
+                if self.account == id {
+                    let next = self
+                        .roster
+                        .first()
+                        .map_or_else(String::new, |row| row.id.clone());
+                    self.select_scope(ui, next, None);
+                }
+                self.snack(ui, "account-removed");
+                self.persist(ui);
+            }
+            Err(error) => self.snack(ui, error_key(error)),
+        }
+        self.render(ui);
+        self.reproject_overlays(ui);
+    }
+
     pub(super) fn connection_finished(
         &mut self,
         ui: &App,
@@ -1980,6 +2011,19 @@ impl State {
                         .map_or_else(String::new, |row| row.id.clone());
                     self.select_scope(ui, account, None);
                     self.snack(ui, "account-removed");
+                }
+                DetailKind::RemoveAccount
+                    if matches!(self.sheets.last(), Some(Sheet::RemoveAccount)) =>
+                {
+                    // The provider takes the account away; the list follows its reply.
+                    let provider = self.provider.clone();
+                    let id = self.account.clone();
+                    let removed = id.clone();
+                    self.worker.detached(
+                        ui,
+                        async move { provider.remove_account(removed).await },
+                        move |_, result| Response::Removed(id, result),
+                    );
                 }
                 _ => {}
             },

@@ -23,7 +23,8 @@ Updated 2026-12-06, 06:20 CET.
 - Command-line client (`pronote-cli`): the same stack for integration
   tests, over the checked transport, with commands for every write.
 - Interface (`rustnote`): every screen, light and dark Material You
-  themes, four catalogues, scoped account and child switching, a provider
+  themes, four catalogues, scoped account and child switching, the removal of an
+  account with its data, a provider
   over the data layer, the production start with saved accounts, address
   and QR sign-in over HTTPS, and on Android the sign-in through the school
   portal of an instance that delegates its login. Homework in date order,
@@ -109,9 +110,6 @@ Against the public demonstration instance (PRONOTE 2026.2.9), read-only:
 - The sign-in through the school portal on a real instance: see
   [Not verified](#not-verified). Three points need an authorized account,
   listed in [ent/flows.md](ent/flows.md).
-- The interface of production has no way to remove an account. (A sign-in
-  that remembers its account keeps the account saved for the same login,
-  and a credential that changed replaces the stored one.)
 - The remaining partially fixed security review items (structured error
   metadata, cookie jar SameSite behaviour, durable mobile-token rotation,
   unused dependency features) are tracked in

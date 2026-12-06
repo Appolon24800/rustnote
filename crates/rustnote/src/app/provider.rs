@@ -443,6 +443,13 @@ pub trait DataProvider: Send + Sync {
     /// Returns remembered accounts and their currently validated student identities.
     fn accounts(&self) -> Request<'_, Resource<Vec<ClientInfo>>>;
 
+    /// Removes an account from this device with its credential, its saved
+    /// data and its session, and stops the periodic sync when no account is
+    /// left. A session the user chose not to keep is only dropped.
+    fn remove_account(&self, _id: String) -> Request<'_, ()> {
+        Box::pin(async { Err(ProviderError::Unsupported) })
+    }
+
     /// Revalidates one remembered account and its parent roster online.
     fn refresh_account(&self, _id: String) -> Request<'_, Option<ClientInfo>> {
         Box::pin(async { Ok(None) })

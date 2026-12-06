@@ -199,6 +199,19 @@ impl LiveProvider {
         .await
     }
 
+    /// Drops what the provider keeps for an account: its session, its
+    /// roster, its user and its clock.
+    fn forget(&self, id: &str) {
+        self.0
+            .connections
+            .lock()
+            .expect("connection map")
+            .remove(id);
+        self.0.roster.write().expect("account roster").remove(id);
+        self.0.users.write().expect("signed-in users").remove(id);
+        self.0.clock.write().expect("school clocks").remove(id);
+    }
+
     fn connection(&self, account: &str) -> Arc<tokio::sync::Mutex<Connection>> {
         self.0
             .connections
@@ -1148,6 +1161,41 @@ fn repo_error_ref(error: &RepositoryError) -> ProviderError {
 }
 
 impl DataProvider for LiveProvider {
+    fn remove_account(&self, id: String) -> Request<'_, ()> {
+        Box::pin(async move {
+            let stores = self.stores().await?;
+            // A session the user chose not to keep has no entry in the index:
+            // nothing of it is saved, and only its session goes.
+            let removed = blocking({
+                let stores = stores.clone();
+                let id = id.clone();
+                move || match stores.accounts.remove(&id) {
+                    Ok(()) => Ok(true),
+                    Err(AccountError::Unknown(_)) => Ok(false),
+                    Err(error) => Err(account_error(error)),
+                }
+            })
+            .await?;
+            self.forget(&id);
+            // The periodic sync has nothing left to do without an account.
+            let empty = removed
+                && blocking(move || {
+                    stores
+                        .accounts
+                        .list()
+                        .map(|accounts| accounts.is_empty())
+                        .map_err(account_error)
+                })
+                .await?;
+            if empty {
+                if let Err(error) = self.0.services.cancel_background_sync() {
+                    log::warn!("Could not stop background sync: {error}");
+                }
+            }
+            Ok(())
+        })
+    }
+
     fn accounts(&self) -> Request<'_, Resource<Vec<ClientInfo>>> {
         Box::pin(async {
             let mut list = self.account_list().await?;

@@ -1321,6 +1321,7 @@ impl State {
                 }
                 Response::Establishments(id, result) => self.discovery_finished(ui, id, result),
                 Response::Connection(id, result) => self.connection_finished(ui, id, result),
+                Response::Removed(id, result) => self.account_removed(ui, id, result),
                 Response::Write(epoch, id, scope, mutation, result) => {
                     self.write_finished(ui, epoch, id, scope, mutation, result);
                 }

@@ -6,6 +6,11 @@ account, child and permitted destination. Cached records for that destination
 are projected before the window opens. The worker then refreshes the data.
 An installation without an account opens setup.
 
+Settings, Accounts, lists the accounts of the device with a row to remove
+one. The provider takes its credential, its saved data and its session
+away, and stops the periodic sync once no account is left; the scope goes
+to another account or to the welcome screen.
+
 An account the family chooses not to keep has no entry in the account
 index. Its session keeps its copy of the records in memory, which serves
 the pages while the instance cannot be reached. It cannot open again once

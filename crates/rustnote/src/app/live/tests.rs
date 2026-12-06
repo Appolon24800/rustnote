@@ -88,6 +88,8 @@ struct Write {
 #[derive(Default)]
 struct RecordingServices {
     scheduled: Mutex<Vec<Duration>>,
+    /// How many times the provider stopped the periodic sync.
+    cancelled: AtomicUsize,
     /// Where the downloads of this scenario go: a directory of their own, so
     /// that they meet neither those of another scenario nor those of a
     /// desktop run.
@@ -188,6 +190,11 @@ impl Services for RecordingServices {
 
     fn schedule_background_sync(&self, interval: Duration) -> ServiceResult {
         self.scheduled.lock().unwrap().push(interval);
+        Ok(())
+    }
+
+    fn cancel_background_sync(&self) -> ServiceResult {
+        self.cancelled.fetch_add(1, Ordering::SeqCst);
         Ok(())
     }
 
@@ -3823,6 +3830,52 @@ pub(in crate::app) fn production_sign_in_that_ends_late_keeps_the_list_current(
         assert_eq!(services.scheduled.lock().unwrap().len(), synced_before);
         assert_eq!(screen.setup(), "credentials");
     }
+}
+
+/// Removing an account takes its credential and its saved data away, drops
+/// what the provider kept for it, and stops the periodic sync once no account
+/// is left. A session the user chose not to keep is only dropped.
+#[test]
+fn removing_an_account_takes_its_data_away_and_stops_the_sync_of_the_last_one() {
+    let instance = Arc::new(Instance::new());
+    let services = Arc::new(RecordingServices::default());
+    let stores = isolated_stores();
+    let online = provider(instance.transport(), &services, stores.clone());
+    let runtime = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .unwrap();
+    let student = call(&runtime, online.connect(credentials(false, true)))
+        .unwrap()
+        .data;
+    let parent = call(&runtime, online.connect(credentials(true, true)))
+        .unwrap()
+        .data;
+    assert_eq!(call(&runtime, online.accounts()).unwrap().data.len(), 2);
+
+    call(&runtime, online.remove_account(student.id.clone())).unwrap();
+    let left = stores.accounts.list().unwrap();
+    assert_eq!(
+        left.iter().map(|row| &row.id).collect::<Vec<_>>(),
+        [&parent.id]
+    );
+    assert!(stores.accounts.credential(&student.id).is_err());
+    assert_eq!(services.cancelled.load(Ordering::SeqCst), 0);
+    assert_eq!(call(&runtime, online.accounts()).unwrap().data.len(), 1);
+
+    // The last account: the periodic sync stops.
+    call(&runtime, online.remove_account(parent.id.clone())).unwrap();
+    assert!(stores.accounts.list().unwrap().is_empty());
+    assert_eq!(services.cancelled.load(Ordering::SeqCst), 1);
+    assert!(call(&runtime, online.accounts()).unwrap().data.is_empty());
+
+    // A session the user chose not to keep saved nothing: it is only dropped.
+    let temporary = call(&runtime, online.connect(credentials(false, false)))
+        .unwrap()
+        .data;
+    call(&runtime, online.remove_account(temporary.id.clone())).unwrap();
+    assert!(stores.accounts.list().unwrap().is_empty());
+    assert_eq!(services.cancelled.load(Ordering::SeqCst), 1);
 }
 
 /// A sign-in of a saved account with a credential that changed, as the token

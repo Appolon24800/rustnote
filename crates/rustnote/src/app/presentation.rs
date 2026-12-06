@@ -1698,6 +1698,14 @@ pub fn accounts(state: &State, manage: bool) -> Detail {
                 )
             }));
         }
+        if manage && state.mode == Mode::Production {
+            rows.push(entry(
+                "remove-account",
+                "bin",
+                t("remove-account"),
+                &account.name,
+            ));
+        }
         if manage && state.mode != Mode::Production {
             rows.push(group(
                 entry(

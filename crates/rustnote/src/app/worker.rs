@@ -64,6 +64,8 @@ pub(super) enum Response {
     /// How a sign-in ended. It always comes, late or not: a sign-in is
     /// never cut.
     Connection(u64, Result<Resource<ClientInfo>, ProviderError>),
+    /// How the removal of an account ended.
+    Removed(String, Result<(), ProviderError>),
     Write(
         u64,
         u64,
