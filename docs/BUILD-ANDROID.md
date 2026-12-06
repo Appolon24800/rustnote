@@ -21,7 +21,9 @@ sdkmanager "platforms;android-36" "build-tools;36.0.0" "ndk;30.0.16248370"
 ```
 
 Set `JAVA_HOME` and `ANDROID_HOME`. The build script takes the newest NDK of
-the SDK, or the one `ANDROID_NDK_HOME` names.
+the SDK, or the one `ANDROID_NDK_HOME` names, so a machine that sets the
+variable has to name r30 or newer there. The continuous integration does:
+the image of its runner points the variable at an older NDK.
 
 ## Build an APK
 

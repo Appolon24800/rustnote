@@ -39,6 +39,12 @@ jobs:
     name: Android debug APK (x86_64)
     runs-on: ubuntu-24.04
     timeout-minutes: 60
+    env:
+      # The image of the runner sets ANDROID_NDK_HOME to its default NDK, which
+      # is older than r30, and the build script takes the one it names before
+      # the newest of the SDK. The image has this one; where it is missing, the
+      # sdkmanager step installs it there.
+      ANDROID_NDK_HOME: /usr/local/lib/android/sdk/ndk/30.0.16248370
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
