@@ -927,6 +927,10 @@ fn grade_body(grade: &Grade) -> String {
             // The instance codes a special grade as "|5" and the like. The
             // notification names it in the language of the interface.
             pronote_i18n::tr(key)
+        } else if matches!(mark.value, GradeMark::Code(_)) {
+            // A code the client does not know is named as the interface names
+            // it, never by its code.
+            pronote_i18n::tr("grade-ungraded")
         } else {
             mark.raw.trim().to_owned()
         }
@@ -1549,6 +1553,17 @@ mod tests {
         assert_eq!(grade_body(&grade("|5")), "Non rendu");
         assert_eq!(grade_body(&grade("|8")), "Félicitations");
         assert_eq!(grade_body(&grade("|1")), "Absent");
+        // A code the client does not know is never shown by its code, and
+        // a text the school wrote in place of a grade stays as it is.
+        assert_eq!(grade_body(&grade("|9")), "Non noté");
+        let text = Grade {
+            mark: Some(pronote_core::model::GradeValue {
+                raw: "Bravo".into(),
+                value: GradeMark::Other,
+            }),
+            ..Grade::default()
+        };
+        assert_eq!(grade_body(&text), "Bravo");
         assert!(pronote_i18n::set_locale("en"));
         assert_eq!(grade_body(&grade("|5")), "Not returned");
         assert_eq!(grade_body(&grade("|8")), "Congratulations");
