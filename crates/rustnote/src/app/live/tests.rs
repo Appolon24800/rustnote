@@ -2460,6 +2460,38 @@ fn a_failure_before_the_write_went_out_is_not_uncertain() {
         "{outcome:?}"
     );
 }
+/// The background sync opens the page of an account with a mobile token with
+/// the flag of a direct sign-in, as the interface does: an instance that
+/// delegates its login to an ENT would otherwise send the session away.
+#[test]
+fn the_background_sync_opens_a_token_account_with_the_direct_sign_in_flag() {
+    let instance = Arc::new(Instance::new());
+    let runtime = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .unwrap();
+    let account = Account::new("Fixture text", Space::Student, ADDRESS, "demo");
+    let token = Credential::MobileToken {
+        token: "token".into(),
+        application_uuid: "application".into(),
+    };
+    let password = Credential::Password("password".into());
+    for (credential, direct) in [(&token, true), (&password, false)] {
+        let transport = instance.transport();
+        call(
+            &runtime,
+            crate::platform::sync::open_session(&account, credential, transport.clone()),
+        )
+        .unwrap();
+
+        assert_eq!(
+            Instance::direct_sign_in_pages(&transport),
+            vec![direct],
+            "{credential:?}"
+        );
+    }
+}
+
 
 /// The transport of a live run, letting one identification through: a lost
 /// session ends the run instead of signing in again.

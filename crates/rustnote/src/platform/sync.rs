@@ -29,7 +29,10 @@ use pronote_core::{
     repository::{Repository, RepositoryError},
     sync::{Change, PendingNotification, SyncResult},
 };
-use pronote_protocol::{transport, Error, InstanceParams, Request, Session, SessionConfig, Space};
+use pronote_protocol::session::SessionOptions;
+use pronote_protocol::{
+    transport, Error, InstanceParams, Request, Session, SessionConfig, Space, Transport,
+};
 use pronote_store::Cache;
 use serde_json::Value;
 
@@ -180,6 +183,37 @@ trait SignIn: Send + Sync {
     ) -> BoxFuture<'a, Result<SignedIn, Error>>;
 }
 
+/// Opens the session of an account over the network: the information file of
+/// the instance and its espace page.
+pub(crate) async fn open_session(
+    account: &Account,
+    credential: &Credential,
+    transport: Arc<dyn Transport>,
+) -> Result<Session, Error> {
+    let url = account
+        .mobile_url()
+        .map_err(|_| Error::Protocol("the address of the account cannot be requested".into()))?;
+    // An account with a mobile token opens its page with the flag of a direct
+    // sign-in, as the sign-in of the interface does. An instance that
+    // delegates its login to an ENT would otherwise send the session away.
+    let options = SessionOptions {
+        bypass_cas: matches!(credential, Credential::MobileToken { .. }),
+        ..SessionOptions::default()
+    };
+    Session::open_with(
+        SessionConfig {
+            url,
+            space: account.space,
+            mobile: true,
+            user_agent: transport::DEFAULT_USER_AGENT.into(),
+            accept_language: pronote_i18n::accept_language(),
+            transport,
+        },
+        &options,
+    )
+    .await
+}
+
 /// Signs in to the instance of each account over the network.
 struct Network;
 
@@ -200,17 +234,7 @@ impl SignIn for Network {
                     .accept_language(pronote_i18n::accept_language())
                     .build()?,
             );
-            let mut session = Session::open(SessionConfig {
-                url: account.mobile_url().map_err(|_| {
-                    Error::Protocol("the address of the account cannot be requested".into())
-                })?,
-                space: account.space,
-                mobile: true,
-                user_agent: agent.into(),
-                accept_language: pronote_i18n::accept_language(),
-                transport,
-            })
-            .await?;
+            let mut session = open_session(account, credential, transport).await?;
             let info = session
                 .login(&account.protocol_credentials(credential))
                 .await?;

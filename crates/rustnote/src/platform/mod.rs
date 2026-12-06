@@ -385,7 +385,9 @@ pub(crate) fn download_name(name: &str) -> &str {
 pub mod android;
 #[cfg(not(target_os = "android"))]
 pub mod desktop;
-mod sync;
+/// The background sync. Its session opening is checked by the replays of the
+/// live provider, which have the pages of an instance.
+pub(crate) mod sync;
 
 /// The background sync over the platform services.
 pub use sync::{run, Outcome, Report, REQUEST_BUDGET};
