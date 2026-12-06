@@ -235,6 +235,7 @@ fn assignment(v: &Value) -> Homework {
         has_submission: flag(&v["avecRendu"]),
         can_submit: flag(&v["peuRendre"]),
         submission_kind: integer(&v["genreRendu"]),
+        is_quiz: !v["executionQCM"].is_null(),
         difficulty: integer(&v["niveauDifficulte"]),
         duration: number(&v["duree"]),
         order: integer(&v["ordre"]),

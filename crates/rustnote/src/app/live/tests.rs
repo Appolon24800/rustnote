@@ -2357,6 +2357,23 @@ fn an_answer_names_the_question_and_ranks_the_option_from_one() {
 }
 
 #[test]
+fn a_quiz_assignment_shows_no_done_switch() {
+    let row = |quiz: bool| {
+        let mut value = json!({
+            "N": "147#a", "descriptif": "Exercises", "TAFFait": false, "PourLe": "22/09/2026"
+        });
+        if quiz {
+            value["executionQCM"] = json!({"N": "105#q", "G": 0});
+        }
+        parse::homework(&json!({"ListeTravauxAFaire": {"_T": 24, "V": [value]}})).remove(0)
+    };
+
+    assert!(mapping::homework(vec![row(false)])[0].manual_switch);
+    // The school takes no done state from the student for a quiz.
+    assert!(!mapping::homework(vec![row(true)])[0].manual_switch);
+}
+
+#[test]
 fn report_comments_keep_their_title_and_drop_repeats() {
     use pronote_core::text::RichText;
 

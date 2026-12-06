@@ -195,8 +195,11 @@ pub(super) fn homework(rows: Vec<core::Homework>) -> Vec<Homework> {
                 description: row.description.plain_text(),
                 done: row.done.unwrap_or_default(),
                 // The repository changes the done state only where the
-                // official client shows its switch: no online submission.
-                manual_switch: row.done.is_some() && !matches!(row.submission_kind, Some(2 | 3)),
+                // official client shows its switch: not for an online
+                // submission and not for a quiz answered in PRONOTE.
+                manual_switch: row.done.is_some()
+                    && !matches!(row.submission_kind, Some(2 | 3))
+                    && !row.is_quiz,
                 attachments: attachments(&format!("homework/{id}"), &row.attachments),
                 id,
             })

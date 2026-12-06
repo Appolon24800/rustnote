@@ -586,6 +586,9 @@ pub struct Homework {
     pub can_submit: bool,
     /// Server code for the method used to submit work.
     pub submission_kind: Option<i64>,
+    /// Whether the assignment is a quiz the student answers in PRONOTE.
+    /// The school takes no done state from the student for it.
+    pub is_quiz: bool,
     /// Server level used for the estimated difficulty.
     pub difficulty: Option<i64>,
     /// Estimated duration in minutes.

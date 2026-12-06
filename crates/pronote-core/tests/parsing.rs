@@ -382,3 +382,21 @@ fn maps_empty_and_numeric_grade_labels() {
     assert_eq!(parse::grade_label("19"), GradeLabel::Value("19".into()));
     assert_eq!(parse::grade_label("|19"), GradeLabel::Value("|19".into()));
 }
+
+#[test]
+fn names_a_quiz_assignment() {
+    let homework = |extra: serde_json::Value| {
+        let mut row =
+            serde_json::json!({"N": "147#a", "descriptif": "Exercises", "TAFFait": false});
+        for (key, value) in extra.as_object().unwrap() {
+            row[key] = value.clone();
+        }
+        parse::homework(&serde_json::json!({"ListeTravauxAFaire": {"_T": 24, "V": [row]}}))
+            .remove(0)
+    };
+
+    // The school takes no done state from the student for a quiz answered
+    // in PRONOTE: the interface shows no switch for it.
+    assert!(!homework(serde_json::json!({})).is_quiz);
+    assert!(homework(serde_json::json!({"executionQCM": {"N": "105#q", "G": 0}})).is_quiz);
+}
