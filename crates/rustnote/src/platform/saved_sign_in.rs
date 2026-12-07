@@ -37,17 +37,24 @@ pub(crate) fn record_failure(
     error: &Error,
 ) -> Result<(), StoreError> {
     let reason = match error {
-        Error::AuthFailed(_)
-        | Error::InvalidPin
-        | Error::PinRequired
-        | Error::DeviceRegistrationRequired
-        | Error::ReEnrollmentRequired
-        | Error::Refused(_) => "credentials",
+        error if requires_sign_in(error) => "credentials",
         Error::IpSuspended => "suspended",
         Error::RateLimited(_) | Error::Http { status: 429, .. } => "rate-limited",
         _ => return Ok(()),
     };
     cache.put(&key(account), reason, Utc::now().timestamp())
+}
+
+pub(crate) fn requires_sign_in(error: &Error) -> bool {
+    matches!(
+        error,
+        Error::AuthFailed(_)
+            | Error::InvalidPin
+            | Error::PinRequired
+            | Error::DeviceRegistrationRequired
+            | Error::ReEnrollmentRequired
+            | Error::Refused(_)
+    )
 }
 
 pub(crate) fn clear(cache: &dyn Cache, account: &Account) -> Result<(), StoreError> {

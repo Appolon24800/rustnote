@@ -1518,13 +1518,17 @@ fn detail_matches(key: &DetailKey, value: &SchoolResource) -> bool {
 }
 
 fn retryable(error: ProviderError) -> bool {
-    !matches!(error, ProviderError::Forbidden | ProviderError::Unsupported)
+    !matches!(
+        error,
+        ProviderError::Forbidden | ProviderError::Unsupported | ProviderError::SignInRequired
+    )
 }
 
 fn error_key(error: ProviderError) -> &'static str {
     match error {
         ProviderError::Offline => "no-network",
         ProviderError::WrongCredentials => "wrong-credentials",
+        ProviderError::SignInRequired => "sign-in-required",
         ProviderError::Suspended => "suspended-address",
         ProviderError::RateLimited => "rate-limited",
         ProviderError::Forbidden => "access-denied",

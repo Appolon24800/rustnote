@@ -276,12 +276,20 @@ impl LiveProvider {
         if let Some(error) =
             saved_sign_in::paused(stores.cache.as_ref(), &account).map_err(store_error)?
         {
-            return Err(login_error(error));
+            return Err(saved_login_error(error));
         }
         let credential = blocking({
             let stores = stores.clone();
             let id = account.id.clone();
-            move || stores.accounts.credential(&id).map_err(account_error)
+            move || {
+                stores
+                    .accounts
+                    .credential(&id)
+                    .map_err(|error| match error {
+                        AccountError::MissingCredential(_) => ProviderError::SignInRequired,
+                        other => account_error(other),
+                    })
+            }
         })
         .await?;
         let bypass = matches!(credential, Credential::MobileToken { .. });
@@ -293,10 +301,7 @@ impl LiveProvider {
                 {
                     log::warn!("Could not save the sign-in pause: {storage}");
                 }
-                return Err(match error {
-                    Error::Refused(_) | Error::Crypto(_) => login_error(error),
-                    other => instance_error(other),
-                });
+                return Err(saved_login_error(error));
             }
         };
         let rotated = saved_sign_in::rotated_token(&session, &credential);
@@ -1210,6 +1215,16 @@ fn login_error(error: Error) -> ProviderError {
         }
         Error::Refused(_) => ProviderError::WrongCredentials,
         other => protocol_error(other),
+    }
+}
+
+fn saved_login_error(error: Error) -> ProviderError {
+    if saved_sign_in::requires_sign_in(&error) {
+        return ProviderError::SignInRequired;
+    }
+    match error {
+        Error::Crypto(_) => login_error(error),
+        other => instance_error(other),
     }
 }
 

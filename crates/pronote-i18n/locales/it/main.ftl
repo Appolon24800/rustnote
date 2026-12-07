@@ -308,6 +308,7 @@ setup-hint-success = Il tuo account è pronto. Trova lezioni e compiti nella Hom
 wrong-credentials = Nome utente o password errati.
 no-network = Nessuna connessione di rete. Verifica l'accesso a Internet.
 suspended-address = PRONOTE ha bloccato temporaneamente l'indirizzo IP di questa rete. Riprova più tardi o contatta la scuola.
+sign-in-required = Questo account richiede un nuovo accesso. Accedi di nuovo per aggiornare i dati.
 rate-limited = PRONOTE sta limitando le richieste. Riprova più tardi.
 open-failed = Impossibile aprire il documento.
 open-no-app = Nessuna app può aprire questo tipo di file.

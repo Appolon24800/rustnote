@@ -303,6 +303,7 @@ open-portal = Open the school portal
 setup-success = Account connected
 setup-hint-success = Your account is ready. Find your lessons and homework on Home.
 wrong-credentials = Incorrect username or password.
+sign-in-required = This account needs a new sign-in. Sign in again to refresh your data.
 no-network = No network connection. Check your internet access.
 suspended-address = PRONOTE temporarily blocked this network's IP address. Try again later or contact your school.
 rate-limited = PRONOTE is limiting requests. Try again later.

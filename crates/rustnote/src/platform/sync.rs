@@ -517,7 +517,7 @@ async fn refresh_account(
                 );
                 report.outcome = report.outcome.combine(Outcome::Failed);
                 report.rejected.push(account.display_name.clone());
-                account_notification(stores.services, account, "sign-in", report);
+                account_notification(stores.services, account, "sign-in-required", report);
             }
             return;
         }

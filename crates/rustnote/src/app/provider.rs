@@ -97,6 +97,8 @@ pub enum ProviderError {
     Offline,
     #[error("credentials rejected")]
     WrongCredentials,
+    #[error("saved account needs a new sign-in")]
+    SignInRequired,
     #[error("PRONOTE suspended this IP address")]
     Suspended,
     #[error("PRONOTE is limiting requests")]

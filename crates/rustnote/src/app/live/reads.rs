@@ -176,7 +176,7 @@ impl LiveProvider {
             error @ (ProviderError::Offline
             | ProviderError::Timeout
             | ProviderError::InstanceUnavailable
-            | ProviderError::WrongCredentials
+            | ProviderError::SignInRequired
             | ProviderError::RateLimited
             | ProviderError::Suspended),
         ) = result

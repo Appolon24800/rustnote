@@ -305,6 +305,7 @@ setup-hint-success = Tu cuenta está lista. Consulta tus clases y tareas en Inic
 wrong-credentials = Usuario o contraseña incorrectos.
 no-network = Sin conexión de red. Comprueba tu acceso a Internet.
 suspended-address = PRONOTE ha bloqueado temporalmente la dirección IP de esta red. Inténtalo más tarde o contacta con tu centro.
+sign-in-required = Esta cuenta necesita un nuevo inicio de sesión. Vuelve a iniciar sesión para actualizar tus datos.
 rate-limited = PRONOTE está limitando las solicitudes. Inténtalo más tarde.
 open-failed = No se pudo abrir el documento.
 open-no-app = Ninguna aplicación puede abrir este tipo de archivo.
