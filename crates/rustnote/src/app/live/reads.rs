@@ -109,19 +109,49 @@ impl LiveProvider {
     ) -> Result<Resource<SchoolResource>, ProviderError> {
         let connection = self.connection(&scope.account);
         let mut connection = connection.lock().await;
-        let result = async {
-            let signed = self.signed(&scope.account, &mut connection).await?;
-            let repository = signed.repository(&scope)?;
-            let files = signed
-                .roster
-                .client
-                .children
-                .iter()
-                .any(|child| child.id == scope.child && child.access.files);
-            self.project(&scope, &key, mode, &repository, &signed.cache, Some(files))
-                .await
-        }
-        .await;
+        let mut retry = true;
+        let result = loop {
+            let result = async {
+                let signed = self.signed(&scope.account, &mut connection).await?;
+                let repository = signed.repository(&scope)?;
+                let files = signed
+                    .roster
+                    .client
+                    .children
+                    .iter()
+                    .any(|child| child.id == scope.child && child.access.files);
+                self.project(&scope, &key, mode, &repository, &signed.cache, Some(files))
+                    .await
+            }
+            .await;
+            // Rebuild a read once with a fresh session and fresh references.
+            let failure = match &result {
+                Err(error) => Some(*error),
+                Ok(Resource {
+                    freshness: Freshness::Stale { cause, .. },
+                    ..
+                }) => *cause,
+                _ => None,
+            };
+            if !retry
+                || matches!(
+                    failure,
+                    Some(
+                        ProviderError::Offline
+                            | ProviderError::Timeout
+                            | ProviderError::Suspended
+                            | ProviderError::RateLimited
+                    )
+                )
+                || !connection
+                    .signed
+                    .as_ref()
+                    .is_some_and(|signed| !signed.temporary && signed.api.generation() != 0)
+            {
+                break result;
+            }
+            retry = false;
+        };
         let error = match &result {
             Ok(Resource {
                 freshness:
@@ -145,7 +175,10 @@ impl LiveProvider {
         if let Err(
             error @ (ProviderError::Offline
             | ProviderError::Timeout
-            | ProviderError::InstanceUnavailable),
+            | ProviderError::InstanceUnavailable
+            | ProviderError::WrongCredentials
+            | ProviderError::RateLimited
+            | ProviderError::Suspended),
         ) = result
         {
             if let Ok(mut previous) = self.cached(&scope, &key).await {

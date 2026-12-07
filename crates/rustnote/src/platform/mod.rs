@@ -583,6 +583,7 @@ pub mod desktop;
 // rest of the platform keeps its conversions for the tests only.
 #[cfg(any(target_os = "android", test))]
 mod portal;
+pub(crate) mod saved_sign_in;
 /// The background sync. Its session opening is checked by the replays of the
 /// live provider, which have the pages of an instance.
 pub(crate) mod sync;

@@ -1526,6 +1526,7 @@ fn error_key(error: ProviderError) -> &'static str {
         ProviderError::Offline => "no-network",
         ProviderError::WrongCredentials => "wrong-credentials",
         ProviderError::Suspended => "suspended-address",
+        ProviderError::RateLimited => "rate-limited",
         ProviderError::Forbidden => "access-denied",
         ProviderError::Unsupported => "feature-unavailable",
         ProviderError::Timeout => "request-timeout",

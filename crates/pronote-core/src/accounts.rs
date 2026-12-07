@@ -438,10 +438,12 @@ impl AccountManager {
         id: &str,
         credential: &Credential,
     ) -> Result<Account, AccountError> {
-        self.get(id)?;
         let secret = serde_json::to_string(credential).map_err(|_| AccountError::Data)?;
-        self.secrets.set(&account_key(id), &secret)?;
-        self.get(id)
+        self.update(|index, _| {
+            let account = find(index, id)?.clone();
+            self.secrets.set(&account_key(id), &secret)?;
+            Ok(account)
+        })
     }
 
     /// Removes an account, its cached resources, and its credential.
