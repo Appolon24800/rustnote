@@ -1448,9 +1448,11 @@ pub(in crate::app) fn production_boot_replays_scoped_demo_records(headless: &Hea
         call(&runtime, offline.startup()).unwrap().sync_minutes,
         Some(30)
     );
+    // The data was saved a moment before: its age is worth no line, and
+    // the network is.
     screen.settle(headless, |view| {
         let session = view.ui.global::<UiSession>();
-        !session.get_offline().is_empty() && !session.get_cache_age().is_empty()
+        !session.get_offline().is_empty() && session.get_cache_age().is_empty()
     });
     let read = Instance::requests(&transport, "PageAccueil");
     assert_eq!(read, 2, "one home request for each member of {parent}");

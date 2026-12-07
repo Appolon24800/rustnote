@@ -668,14 +668,21 @@ fn injected_controller_keeps_school_scopes_and_terminal_outcomes_separate() {
     assert_eq!(session.get_name(), "Nina Martin");
     assert_eq!(session.get_destination(), "homework");
 
-    // The failed task returns a terminal error even when it panics on the worker.
+    // The failed task returns a terminal error even when it panics on the
+    // worker. The page keeps what it read while the home page was shown, and
+    // states the failure above it with the retry.
     provider.fail_news.store(true, Ordering::SeqCst);
     backend.invoke_navigate("news".into());
-    until(&headless, || loaded() && !session.get_error().is_empty());
+    until(&headless, || {
+        loaded() && !session.get_resource_issue().is_empty()
+    });
+    assert!(session.get_error().is_empty());
     assert!(session.get_can_retry());
     provider.fail_news.store(false, Ordering::SeqCst);
     backend.invoke_retry();
-    until(&headless, || loaded() && session.get_error().is_empty());
+    until(&headless, || {
+        loaded() && session.get_resource_issue().is_empty()
+    });
 
     backend.invoke_navigate("timetable".into());
     until(&headless, || {

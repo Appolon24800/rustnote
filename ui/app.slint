@@ -104,6 +104,16 @@ export component App inherits Window {
     clipboard-field := TextInput {
         x: 0px; y: 0px; width: 0px; height: 0px; opacity: 0; read-only: true;
     }
+    // The tone of the navigation bar continues under the gesture area, where
+    // the window shows behind the system bar. A modal scrim dims it as it
+    // dims the bar.
+    Rectangle {
+        y: parent.height - root.safe-bottom;
+        width: parent.width; height: root.safe-bottom;
+        background: Session.setup == "" && Session.detail-page == DetailKind.none
+            ? Palette.surface-container.mix(Palette.scrim, Session.modal-open ? 44% : 0%)
+            : Palette.surface;
+    }
     keys := FocusScope {
         capture-key-pressed(event) => {
             if ((event.text == Key.Escape || event.text == Key.Back) && Backend.back()) { return accept; }
@@ -171,7 +181,11 @@ export component App inherits Window {
                     }
                 }
             }
-            if Session.setup == "" && (Session.offline != "" || Session.resource-issue != "" || Session.cache-age != "" || Session.refreshing || Session.file-loading): Rectangle {
+            // The band states what stays true while the page is shown: no
+            // network, a page that could not be read in full, data that is
+            // old. A page that refreshes behind its data says so with a line
+            // over the content, which moves nothing.
+            if Session.setup == "" && (Session.offline != "" || Session.resource-issue != "" || Session.cache-age != "" || Session.file-loading): Rectangle {
                 min-height: max(42px, status.min-height);
                 background: Palette.secondary-container;
                 HorizontalLayout {
@@ -183,8 +197,8 @@ export component App inherits Window {
                     status := VerticalLayout {
                         horizontal-stretch: 1; alignment: center;
                         padding-top: 6px; padding-bottom: 6px; spacing: 2px;
-                        if Session.file-loading || Session.refreshing: Label {
-                            text: Tr.text(Session.file-loading ? "opening-file" : "refreshing");
+                        if Session.file-loading: Label {
+                            text: Tr.text("opening-file");
                             wrap: word-wrap; font-size: Type.label-medium; color: Palette.on-secondary-container;
                         }
                         if Session.offline != "": Label {
@@ -222,14 +236,14 @@ export component App inherits Window {
                 if Session.setup == "" && !Session.loading && Session.error == "" && !Session.child-required: Rectangle {
                     property <bool> show-detail: Session.detail-page != DetailKind.none;
                     Rectangle {
+                        // A page gives way to a detail page by moving aside.
+                        // A top-level page takes the place of another at once:
+                        // the first frame of a page is slower than a fade,
+                        // which then showed a page frozen at half its opacity.
                         x: parent.show-detail ? -32px : 0px;
-                        opacity: parent.show-detail || Session.changing ? 0 : 1;
-                        transform-scale: Session.changing ? 0.96 : 1;
+                        opacity: parent.show-detail ? 0 : 1;
                         animate x { duration: Motion.reduced ? 0ms : Motion.medium-2; easing: Easing.standard; }
-                        animate opacity, transform-scale {
-                            duration: Motion.reduced ? 0ms : Session.changing ? Motion.short-2 : Motion.medium-1;
-                            easing: Session.changing ? Easing.exit : Easing.enter;
-                        }
+                        animate opacity { duration: Motion.reduced ? 0ms : Motion.short-3; easing: Easing.exit; }
                         if Session.destination == "home": Home {}
                         if Session.destination == "timetable": Timetable {}
                         if Session.destination != "home" && Session.destination != "timetable": Records {}
@@ -240,6 +254,11 @@ export component App inherits Window {
                         animate x, opacity { duration: Motion.reduced ? 0ms : Motion.medium-2; easing: Easing.standard; }
                         if Session.retained-detail-page == DetailKind.compose: Compose {}
                         if Session.retained-detail-page != DetailKind.none && Session.retained-detail-page != DetailKind.compose: Details { info: Session.detail; interactive: Session.detail-page != DetailKind.none; }
+                    }
+                    // The line of a refresh in progress, over the top of the content.
+                    if Session.refreshing && !Session.loading: Rectangle {
+                        y: 0px; width: parent.width; height: 3px;
+                        background: Palette.primary;
                     }
                 }
             }
@@ -313,7 +332,10 @@ export component App inherits Window {
             }
         }
         sheet := Rectangle {
-            property <length> expanded-height: min(parent.height * 0.80, 650px);
+            // A sheet is as tall as what it shows, at most four fifths of the
+            // window. The scanner shows the camera and takes that maximum.
+            out property <length> expanded-height: min(parent.height * 0.80, 650px,
+                Session.sheet.kind == DetailKind.scanner ? parent.height : 48px + sheet-details.natural-height);
             property <bool> has-source: Session.sheet-origin.width > 0px;
             property <length> source-x: Session.sheet-origin.x - shell.x;
             y: Session.sheet-open ? parent.height - expanded-height : has-source ? Session.sheet-origin.y : parent.height;
@@ -333,8 +355,16 @@ export component App inherits Window {
             sheet-focus := FocusScope {
                 width: 0px; height: 0px; focus-on-click: false; focus-on-tab-navigation: false;
             }
-            if Session.sheet.kind != DetailKind.none: VerticalLayout {
+            // The content is laid out once, at the size of the open sheet. It
+            // does not follow the frame while the sheet grows or shrinks: that
+            // laid it out again at each frame of the motion. It stays in place
+            // when no sheet is open: its height is what a sheet takes.
+            sheet-content := VerticalLayout {
+                visible: Session.sheet.kind != DetailKind.none;
                 spacing: 0px;
+                x: 0px; y: 0px;
+                width: parent.width;
+                height: parent.expanded-height;
                 Rectangle {
                     height: 48px;
                     // The file the user opened from this sheet, when the
@@ -364,14 +394,25 @@ export component App inherits Window {
                         Scanner {}
                     }
                 }
-                if Session.sheet.kind != DetailKind.scanner: Details { in-modal: true; interactive: Session.sheet-open; info: Session.sheet; vertical-stretch: 1; }
+                sheet-details := Details {
+                    visible: Session.sheet.kind != DetailKind.scanner;
+                    in-modal: true; interactive: Session.sheet-open; info: Session.sheet; vertical-stretch: 1;
+                }
             }
         }
         if Session.snackbar != "": Rectangle {
             accessible-role: text;
             accessible-live-region: polite;
             accessible-label: Session.snackbar;
-            x: 16px; y: parent.height - self.height - (Session.setup == "" && Session.detail-page == DetailKind.none ? Spacing.nav-bar-height + 16px : 16px);
+            // The message rises from the bar and sinks back into it. The
+            // properties pass through `animate` in place of the position and
+            // the opacity, which an element animates from their defaults at
+            // its creation.
+            property <length> lift: Session.snackbar-shown ? 0px : 24px;
+            property <float> alpha: Session.snackbar-shown ? 1 : 0;
+            animate lift, alpha { duration: Motion.reduced ? 0ms : Motion.short-4; easing: Easing.standard; }
+            x: 16px; y: parent.height - self.height - (Session.setup == "" && Session.detail-page == DetailKind.none ? Spacing.nav-bar-height + 16px : 16px) + self.lift;
+            opacity: self.alpha;
             width: parent.width - 32px; height: max(52px, snack-label.min-height + 12px);
             border-radius: Shape.medium;
             background: Palette.inverse-surface;

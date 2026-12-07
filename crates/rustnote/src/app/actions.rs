@@ -63,11 +63,9 @@ impl State {
     }
 
     pub(super) fn clear_overlays(&mut self, ui: &App) {
-        self.navigation.stop();
         self.sheets.clear();
         self.close_detail(ui, false);
         let session = ui.global::<Session>();
-        session.set_changing(false);
         session.set_drawer(false);
         self.sheet_exit.stop();
         session.set_sheet(Detail::default());
@@ -79,30 +77,21 @@ impl State {
         session.set_file_loading(false);
     }
 
+    /// Shows a top-level page in the place of the other, at once and with
+    /// its data.
+    ///
+    /// The pages used to fade: the one left went to half its opacity for a
+    /// fixed 100 ms, then the other came in over 250 ms. The first frame of
+    /// a page takes longer than that to draw, so the page that left stayed
+    /// half faded until then and the one that arrived was never seen fading
+    /// in. Both read as a broken transition. The indicator of the navigation
+    /// bar still moves from one destination to the other.
     pub(super) fn transition(&mut self, ui: &App, destination: &str) {
         if !self.valid_destination(destination) {
             return;
         }
         self.pending_route = None;
-        if self.appearance.reduce_motion() || destination == self.destination {
-            self.navigate(ui, destination, true);
-            return;
-        }
-        let session = ui.global::<Session>();
-        session.set_drawer(false);
-        session.set_changing(true);
-        let weak = ui.as_weak();
-        let destination = destination.to_owned();
-        self.navigation.start(
-            TimerMode::SingleShot,
-            Duration::from_millis(100),
-            move || {
-                if let Some(ui) = weak.upgrade() {
-                    ui.global::<Backend>()
-                        .invoke_finish_navigation(destination.as_str().into());
-                }
-            },
-        );
+        self.navigate(ui, destination, true);
     }
 
     pub(super) fn valid_destination(&self, destination: &str) -> bool {
@@ -114,22 +103,8 @@ impl State {
             return;
         }
         self.clear_overlays(ui);
+        // A page keeps its data when it is left, so it shows again at once.
         if self.destination != destination {
-            match self.destination.as_str() {
-                "home" => {
-                    let home = ui.global::<HomeData>();
-                    home.set_lessons(Default::default());
-                    home.set_homework(Default::default());
-                    home.set_grades(Default::default());
-                    home.set_updates(Default::default());
-                }
-                "timetable" => {
-                    let week = ui.global::<WeekData>();
-                    week.set_slots(Default::default());
-                    week.set_lessons(Default::default());
-                }
-                _ => ui.global::<PageData>().set_rows(Default::default()),
-            }
             if push {
                 self.history.retain(|route| route != destination);
                 self.history.push(self.destination.clone());
@@ -140,6 +115,7 @@ impl State {
             self.restore_scroll(ui, 0.0);
         }
         self.activate_reads(ui);
+        self.refresh_entered(ui);
         self.render(ui);
         if self.pending_route.is_none() {
             self.persist(ui);
@@ -147,11 +123,8 @@ impl State {
     }
 
     pub(super) fn back(&mut self, ui: &App) -> bool {
-        self.navigation.stop();
         let cancelled_route = self.pending_route.take().is_some();
         let session = ui.global::<Session>();
-        let changing = session.get_changing();
-        session.set_changing(false);
         if let Some(sheet) = self.sheets.pop() {
             if matches!(sheet, Sheet::Scanner) {
                 self.qr_payload = None;
@@ -169,7 +142,7 @@ impl State {
                 "finding-spaces" => "address",
                 "credentials" | "portal" => "space",
                 "space" if !self.setup_method.is_empty() => self.setup_method.as_str(),
-                "welcome" if self.scope.is_none() => return changing,
+                "welcome" if self.scope.is_none() => return false,
                 "welcome" | "success" => "",
                 _ => "welcome",
             }
@@ -191,7 +164,7 @@ impl State {
         } else if self.destination != "home" && self.scope.is_some() {
             self.navigate(ui, "home", false);
         } else {
-            return changing || cancelled_route;
+            return cancelled_route;
         }
         self.activate_reads(ui);
         self.render_status(ui);
@@ -1009,12 +982,54 @@ impl State {
         self.submit_write(ui, mutation);
     }
 
+    /// Brings the snackbar up with the line of `key`. The text is set at
+    /// once; a snackbar that is not up yet is shown on the next turn of the
+    /// event loop, so that it rises from the bar instead of standing there.
     pub(super) fn snack(&mut self, ui: &App, key: &'static str) {
         self.snackbar_id = Some(key);
         let session = ui.global::<Session>();
+        self.snackbar_exit.stop();
         session.set_snackbar(t(key));
         session.set_snackbar_retry(false);
         self.arm_snackbar(ui);
+        if !session.get_snackbar_shown() {
+            let weak = ui.as_weak();
+            slint::Timer::single_shot(Duration::ZERO, move || {
+                if let Some(ui) = weak.upgrade() {
+                    let session = ui.global::<Session>();
+                    // Sent down again on the turn it was raised.
+                    if !session.get_snackbar().is_empty() {
+                        session.set_snackbar_shown(true);
+                    }
+                }
+            });
+        }
+    }
+
+    /// Sends the snackbar down. Its text goes once the way down has ended,
+    /// at once where the system asks for no motion.
+    pub(super) fn hide_snackbar(&mut self, ui: &App) {
+        self.snackbar_id = None;
+        self.snackbar.stop();
+        let session = ui.global::<Session>();
+        session.set_snackbar_retry(false);
+        if !session.get_snackbar_shown() {
+            session.set_snackbar(SharedString::default());
+            return;
+        }
+        session.set_snackbar_shown(false);
+        let exit = if self.appearance.reduce_motion() {
+            Duration::ZERO
+        } else {
+            SNACKBAR_EXIT
+        };
+        let weak = ui.as_weak();
+        self.snackbar_exit
+            .start(TimerMode::SingleShot, exit, move || {
+                if let Some(ui) = weak.upgrade() {
+                    ui.global::<Session>().set_snackbar(SharedString::default());
+                }
+            });
     }
 
     /// Starts the time a visible snackbar stays, counted from now.
@@ -1792,10 +1807,7 @@ impl State {
                 return;
             }
             "dismiss" => {
-                self.snackbar_id = None;
-                self.snackbar.stop();
-                session.set_snackbar(SharedString::default());
-                session.set_snackbar_retry(false);
+                self.hide_snackbar(ui);
                 return;
             }
             "retry-file" if session.get_snackbar_retry() => {

@@ -175,7 +175,7 @@ struct State {
     snackbar_timeout: Duration,
     sheet_exit: slint::Timer,
     detail_exit: slint::Timer,
-    navigation: slint::Timer,
+    snackbar_exit: slint::Timer,
     clock: slint::Timer,
     links: slint::Timer,
     /// Ends the wait of the interface for the sign-in in flight. The sign-in
@@ -265,7 +265,7 @@ impl State {
             snackbar_timeout: MIN_SNACKBAR_TIMEOUT,
             sheet_exit: slint::Timer::default(),
             detail_exit: slint::Timer::default(),
-            navigation: slint::Timer::default(),
+            snackbar_exit: slint::Timer::default(),
             clock: slint::Timer::default(),
             links: slint::Timer::default(),
             sign_in_watch: slint::Timer::default(),
@@ -548,25 +548,57 @@ impl State {
         ));
     }
 
+    /// Starts what the current page needs and does not have yet. A page
+    /// that was left keeps its data and the state of its reads, so it shows
+    /// again at once instead of a placeholder. The reads of a record end
+    /// with the record.
     fn activate_reads(&mut self, ui: &App) {
         if self.mode == Mode::Preview {
             return;
         }
         let keys = self.requested();
-        let removed = self
+        let closed = self
             .reads
             .keys()
-            .filter(|key| !keys.contains(key))
+            .filter(|key| matches!(key, ReadKey::Detail(_)) && !keys.contains(key))
             .cloned()
             .collect::<Vec<_>>();
-        for key in removed {
+        for key in closed {
             self.reads.remove(&key);
             self.clear_resource(&key);
         }
         for key in keys {
-            if !self.reads.contains_key(&key) {
+            // A key that was not read yet is read from the storage first.
+            // Its entry may exist from a read that landed on another page.
+            // An entry with an error was read: reading it again here, at
+            // each read that lands, would never stop.
+            let unread = self.reads.get(&key).is_none_or(|state| {
+                state.ticket.is_none() && state.freshness.is_none() && state.error.is_none()
+            });
+            if unread {
                 self.start_read(ui, key, ReadMode::CacheOnly);
             }
+        }
+    }
+
+    /// Reads the current page again where it has data and nothing is in
+    /// flight. A page that is entered shows what it already has, then what
+    /// the instance answers.
+    fn refresh_entered(&mut self, ui: &App) {
+        if self.mode == Mode::Preview {
+            return;
+        }
+        let keys = self
+            .requested()
+            .into_iter()
+            .filter(|key| {
+                self.reads
+                    .get(key)
+                    .is_some_and(|state| state.ticket.is_none())
+            })
+            .collect::<Vec<_>>();
+        for key in keys {
+            self.start_read(ui, key, ReadMode::Normal);
         }
     }
 
@@ -605,14 +637,27 @@ impl State {
         };
         match (key, value) {
             (ReadKey::Home, SchoolResource::Home(value)) => {
-                // The attendance of the home page is a short list of events.
-                // The record the attendance read brought stays.
+                // The home page carries its lessons, the homework, the
+                // latest grades, the discussions, the news and the attendance
+                // of a few days. The rest of the data in memory comes from
+                // the reads of the other pages and stays, as does the record
+                // the attendance read brought. The attendance of the home
+                // page is a short list of events.
                 let record = self
                     .reads
                     .get(&ReadKey::Attendance)
                     .is_some_and(|status| status.freshness.is_some())
                     .then(|| std::mem::take(&mut data.attendance));
-                *data = *value;
+                data.home_date = value.home_date;
+                data.timetable = value.timetable;
+                data.homework = value.homework;
+                data.discussions = value.discussions;
+                data.information = value.information;
+                data.attendance = value.attendance;
+                // The latest grades replace the latest grades. The grades by
+                // period come from the reads of that page and stay.
+                data.grades.retain(|grades| !grades.period_id.is_empty());
+                data.grades.extend(value.grades);
                 if let Some(record) = record {
                     data.attendance = record;
                 }
@@ -686,14 +731,24 @@ impl State {
         mode: ReadMode,
         result: Result<PreparedRead, ProviderError>,
     ) {
-        let Some(state) = self.reads.get_mut(&key) else {
-            return;
+        let previous = {
+            let Some(state) = self.reads.get_mut(&key) else {
+                return;
+            };
+            if epoch != self.scope_epoch || !worker::matches(&state.ticket, id) {
+                return;
+            }
+            state.ticket = None;
+            state.freshness
         };
-        if epoch != self.scope_epoch || !worker::matches(&state.ticket, id) {
+        // The page that asked for the read was left while it was in flight.
+        // Its data would take the place of what the page shown reads: the
+        // lessons of the home page are those of a day and those of the
+        // timetable those of a week, in one field. The page asks again when
+        // it is entered.
+        if !self.requested().contains(&key) {
             return;
         }
-        state.ticket = None;
-        let previous = state.freshness;
         let mut error = None;
         match result {
             Ok(PreparedRead {
@@ -740,10 +795,14 @@ impl State {
 
     fn render_status(&self, ui: &App) {
         let session = ui.global::<Session>();
+        // The status is that of the page shown: a page that was left keeps
+        // its reads, and they do not speak here.
+        let shown = self.requested();
         let page_reads = || {
             self.reads
                 .iter()
-                .filter_map(|(key, status)| (!matches!(key, ReadKey::Detail(_))).then_some(status))
+                .filter(|(key, _)| shown.contains(key) && !matches!(key, ReadKey::Detail(_)))
+                .map(|(_, status)| status)
         };
         let pending = page_reads().any(|status| status.ticket.is_some());
         let available = page_reads().any(|status| status.freshness.is_some());
@@ -753,6 +812,7 @@ impl State {
             .filter_map(|status| status.freshness?.fetched_at())
             .min();
         let home = self.destination == "home";
+        let offline = available && errors().any(|error| error == ProviderError::Offline);
         session.set_loading(pending && !available && self.detail.is_none() && self.draft.is_none());
         session.set_refreshing(pending && available);
         session.set_error(if !pending && !available {
@@ -761,13 +821,11 @@ impl State {
             SharedString::default()
         });
         session.set_can_retry(errors().any(retryable));
-        session.set_offline(
-            if available && errors().any(|error| error == ProviderError::Offline) {
-                t("no-network")
-            } else {
-                SharedString::default()
-            },
-        );
+        session.set_offline(if offline {
+            t("no-network")
+        } else {
+            SharedString::default()
+        });
         session.set_resource_issue(if available || home && pending {
             errors()
                 .filter(|error| *error != ProviderError::Offline)
@@ -778,7 +836,18 @@ impl State {
             SharedString::default()
         });
         session.set_cache_age(
-            age.map(|fetched_at| {
+            // The age of the data is a fact worth a line when the data is
+            // old, or old and nothing can renew it, not on every page all
+            // the time.
+            age.filter(|fetched_at| {
+                let age = chrono::Utc::now() - fetched_at;
+                age > if offline {
+                    OFFLINE_AGE_AFTER
+                } else {
+                    STALE_AFTER
+                }
+            })
+            .map(|fetched_at| {
                 count(
                     "cached-age",
                     (chrono::Utc::now() - fetched_at).num_minutes().max(0),
@@ -853,9 +922,11 @@ impl State {
         self.credentials.password = String::new();
         self.school_query.clear();
         self.snackbar.stop();
+        self.snackbar_exit.stop();
         self.snackbar_id = None;
         let session = ui.global::<Session>();
         session.set_snackbar(SharedString::default());
+        session.set_snackbar_shown(false);
         session.set_password(SharedString::default());
         let home = ui.global::<HomeData>();
         home.set_lessons(Default::default());
@@ -1527,6 +1598,12 @@ pub fn appearance_changed(ui: &App) {
 /// is long enough to read the line and reach the action. A recommendation of
 /// the system below it is not followed.
 const MIN_SNACKBAR_TIMEOUT: Duration = Duration::from_secs(8);
+/// The time a snackbar takes to sink back into the bar.
+const SNACKBAR_EXIT: Duration = Duration::from_millis(200);
+/// The age from which a page says when its data was saved.
+const STALE_AFTER: chrono::Duration = chrono::Duration::minutes(30);
+/// The age from which it says so when nothing renews the data.
+const OFFLINE_AGE_AFTER: chrono::Duration = chrono::Duration::minutes(5);
 
 /// The time a snackbar stays for a recommendation of the system, in
 /// milliseconds: that time as it is, never shortened, and never under the

@@ -1,18 +1,25 @@
-import { ListView } from "std-widgets.slint";
 import { Backend, Detail, DetailKind, Entry, Session, Tr } from "../viewmodels.slint";
 import { Palette, Shape, Spacing, Type } from "../m3/tokens.slint";
 import { Badge, Button, ButtonStyle, Heading, Intro, Label, RecordRow, Symbol } from "../m3/components.slint";
 
-export component Details inherits ListView {
+export component Details inherits Rectangle {
     min-width: 0px;
     max-width: 10000px;
     in property <Detail> info;
     in property <bool> in-modal;
     in property <bool> interactive: true;
-    vertical-scrollbar-policy: always-off;
+    // The height of everything shown. A sheet that shows it takes that
+    // height. The rows are all there, not only the visible ones, for that:
+    // a page of a record is short.
+    out property <length> natural-height: rows.preferred-height;
     private property <int> file-heading: 1 + info.rows.length;
     private property <int> first-file: file-heading + (info.attachments.length > 0 ? 1 : 0);
     private property <int> footer: first-file + info.attachments.length;
+    Flickable {
+        content-width: self.width;
+        content-height: max(self.height, rows.preferred-height);
+        rows := VerticalLayout {
+            x: 0; y: 0; width: parent.width; height: self.preferred-height;
     for row in footer + 1: VerticalLayout {
         padding-left: 16px; padding-right: 16px; padding-bottom: row == root.footer ? 18px : 6px;
         if row == 0: VerticalLayout {
@@ -55,7 +62,7 @@ export component Details inherits ListView {
                 activated => { Backend.action("detail-primary", ""); }
             }
             if root.info.points.length > 1: Rectangle {
-                height: 174px; border-radius: Shape.large; background: Palette.surface-container-low;
+                height: 158px; border-radius: Shape.large; background: Palette.surface-container-low;
                 Label { x: 12px; y: 4px; height: 30px; text: Tr.text("grade-trend"); font-size: Type.label-medium; font-weight: 700; }
                 Rectangle {
                     x: 20px; y: 42px; width: parent.width - 40px; height: 100px;
@@ -118,6 +125,8 @@ export component Details inherits ListView {
             label: root.info.action; style: root.info.checked ? ButtonStyle.tonal : ButtonStyle.filled;
             interactive: root.interactive && !root.info.pending && !(root.info.kind == DetailKind.thread && (Session.sending || Session.send-uncertain));
             activated => { Backend.action("detail-primary", ""); }
+        }
+    }
         }
     }
 }

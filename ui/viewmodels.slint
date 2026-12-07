@@ -58,7 +58,6 @@ export global Session {
     in-out property <string> title;
     in-out property <int> active-tab;
     in-out property <bool> drawer;
-    in-out property <bool> changing;
     in-out property <bool> loading: true;
     in-out property <bool> refreshing;
     in-out property <bool> can-retry;
@@ -68,6 +67,9 @@ export global Session {
     in-out property <string> resource-issue;
     in-out property <string> cache-age;
     in-out property <string> snackbar;
+    // False while the snackbar is on its way up or down. The text stays
+    // until the way down has ended.
+    in-out property <bool> snackbar-shown;
     in-out property <bool> snackbar-retry;
     in-out property <string> name;
     in-out property <string> initials;
