@@ -745,12 +745,23 @@ pub fn grade_detail(item: &SubjectGrades) -> Detail {
         .collect::<Vec<_>>();
     chart.reverse();
     let count = chart.len().max(2) - 1;
+    // The line fills the height of the chart: the range of the grades,
+    // widened to a third of the scale. On the whole scale, grades around
+    // 16 out of 20 drew a line flat along the top.
+    let marks = chart
+        .iter()
+        .map(|(score, scale)| (score / scale).clamp(0.0, 1.0))
+        .collect::<Vec<_>>();
+    let low = marks.iter().cloned().fold(f32::INFINITY, f32::min);
+    let high = marks.iter().cloned().fold(f32::NEG_INFINITY, f32::max);
+    let span = (high - low).max(0.3);
+    let base = ((low + high) / 2.0 - span / 2.0).clamp(0.0, 1.0 - span);
     let points = chart
         .into_iter()
         .enumerate()
         .map(|(i, (score, scale))| Point {
             x: 8.0 + 84.0 * i as f32 / count as f32,
-            y: 96.0 - 84.0 * (score / scale).clamp(0.0, 1.0),
+            y: 96.0 - 84.0 * ((score / scale).clamp(0.0, 1.0) - base) / span,
             label: decimal(score),
         });
     Detail {
@@ -764,21 +775,19 @@ pub fn grade_detail(item: &SubjectGrades) -> Detail {
             class_mark(item.average.class, item.average.scale),
         ]),
         points: list(points),
+        // No icon on a grade: the page names the subject above.
         rows: list(grades.into_iter().map(|grade| Entry {
             meta: joined([
                 grade.comment.as_str().into(),
                 statistic("grade-weight", grade.coefficient),
             ]),
             value: grade_mark(grade),
-            ..entry(
-                "",
-                "grades",
-                &grade.title,
-                joined([
-                    grade.date.map_or_else(SharedString::default, date),
-                    class_mark(grade.class_average, grade.out_of),
-                ]),
-            )
+            title: grade.title.as_str().into(),
+            subtitle: joined([
+                grade.date.map_or_else(SharedString::default, date),
+                class_mark(grade.class_average, grade.out_of),
+            ]),
+            ..Default::default()
         })),
         ..detail(DetailKind::Grade, "grades", &item.subject.name)
     }
@@ -1001,6 +1010,7 @@ pub fn report_detail(item: &Report, period: Option<&Period>, files_allowed: bool
             |day| args("published-on", &[("date", &date(day))]),
         ),
         body: item.comment.as_str().into(),
+        // No icon on a subject of a report: the group above names it.
         rows: list(item.subjects.iter().map(|subject| {
             Entry {
                 group: subject.subject.name.as_str().into(),
@@ -1011,19 +1021,14 @@ pub fn report_detail(item: &Report, period: Option<&Period>, files_allowed: bool
                     .map_or_else(SharedString::default, |score| {
                         average_mark(score, subject.average.scale)
                     }),
-                ..entry(
-                    "",
-                    "report",
-                    &subject.teacher,
-                    joined([
-                        class_mark(subject.average.class, subject.average.scale),
-                        subject
-                            .absent_hours
-                            .map_or_else(SharedString::default, |hours| {
-                                count("absent-hours", hours)
-                            }),
-                    ]),
-                )
+                title: subject.teacher.as_str().into(),
+                subtitle: joined([
+                    class_mark(subject.average.class, subject.average.scale),
+                    subject
+                        .absent_hours
+                        .map_or_else(SharedString::default, |hours| count("absent-hours", hours)),
+                ]),
+                ..Default::default()
             }
         })),
         action: if files_allowed && item.document.is_some() {

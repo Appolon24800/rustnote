@@ -39,7 +39,9 @@ export component ActionArea inherits Rectangle {
     accessible-enabled: available;
     accessible-item-selected: selected;
     accessible-action-default => { if (available) { activate(); } }
-    clip: true;
+    // No clip here: its layer would be drawn apart from the rest of each
+    // frame, once per tappable area. The state layer below has the radius
+    // of the area, and the texts elide or wrap on their own.
     function activate() {
         if (root.captures-origin) {
             Session.action-origin = { x: root.absolute-position.x, y: root.absolute-position.y,
@@ -109,31 +111,46 @@ export component Button inherits ActionArea {
     in property <string> label;
     in property <image> glyph;
     in property <bool> has-icon;
-    in property <ButtonStyle> style: ButtonStyle.filled;
+    in property<ButtonStyle> style: ButtonStyle.filled;
     description: label;
-    min-height: max(Spacing.touch-target, label-contents.min-height + 8px);
+    show-state-layer: false;
+    // The target of a touch is 48. The pill is 40, and its label 24 from
+    // its end, as Material 3 sets a button.
+    min-height: Spacing.touch-target;
     preferred-height: self.min-height;
     max-height: self.min-height;
     min-width: Spacing.touch-target;
-    preferred-width: label-contents.preferred-width + 16px;
+    preferred-width: label-contents.preferred-width;
     horizontal-stretch: 0;
-    border-radius: Shape.full;
-    background: !self.interactive ? Palette.surface-container-highest : style == ButtonStyle.filled ? Palette.primary :
-        style == ButtonStyle.tonal ? Palette.secondary-container : transparent;
     ink: !self.interactive ? Palette.on-surface-variant : style == ButtonStyle.filled ? Palette.on-primary :
         style == ButtonStyle.tonal ? Palette.on-secondary-container : Palette.primary;
-    label-contents := HorizontalLayout {
-        alignment: center;
-        spacing: 8px;
-        padding-left: 12px;
-        padding-right: 12px;
-        if root.has-icon: Rectangle {
-            width: 20px;
-            Symbol { width: 20px; height: 20px; y: (parent.height - self.height)/2; glyph: root.glyph; ink: root.ink; }
+    pill := Rectangle {
+        y: (parent.height - self.height) / 2;
+        height: max(40px, label-contents.min-height + 16px);
+        border-radius: Shape.full;
+        background: !root.interactive ? Palette.surface-container-highest : root.style == ButtonStyle.filled ? Palette.primary :
+            root.style == ButtonStyle.tonal ? Palette.secondary-container : transparent;
+        // The state layer stays on the pill, not on the target around it.
+        Rectangle {
+            border-radius: Shape.full;
+            background: root.ink;
+            opacity: !root.interactive || (Session.modal-open && !root.in-modal) ? 0 : root.pressed ? Palette.pressed-opacity :
+                root.focused ? Palette.focus-opacity : root.hovered ? Palette.hover-opacity : 0;
+            animate opacity { duration: Motion.reduced ? 0ms : Motion.short-2; }
         }
-        Label {
-            text: root.label; color: root.ink; font-size: Type.label-large; font-weight: 600;
-            wrap: word-wrap; horizontal-alignment: center;
+        label-contents := HorizontalLayout {
+            alignment: center;
+            spacing: 8px;
+            padding-left: root.has-icon ? 16px : 24px;
+            padding-right: 24px;
+            if root.has-icon: Rectangle {
+                width: 18px;
+                Symbol { width: 18px; height: 18px; y: (parent.height - self.height)/2; glyph: root.glyph; ink: root.ink; }
+            }
+            Label {
+                text: root.label; color: root.ink; font-size: Type.label-large; font-weight: 600;
+                wrap: word-wrap; horizontal-alignment: center;
+            }
         }
     }
 }
@@ -142,7 +159,8 @@ export component Chip inherits ActionArea {
     in property <string> label;
     description: label;
     height: 48px;
-    min-width: max(48px, caption.preferred-width + 22px);
+    // The label of a chip is 16 from each of its ends.
+    min-width: max(48px, caption.preferred-width + 32px);
     preferred-width: self.min-width;
     border-radius: Shape.small;
     Rectangle {
@@ -155,12 +173,12 @@ export component Chip inherits ActionArea {
         animate background { duration: Motion.reduced ? 0ms : Motion.short-4; }
     }
     caption := Label {
-        width: parent.width - 14px;
-        x: 7px;
+        width: parent.width - 32px;
+        x: 16px;
         height: parent.height;
         horizontal-alignment: center;
         text: root.label;
-        font-size: Type.label-medium;
+        font-size: Type.label-large;
         font-weight: 600;
     }
 }
@@ -337,12 +355,14 @@ export component RecordRow inherits Rectangle {
     in property <bool> in-modal;
     callback opened(string);
     callback toggled(string);
-    min-height: max(item.meta == "" ? 64px : 88px, contents.min-height + 14px);
+    // Material 3: a list item of two lines is 72 high and one of three
+    // lines 88, its text at 16 and the lines under it at 14.
+    min-height: max(item.meta == "" ? 72px : 88px, contents.min-height + 16px);
     preferred-height: self.min-height;
     border-radius: Shape.medium;
     background: boxed ? (item.highlighted ? Palette.primary-container : Palette.surface-container-low) : transparent;
     HorizontalLayout {
-        padding-left: root.checkable ? 4px : 12px;
+        padding-left: root.checkable ? 0px : 12px;
         padding-right: 4px;
         spacing: 4px;
         if checkable: CheckBox {
@@ -366,20 +386,21 @@ export component RecordRow inherits Rectangle {
             show-state-layer: !root.item.toggle;
             ink: root.boxed && root.item.highlighted ? Palette.on-primary-container : Palette.on-surface;
             activated => { root.opened(root.item.id); }
+            // 16 from the end of the row, and 16 between its icon and its text.
             HorizontalLayout {
                 padding-left: 4px;
-                padding-right: 8px;
-                spacing: 10px;
+                padding-right: 12px;
+                spacing: 16px;
                 if !root.checkable && root.item.tint.alpha > 0: Rectangle {
-                    width: 38px;
+                    width: 40px;
                     Rectangle {
-                        width: 38px;
-                        height: 38px;
+                        width: 40px;
+                        height: 40px;
                         y: (parent.height - self.height)/2;
                         border-radius: Shape.medium;
                         background: root.item.tint.with-alpha(0.17);
                         Symbol {
-                            width: 20px; height: 20px; x: 9px; y: 9px;
+                            width: 22px; height: 22px; x: 9px; y: 9px;
                             glyph: root.item.icon; ink: root.item.critical ? Palette.error : Palette.on-surface;
                         }
                     }
@@ -391,21 +412,21 @@ export component RecordRow inherits Rectangle {
                     Label {
                         wrap: root.wrap-meta ? word-wrap : no-wrap;
                         text: root.item.title;
-                        font-size: Type.title-small;
-                        font-weight: 700;
+                        font-size: Type.body-large;
+                        font-weight: 600;
                         color: root.boxed && root.item.highlighted ? Palette.on-primary-container : root.item.checked ? Palette.on-surface-variant : Palette.on-surface;
                     }
                     if root.item.subtitle != "": Label {
                         text: root.item.subtitle;
                         color: root.item.critical ? Palette.error : root.boxed && root.item.highlighted ? Palette.on-primary-container : Palette.on-surface-variant;
-                        font-size: Type.body-small;
+                        font-size: Type.body-medium;
                         wrap: root.wrap-meta ? word-wrap : no-wrap;
                     }
                     if root.item.levels.length > 0: LevelBar { levels: root.item.levels; }
                     if root.item.meta != "": Label {
                         text: root.item.meta;
                         color: root.boxed && root.item.highlighted ? Palette.on-primary-container : Palette.on-surface-variant;
-                        font-size: Type.body-small;
+                        font-size: Type.body-medium;
                         wrap: root.wrap-meta ? word-wrap : no-wrap;
                     }
                 }

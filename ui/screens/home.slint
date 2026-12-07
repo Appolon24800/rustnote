@@ -63,7 +63,7 @@ export component Home inherits SwipeGestureHandler {
                                 description: Tr.text("view-timetable");
                                 activated => { Backend.navigate("timetable"); }
                                 HorizontalLayout {
-                                    padding-left: 12px; padding-right: 12px; spacing: 8px; alignment: center;
+                                    padding-left: 16px; padding-right: 24px; spacing: 8px; alignment: center;
                                     Rectangle { width: 18px; Symbol { x: 0; y: (parent.height - self.height)/2; width: 18px; height: 18px; glyph: @image-url("../icons/calendar.svg"); ink: Palette.on-primary; } }
                                     Label { text: Tr.text("view-timetable"); font-size: Type.label-medium; font-weight: 700; color: Palette.on-primary; }
                                 }
@@ -87,17 +87,20 @@ export component Home inherits SwipeGestureHandler {
                     property <int> index: row - 2;
                     property <Entry> item: HomeData.lessons[index];
                     property <bool> wrap-row: Type.scale > 1.15 || root.width < 370px;
-                    min-height: max(56px, lesson-text.min-height + 12px);
+                    // Two lines at 16 and 14 in a row of 72, as Material 3 sets a list item.
+                    min-height: max(72px, lesson-text.min-height + 16px);
                     border-radius: Shape.medium;
                     background: item.highlighted ? Palette.primary-container : transparent;
                     ink: item.highlighted ? Palette.on-primary-container : Palette.on-surface;
                     description: item.title + " " + item.subtitle + " " + item.tag;
                     activated => { Backend.action("lesson", item.id); }
                     HorizontalLayout {
-                        padding-left: 8px; padding-right: 8px; spacing: 8px;
+                        padding-left: 16px; padding-right: 16px; spacing: 12px;
                         Label { min-width: 44px * Type.scale; text: item.value; color: item.highlighted ? Palette.on-primary-container : Palette.on-surface-variant; font-size: Type.label-medium; font-weight: 700; }
+                        // The timeline goes on a narrow screen: the text needs the room.
                         Rectangle {
                             width: 11px;
+                            visible: root.width >= 360px;
                             Rectangle {
                                 x: 5px; y: index == 0 ? parent.height / 2 : 0px; width: 1px;
                                 height: index == 0 || index == HomeData.lessons.length - 1 ? parent.height / 2 : parent.height;
@@ -108,11 +111,14 @@ export component Home inherits SwipeGestureHandler {
                         }
                         lesson-text := VerticalLayout {
                             horizontal-stretch: 1; alignment: center; spacing: 2px;
-                            Label { text: item.title; color: item.highlighted ? Palette.on-primary-container : item.critical ? Palette.on-surface-variant : Palette.on-surface; font-size: Type.title-small; font-weight: 700; wrap: wrap-row ? word-wrap : no-wrap; overflow: wrap-row ? clip : elide; }
-                            Label { text: item.subtitle; color: item.highlighted ? Palette.on-primary-container : Palette.on-surface-variant; font-size: Type.body-small; wrap: wrap-row ? word-wrap : no-wrap; overflow: wrap-row ? clip : elide; }
+                            // The text takes what the row has left, so that the largest text
+                            // on the narrowest screen does not push the row past the page.
+                            min-width: 0px;
+                            Label { text: item.title; color: item.highlighted ? Palette.on-primary-container : item.critical ? Palette.on-surface-variant : Palette.on-surface; font-size: Type.body-large; font-weight: 600; wrap: wrap-row ? word-wrap : no-wrap; overflow: wrap-row ? clip : elide; }
+                            Label { text: item.subtitle; color: item.highlighted ? Palette.on-primary-container : Palette.on-surface-variant; font-size: Type.body-medium; wrap: wrap-row ? word-wrap : no-wrap; overflow: wrap-row ? clip : elide; }
                             if wrap-row && item.tag != "": Label {
                                 text: item.tag; color: item.critical ? Palette.error : item.highlighted ? Palette.on-primary-container : Palette.primary;
-                                font-size: Type.label-small; font-weight: 600; wrap: word-wrap;
+                                font-size: Type.label-medium; font-weight: 600; wrap: word-wrap;
                             }
                         }
                         if !wrap-row && item.tag != "": VerticalLayout { alignment: center; Badge { label: item.tag; critical: item.critical; } }

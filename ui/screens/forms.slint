@@ -166,6 +166,7 @@ export component Setup inherits Flickable {
             if Session.demo: Label { text: Tr.text("mock-location"); color: Palette.primary; font-size: Type.label-large; font-weight: 700; min-height: 40px; }
             if Session.establishments.length > 0: ListView {
                 height: min(384px, Session.establishments.length * 70px);
+                vertical-scrollbar-policy: always-off;
                 for item in Session.establishments: VerticalLayout {
                     padding-bottom: 6px;
                     RecordRow { item: item; opened(id) => { Backend.action("establishment", id); } }

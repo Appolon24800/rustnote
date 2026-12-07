@@ -66,6 +66,8 @@ export component Records inherits VerticalLayout {
         }
     }
     if PageData.summary != "": Rectangle {
+        // The list below takes the height the page has to spare.
+        vertical-stretch: 0;
         min-height: max(PageData.summary-value == "" ? 84px : 136px, summary-content.min-height);
         border-radius: Shape.extra-large;
         background: Session.destination == "menus" ? Palette.tertiary-container : Palette.primary-container;
@@ -77,7 +79,7 @@ export component Records inherits VerticalLayout {
                 Label { text: PageData.summary; color: Session.destination == "menus" ? Palette.on-tertiary-container : Palette.on-primary-container; font-size: Type.title-medium; font-weight: 700; wrap: word-wrap; overflow: clip; }
                 if PageData.summary-value != "": Label { text: PageData.summary-value; color: Session.destination == "menus" ? Palette.on-tertiary-container : Palette.on-primary-container; font-size: Type.display-small; font-weight: 700; }
                 if PageData.levels.length > 0: LevelBar { levels: PageData.levels; }
-                if PageData.summary-meta != "": Label { text: PageData.summary-meta; color: Session.destination == "menus" ? Palette.on-tertiary-container : Palette.on-primary-container; font-size: Type.body-small; wrap: word-wrap; }
+                if PageData.summary-meta != "": Label { text: PageData.summary-meta; color: Session.destination == "menus" ? Palette.on-tertiary-container : Palette.on-primary-container; font-size: Type.body-medium; wrap: word-wrap; }
             }
             if PageData.summary-tag != "": VerticalLayout { alignment: center; Badge { label: PageData.summary-tag; } }
         }
@@ -106,7 +108,8 @@ export component Records inherits VerticalLayout {
             activated => { Backend.action("reset-filter", ""); }
         }
         if root.compose-available: FloatingButton {
-            x: parent.width - self.width;
+            // 16 from the edges, as Material 3 places a floating button.
+            x: parent.width - self.width - Spacing.l;
             y: max(0px, parent.height - self.height - Spacing.l);
             glyph: @image-url("../icons/edit.svg");
             description: Tr.text("new-message");
