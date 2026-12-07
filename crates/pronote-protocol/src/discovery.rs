@@ -108,6 +108,9 @@ pub async fn instance_info(transport: &dyn Transport, url: &Url) -> Result<Insta
     {
         return Err(Error::UnsafeDestination);
     }
+    if std::str::from_utf8(&response.body).is_ok_and(crate::html::is_ip_suspended) {
+        return Err(Error::IpSuspended);
+    }
     if response.status != 200 {
         return Err(Error::Http {
             status: response.status,
@@ -365,6 +368,18 @@ mod tests {
         transport.route_url("InfoMobileApp.json", reply);
         transport.route_url("geoloc.php", MockReply::status(200).with_body(r#"[{"url":"https:\/\/0131927Z.index-education.net\/pronote","nomEtab":"COLLEGE HONORE DAUMIER","lat":"43.261157538","long":"5.387322425","cp":"13008"},{"url":"https:\/\/x.index-education.net\/pronote\/","nomEtab":"LYCEE X","lat":43.5,"long":5.5,"cp":"13003"},{"nomEtab":"no url"}]"#));
         Arc::new(transport)
+    }
+
+    #[tokio::test]
+    async fn recognizes_an_ip_suspension_before_sign_in() {
+        let transport = transport_with(MockReply::text(
+            "<html><body>Votre adresse IP est provisoirement suspendue!</body></html>",
+        ));
+        let url = Url::parse("https://school.example/pronote/").unwrap();
+        assert!(matches!(
+            instance_info(&*transport, &url).await,
+            Err(Error::IpSuspended)
+        ));
     }
 
     #[tokio::test]

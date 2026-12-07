@@ -85,6 +85,7 @@ pub struct SessionApi {
     user_params: Value,
     session_number: i64,
     retired: AtomicBool,
+    reconnect: bool,
 }
 
 impl SessionApi {
@@ -100,7 +101,15 @@ impl SessionApi {
             user_params,
             session_number,
             retired: AtomicBool::new(false),
+            reconnect: true,
         }
+    }
+
+    /// Leaves reauthentication to the caller, which can load and save the
+    /// current mobile credential before using any new session references.
+    pub fn without_reconnect(mut self) -> Self {
+        self.reconnect = false;
+        self
     }
 }
 
@@ -130,12 +139,22 @@ impl PronoteApi for SessionApi {
         if self.retired.load(Ordering::Acquire) {
             return Err(Error::SessionExpired);
         }
-        let result = session.call(with_member(request, member)?).await;
+        let request = with_member(request, member)?;
+        let result = if self.reconnect {
+            session.call(request).await
+        } else {
+            session.call_once(request).await
+        };
         // The current protocol may have replayed a read after logging in. Its
         // response must never be shown or cached under a former member.
         if session.attributes().session_id != self.session_number {
             self.retired.store(true, Ordering::Release);
             return Err(Error::SessionExpired);
+        }
+        if !self.reconnect
+            && (!session.is_logged_in() || result.as_ref().is_err_and(Error::is_session_lost))
+        {
+            self.retired.store(true, Ordering::Release);
         }
         result
     }

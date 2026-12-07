@@ -29,7 +29,9 @@ use serde::{Deserialize, Serialize};
 use url::Url;
 
 use super::{model::*, provider::*};
-use crate::platform::{PortalCookie, PortalFailure, PortalSession, PortalSignIn, Services};
+use crate::platform::{
+    saved_sign_in, PortalCookie, PortalFailure, PortalSession, PortalSignIn, Services,
+};
 
 const UUID_KEY: &str = "ui/application-uuid";
 const DEMO_ADDRESS: &str = "https://demo.index-education.net/pronote/mobile.eleve.html";
@@ -270,23 +272,65 @@ impl LiveProvider {
         stores: Arc<Stores>,
         account: Account,
     ) -> Result<SignedIn, ProviderError> {
+        let guard = saved_sign_in::LOCK.lock().await;
+        if let Some(error) =
+            saved_sign_in::paused(stores.cache.as_ref(), &account).map_err(store_error)?
+        {
+            return Err(saved_login_error(error));
+        }
         let credential = blocking({
             let stores = stores.clone();
             let id = account.id.clone();
-            move || stores.accounts.credential(&id).map_err(account_error)
+            move || {
+                stores
+                    .accounts
+                    .credential(&id)
+                    .map_err(|error| match error {
+                        AccountError::MissingCredential(_) => ProviderError::SignInRequired,
+                        other => account_error(other),
+                    })
+            }
         })
         .await?;
         let bypass = matches!(credential, Credential::MobileToken { .. });
-        let (mut session, clock) = self.open(&account, bypass).await?;
-        let info = session
-            .login(&account.protocol_credentials(&credential))
-            .await
-            .map_err(login_error)?;
-        if info.needs_pin {
-            return Err(ProviderError::Unsupported);
-        }
+        let (session, clock) = match self.restore_session(&account, &credential, bypass).await {
+            Ok(opened) => opened,
+            Err(error) => {
+                if let Err(storage) =
+                    saved_sign_in::record_failure(stores.cache.as_ref(), &account, &error)
+                {
+                    log::warn!("Could not save the sign-in pause: {storage}");
+                }
+                return Err(saved_login_error(error));
+            }
+        };
+        let rotated = saved_sign_in::rotated_token(&session, &credential);
+        saved_sign_in::finish(
+            &stores.accounts,
+            stores.cache.as_ref(),
+            &account,
+            rotated.as_ref(),
+        )
+        .map_err(account_error)?;
+        drop(guard);
         self.finish_sign_in(stores, account, session, clock, None, true)
             .await
+    }
+
+    async fn restore_session(
+        &self,
+        account: &Account,
+        credential: &Credential,
+        bypass: bool,
+    ) -> Result<(Session, Option<SchoolClock>), Error> {
+        let (mut session, clock) = self.open_session(account, bypass).await?;
+        let info = session
+            .login(&account.protocol_credentials(credential))
+            .await?;
+        if info.needs_pin {
+            return Err(Error::PinRequired);
+        }
+        Ok((session, clock))
     }
 
     async fn open(
@@ -294,11 +338,23 @@ impl LiveProvider {
         account: &Account,
         bypass: bool,
     ) -> Result<(Session, Option<SchoolClock>), ProviderError> {
-        let url = account.mobile_url().map_err(account_error)?;
+        self.open_session(account, bypass)
+            .await
+            .map_err(instance_error)
+    }
+
+    async fn open_session(
+        &self,
+        account: &Account,
+        bypass: bool,
+    ) -> Result<(Session, Option<SchoolClock>), Error> {
+        let url = account
+            .mobile_url()
+            .map_err(|_| Error::Protocol("invalid account address".into()))?;
         if url.scheme() != "https" {
-            return Err(ProviderError::Forbidden);
+            return Err(Error::UnsafeDestination);
         }
-        let transport = (self.0.transport)().map_err(protocol_error)?;
+        let transport = (self.0.transport)()?;
         let config = SessionConfig {
             url,
             space: account.space,
@@ -318,8 +374,7 @@ impl LiveProvider {
             .await
         } else {
             Session::open(config).await
-        }
-        .map_err(instance_error)?;
+        }?;
         let major = session
             .params()
             .version
@@ -329,7 +384,9 @@ impl LiveProvider {
         if session.attributes().space != account.space.mobile_genre()
             || major.is_some_and(|version| version < 2026)
         {
-            return Err(ProviderError::InstanceVersion);
+            return Err(Error::Protocol(
+                "unsupported instance version or space".into(),
+            ));
         }
         let clock = SchoolClock::from_instance(session.params(), Instant::now());
         Ok((session, clock))
@@ -362,7 +419,12 @@ impl LiveProvider {
             })
             .unwrap_or_default();
         let space = account.space;
-        let api: Arc<dyn PronoteApi> = Arc::new(SessionApi::new(session, space));
+        let api = SessionApi::new(session, space);
+        let api: Arc<dyn PronoteApi> = Arc::new(if remember {
+            api.without_reconnect()
+        } else {
+            api
+        });
         let cache = if remember {
             stores.cache.clone()
         } else {
@@ -398,6 +460,7 @@ impl LiveProvider {
                 // Sign-ins save one at a time. A retry that crossed a sign-in
                 // the interface gave up on finds the account that one saved.
                 let _enrolling = this.0.enroll.lock().expect("application UUID");
+                let manual_sign_in = credential.is_some();
                 let (mut account, credential) =
                     saved_account(stores.clone(), account, credential, remember)?;
                 client.id = account.id.clone();
@@ -416,6 +479,9 @@ impl LiveProvider {
                             .accounts
                             .add(account, &credential)
                             .map_err(account_error)?;
+                    }
+                    if manual_sign_in {
+                        saved_sign_in::clear(cache.as_ref(), &account).map_err(store_error)?;
                     }
                 }
                 let mut members = Vec::new();
@@ -556,8 +622,16 @@ impl LiveProvider {
         if info.needs_pin {
             return Err(ProviderError::Unsupported);
         }
-        self.enroll(stores, account, session, clock, credential, input.remember)
-            .await
+        let guard = saved_sign_in::LOCK.lock().await;
+        self.enroll(
+            stores,
+            account,
+            (session, clock),
+            credential,
+            input.remember,
+            guard,
+        )
+        .await
     }
 
     async fn spaces(&self, address: String) -> Result<SignInSpaces, ProviderError> {
@@ -644,6 +718,7 @@ impl LiveProvider {
         let stores = self.stores().await?;
         let app_uuid = self.application_uuid(stores.clone()).await?;
         let account = Account::new("", space, url.to_string(), &login);
+        let guard = saved_sign_in::LOCK.lock().await;
         let (mut session, clock) = self.open(&account, qr.with_login_page).await?;
         let info = session
             .login(&pronote_protocol::session::Credentials::QrCode {
@@ -666,8 +741,15 @@ impl LiveProvider {
             token,
             application_uuid: app_uuid,
         };
-        self.enroll(stores, account, session, clock, credential, remember)
-            .await
+        self.enroll(
+            stores,
+            account,
+            (session, clock),
+            credential,
+            remember,
+            guard,
+        )
+        .await
     }
 
     /// Signs in to a delegated space through the school portal. The browser
@@ -731,6 +813,7 @@ impl LiveProvider {
                 HandoffError::NoToken => ProviderError::PortalNoToken,
             })?;
         let account = Account::new("", space, espace.to_string(), &handoff.login);
+        let guard = saved_sign_in::LOCK.lock().await;
         let (mut session, clock) = self.open(&account, true).await?;
         let info = session
             .login(&pronote_protocol::session::Credentials::MobileToken {
@@ -760,8 +843,15 @@ impl LiveProvider {
                 .unwrap_or(handoff.token),
             application_uuid: app_uuid,
         };
-        self.enroll(stores, account, session, clock, credential, remember)
-            .await
+        self.enroll(
+            stores,
+            account,
+            (session, clock),
+            credential,
+            remember,
+            guard,
+        )
+        .await
     }
 
     /// Runs a portal sign-in in the browser of the platform and waits for
@@ -795,19 +885,21 @@ impl LiveProvider {
         &self,
         stores: Arc<Stores>,
         account: Account,
-        session: Session,
-        clock: Option<SchoolClock>,
+        (session, clock): (Session, Option<SchoolClock>),
         credential: Credential,
         remember: bool,
+        guard: tokio::sync::MutexGuard<'_, ()>,
     ) -> Result<ClientInfo, ProviderError> {
         let signed = self
             .finish_sign_in(stores, account, session, clock, Some(credential), remember)
             .await?;
+        drop(guard);
         let client = signed.roster.client.clone();
         let held = self.connection(&client.id);
         let mut connection = held.lock().await;
         connection.temporary = signed.temporary;
         connection.signed = Some(signed);
+        connection.failure = None;
         drop(connection);
         if remember && !self.0.demo {
             let startup = self.startup().await.unwrap_or_default();
@@ -1089,6 +1181,7 @@ fn protocol_error(error: Error) -> ProviderError {
         } => ProviderError::Offline,
         Error::AuthFailed(_) | Error::InvalidPin => ProviderError::WrongCredentials,
         Error::IpSuspended => ProviderError::Suspended,
+        Error::RateLimited(_) | Error::Http { status: 429, .. } => ProviderError::RateLimited,
         Error::Refused(_) | Error::WriteCancelled { .. } | Error::UnsafeDestination => {
             ProviderError::Forbidden
         }
@@ -1125,6 +1218,16 @@ fn login_error(error: Error) -> ProviderError {
     }
 }
 
+fn saved_login_error(error: Error) -> ProviderError {
+    if saved_sign_in::requires_sign_in(&error) {
+        return ProviderError::SignInRequired;
+    }
+    match error {
+        Error::Crypto(_) => login_error(error),
+        other => instance_error(other),
+    }
+}
+
 fn repo_error(error: RepositoryError) -> ProviderError {
     match &error {
         RepositoryError::Shared(error) => repo_error_ref(error),
@@ -1141,6 +1244,7 @@ fn repo_error_ref(error: &RepositoryError) -> ProviderError {
                 ..
             } => ProviderError::Offline,
             Error::IpSuspended => ProviderError::Suspended,
+            Error::RateLimited(_) | Error::Http { status: 429, .. } => ProviderError::RateLimited,
             Error::Unsupported(_)
             | Error::PinRequired
             | Error::DeviceRegistrationRequired

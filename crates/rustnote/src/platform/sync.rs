@@ -36,6 +36,7 @@ use pronote_protocol::{
 use pronote_store::Cache;
 use serde_json::Value;
 
+use super::saved_sign_in;
 use super::{Channel, Notification, Route, Services};
 use crate::app::provider::{NotificationTarget, SchoolRoute, Scope};
 
@@ -167,6 +168,7 @@ impl Budget {
 struct SignedIn {
     api: Arc<dyn PronoteApi>,
     user: User,
+    rotated: Option<Credential>,
 }
 
 type BoxFuture<'a, T> = Pin<Box<dyn Future<Output = T> + Send + 'a>>;
@@ -241,8 +243,11 @@ impl SignIn for Network {
             if info.needs_pin {
                 return Err(Error::PinRequired);
             }
-            let api = Arc::new(SessionApi::new(session, account.space));
-            SignedIn::open(account, api, budget).await
+            let rotated = saved_sign_in::rotated_token(&session, credential);
+            let api = Arc::new(SessionApi::new(session, account.space).without_reconnect());
+            let mut signed = SignedIn::open(api, budget).await;
+            signed.rotated = rotated;
+            Ok(signed)
         })
     }
 }
@@ -250,21 +255,13 @@ impl SignIn for Network {
 impl SignedIn {
     /// Lists the students of a signed-in account and starts counting its
     /// requests.
-    async fn open(
-        account: &Account,
-        api: Arc<dyn PronoteApi>,
-        budget: Arc<Budget>,
-    ) -> Result<Self, Error> {
+    async fn open(api: Arc<dyn PronoteApi>, budget: Arc<Budget>) -> Self {
         let user = parse::user(&api.user_params().await);
-        if account.space == Space::Parent && user.children.is_empty() {
-            return Err(Error::Protocol(
-                "the parent account lists no child to refresh".into(),
-            ));
-        }
-        Ok(Self {
+        Self {
             api: Arc::new(Metered { api, budget }),
             user,
-        })
+            rotated: None,
+        }
     }
 }
 
@@ -471,6 +468,16 @@ async fn refresh_account(
     budget: usize,
     report: &mut Report,
 ) {
+    let guard = saved_sign_in::LOCK.lock().await;
+    match saved_sign_in::paused(stores.cache.as_ref(), account) {
+        Ok(Some(_)) => return,
+        Ok(None) => {}
+        Err(error) => {
+            log::error!("background sync: the sign-in pause could not be read: {error}");
+            report.outcome = report.outcome.combine(Outcome::Failed);
+            return;
+        }
+    }
     let credential = match stores.manager.credential(&account.id) {
         Ok(credential) => credential,
         Err(error) => {
@@ -487,7 +494,15 @@ async fn refresh_account(
         Ok(signed) => signed,
         Err(error) => {
             report.requests += budget.spent();
-            if transient(&error) {
+            if let Err(storage) =
+                saved_sign_in::record_failure(stores.cache.as_ref(), account, &error)
+            {
+                log::warn!("background sync: the sign-in pause could not be saved: {storage}");
+            }
+            if matches!(error, Error::IpSuspended) {
+                report.outcome = report.outcome.combine(Outcome::Failed);
+                account_notification(stores.services, account, "suspended-address", report);
+            } else if transient(&error) {
                 log::warn!(
                     "background sync: {} on {}: {error}; a later run tries again",
                     account.display_name,
@@ -501,11 +516,33 @@ async fn refresh_account(
                     account.instance_url
                 );
                 report.outcome = report.outcome.combine(Outcome::Failed);
-                sign_in_again(stores.services, account, report);
+                report.rejected.push(account.display_name.clone());
+                account_notification(stores.services, account, "sign-in-required", report);
             }
             return;
         }
     };
+    if let Err(error) = saved_sign_in::finish(
+        stores.manager,
+        stores.cache.as_ref(),
+        account,
+        signed.rotated.as_ref(),
+    ) {
+        log::error!("background sync: the sign-in could not be saved: {error}");
+        report.outcome = report.outcome.combine(Outcome::Failed);
+        report.requests += budget.spent();
+        return;
+    }
+    drop(guard);
+    if account.space == Space::Parent && signed.user.children.is_empty() {
+        log::error!(
+            "background sync: {}: the parent account lists no children",
+            account.display_name
+        );
+        report.outcome = report.outcome.combine(Outcome::Failed);
+        report.requests += budget.spent();
+        return;
+    }
     report.accounts += 1;
     if budget.left() == 0 {
         report.requests += budget.spent();
@@ -708,12 +745,16 @@ fn school_scope(account: &Account) -> Scope {
     }
 }
 
-/// Tells the user that an account needs them.
-fn sign_in_again(services: &Arc<dyn Services>, account: &Account, report: &mut Report) {
-    report.rejected.push(account.display_name.clone());
+/// Tells the user why the account could not sign in.
+fn account_notification(
+    services: &Arc<dyn Services>,
+    account: &Account,
+    title: &str,
+    report: &mut Report,
+) {
     let notification = Notification {
         id: notification_id(&format!("{}/sign-in", account.id)),
-        title: pronote_i18n::tr("sign-in"),
+        title: pronote_i18n::tr(title),
         body: account.display_name.trim().to_owned(),
         subtext: None,
         channel: Channel::Sync,
@@ -1189,7 +1230,7 @@ mod tests {
         ) -> BoxFuture<'a, Result<SignedIn, Error>> {
             Box::pin(async move {
                 let api: Arc<dyn PronoteApi> = Arc::new(FixtureApi::open(&self.0, account.space)?);
-                SignedIn::open(account, api, budget).await
+                Ok(SignedIn::open(api, budget).await)
             })
         }
     }
@@ -1454,6 +1495,75 @@ mod tests {
             })
         );
         assert!(!posted[0].title.is_empty());
+
+        let unreachable = refused(|| panic!("do not send the refused credential again"));
+        let later = refresh(&services, &unreachable, REQUEST_BUDGET).await;
+        assert_eq!(later.requests, 0);
+        assert_eq!(services.notifications().len(), 1);
+    }
+
+    #[tokio::test]
+    async fn an_ip_suspension_pauses_sign_in_without_asking_for_new_credentials() {
+        let services = Recording::new();
+        services.add("Demo", Space::Student);
+        let blocked = refused(|| Error::IpSuspended);
+        let report = refresh(&services, &blocked, REQUEST_BUDGET).await;
+        assert_eq!(report.outcome, Outcome::Failed);
+        assert!(report.rejected.is_empty());
+        assert_eq!(
+            services.notifications()[0].title,
+            pronote_i18n::tr("suspended-address")
+        );
+
+        let unreachable = refused(|| panic!("do not sign in while the IP is suspended"));
+        let later = refresh(&services, &unreachable, REQUEST_BUDGET).await;
+        assert_eq!(later.requests, 0);
+        assert_eq!(services.notifications().len(), 1);
+    }
+
+    #[tokio::test]
+    async fn a_background_sign_in_saves_a_rotated_token() {
+        struct Rotate(Fixtures);
+
+        impl SignIn for Rotate {
+            fn sign_in<'a>(
+                &'a self,
+                account: &'a Account,
+                credential: &'a Credential,
+                budget: Arc<Budget>,
+            ) -> BoxFuture<'a, Result<SignedIn, Error>> {
+                Box::pin(async move {
+                    let mut signed = self.0.sign_in(account, credential, budget).await?;
+                    signed.rotated = Some(Credential::MobileToken {
+                        token: "new-token".into(),
+                        application_uuid: "same-device".into(),
+                    });
+                    Ok(signed)
+                })
+            }
+        }
+
+        let services = Recording::new();
+        let account = services.add("Demo", Space::Student);
+        let manager = services.accounts();
+        manager
+            .replace_credential(
+                &account.id,
+                &Credential::MobileToken {
+                    token: "old-token".into(),
+                    application_uuid: "same-device".into(),
+                },
+            )
+            .unwrap();
+        let report = refresh(&services, &Rotate(fixtures()), REQUEST_BUDGET).await;
+        assert_eq!(report.outcome, Outcome::Done);
+        assert_eq!(
+            manager.credential(&account.id).unwrap(),
+            Credential::MobileToken {
+                token: "new-token".into(),
+                application_uuid: "same-device".into(),
+            }
+        );
     }
 
     #[tokio::test]

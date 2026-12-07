@@ -264,6 +264,7 @@ struct Instance {
     portal_tokens: Mutex<Vec<(String, String)>>,
     /// Answer the sign-in with a mobile token of the portal with a refusal.
     refuse_portal_token: AtomicBool,
+    rotated_token: Mutex<Option<String>>,
 }
 
 /// The instance delegates the login of its student espace to an ENT and
@@ -302,6 +303,7 @@ impl Instance {
             delegated: AtomicU8::new(0),
             portal_tokens: Mutex::new(Vec::new()),
             refuse_portal_token: AtomicBool::new(false),
+            rotated_token: Mutex::new(None),
         }
     }
 
@@ -563,6 +565,10 @@ impl Instance {
                 if login == Login::Qr {
                     // The QR secret expires; the token replaces it.
                     authentication["jetonConnexionAppliMobile"] = json!(self.latest_token());
+                } else if login == Login::Token {
+                    if let Some(token) = self.rotated_token.lock().unwrap().take() {
+                        authentication["jetonConnexionAppliMobile"] = json!(token);
+                    }
                 }
                 (authentication, md5(&[1, 2, 3]), None)
             }
@@ -2657,6 +2663,42 @@ fn a_failure_before_the_write_went_out_is_not_uncertain() {
         matches!(outcome, Ok(WriteOutcome::Failed(_))),
         "{outcome:?}"
     );
+}
+
+#[test]
+fn restoring_a_saved_account_keeps_the_rotated_token_and_the_account_id() {
+    let instance = Arc::new(Instance::new());
+    let services = Arc::new(RecordingServices::default());
+    let runtime = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .unwrap();
+    let stores = isolated_stores();
+    let online = provider(instance.transport(), &services, stores.clone());
+    let account = call(
+        &runtime,
+        online.connect_qr(qr_code(false), PIN.into(), true),
+    )
+    .unwrap()
+    .data;
+    let Credential::MobileToken {
+        application_uuid, ..
+    } = stores.accounts.credential(&account.id).unwrap()
+    else {
+        panic!("QR login saves a mobile token");
+    };
+    drop(online);
+    *instance.rotated_token.lock().unwrap() = Some("rotated-token".into());
+    let reopened = provider(instance.transport(), &services, stores.clone());
+    call(&runtime, reopened.refresh_account(account.id.clone())).unwrap();
+    assert_eq!(
+        stores.accounts.credential(&account.id).unwrap(),
+        Credential::MobileToken {
+            token: "rotated-token".into(),
+            application_uuid
+        }
+    );
+    assert_eq!(stores.accounts.list().unwrap().len(), 1);
 }
 
 /// The background sync opens the page of an account with a mobile token with
