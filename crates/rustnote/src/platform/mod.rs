@@ -475,6 +475,13 @@ pub trait Services: Send + Sync {
     /// thread after each change of the safe area.
     fn on_safe_area_changed(&self, _handler: SafeAreaChangeHandler) {}
 
+    /// The renderer of the window reached `state`. The answer says whether
+    /// the interface is to draw a frame again at once: Android draws two
+    /// more after its first one, before the splash of the system goes.
+    fn rendering(&self, _state: slint::RenderingState) -> bool {
+        false
+    }
+
     /// Where a download named `name` goes: a file in a private directory of
     /// the app's cache, which [`Services::open_file`] and
     /// [`Services::share_file`] serve to other apps. The data layer writes

@@ -1646,6 +1646,23 @@ fn setup_controller(
         ui.set_platform_font_base(14.0);
     }
     let state = Rc::new(RefCell::new(State::new(provider, mode)?));
+    if cfg!(target_os = "android") && mode != Mode::Preview {
+        // The platform hears each step of the rendering. Where it asks for
+        // another frame, the interface draws one at once: the splash of the
+        // system waits for three frames, and nothing changes by itself
+        // after the first.
+        let services = platform::services();
+        let weak = ui.as_weak();
+        if let Err(error) = ui.window().set_rendering_notifier(move |state, _| {
+            if services.rendering(state) {
+                if let Some(ui) = weak.upgrade() {
+                    ui.window().request_redraw();
+                }
+            }
+        }) {
+            log::warn!("the window draws without telling the platform: {error}");
+        }
+    }
     ui.global::<Tr>().on_get(|_language, key| t(&key));
     {
         let mut state = state.borrow_mut();

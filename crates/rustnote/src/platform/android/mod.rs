@@ -17,8 +17,9 @@ mod notifications;
 mod probe;
 mod secrets;
 
+use std::ffi::c_void;
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicBool, AtomicI32, AtomicU32, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicI32, AtomicPtr, AtomicU32, Ordering};
 use std::sync::Arc;
 use std::sync::{LazyLock, Mutex, OnceLock, RwLock};
 use std::time::Duration;
@@ -47,6 +48,20 @@ const NEW_TASK: jint = 0x1000_0000;
 const GRANT_READ: jint = 0x1;
 /// Cache file, under the app's private files directory next to the secrets.
 const CACHE_FILE: &str = "rustnote/cache.sqlite3";
+/// The rate the interface draws at, in frames a second.
+const FRAME_RATE: f32 = 60.0;
+/// `ANATIVEWINDOW_FRAME_RATE_COMPATIBILITY_DEFAULT`.
+const FRAME_RATE_DEFAULT: i8 = 0;
+/// Frames the interface draws before the splash of the system goes. The
+/// first one is long on its way to the screen, so the splash waits for two
+/// more.
+const DRAWN_FRAMES: u32 = 3;
+/// The surface the window has, as its Java thread last told. Null while the
+/// window has none.
+static WINDOW_SURFACE: AtomicPtr<c_void> = AtomicPtr::new(std::ptr::null_mut());
+/// The surface the renderer was set up for, and the frames it drew since.
+static RENDERER_SURFACE: AtomicPtr<c_void> = AtomicPtr::new(std::ptr::null_mut());
+static DRAWN_FRAMES_COUNT: AtomicU32 = AtomicU32::new(0);
 
 const MAIN_ACTIVITY: &str = "dev.appolon.rustnote.MainActivity";
 const BROWSER_ACTIVITY: &str = "dev.appolon.rustnote.BrowserActivity";
@@ -210,6 +225,43 @@ pub(crate) fn motion_setting_changed() {
     motion::setting_changed();
 }
 
+/// Records the surface the window just got, behind the Java `surface`. A
+/// new surface holds nothing: the splash of the system waits again, see
+/// [`frames_drawn`].
+pub(crate) fn surface_created(env: &mut Env<'_>, surface: &JObject<'_>) -> JavaResult<()> {
+    use slint::android::android_activity::ndk::native_window::NativeWindow;
+    // SAFETY: `env` is the Java environment of the thread Kotlin calls from,
+    // and `surface` is the `android.view.Surface` Kotlin passes. The window
+    // is released again when `window` is dropped; the surface holds the
+    // reference that keeps it alive. The pointers are cast between two
+    // versions of the bindings of the JNI, which describe the same types.
+    let window =
+        unsafe { NativeWindow::from_surface(env.get_raw().cast(), surface.as_raw().cast()) }
+            .ok_or_else(|| JavaError::Unavailable("the surface of the window"))?;
+    WINDOW_SURFACE.store(window.ptr().as_ptr().cast(), Ordering::SeqCst);
+    Ok(())
+}
+
+/// Records that the window lost its surface.
+pub(crate) fn surface_destroyed() {
+    WINDOW_SURFACE.store(std::ptr::null_mut(), Ordering::SeqCst);
+}
+
+/// Whether the interface drew its [`DRAWN_FRAMES`] frames on the surface the
+/// window has now.
+///
+/// The Java thread asks this at each pass of its view tree while it holds
+/// the report of the first draw of the window back, which keeps the splash
+/// of the system on screen. The surface is what tells the frames of one
+/// start from those of the one before: a renderer that draws on a surface
+/// the window no longer has counts for nothing.
+pub(crate) fn frames_drawn() -> bool {
+    let renderer = RENDERER_SURFACE.load(Ordering::SeqCst);
+    !renderer.is_null()
+        && renderer == WINDOW_SURFACE.load(Ordering::SeqCst)
+        && DRAWN_FRAMES_COUNT.load(Ordering::SeqCst) >= DRAWN_FRAMES
+}
+
 /// Wakes `handler` on the Slint thread. Changes come in bursts, one per
 /// inset and configuration flag, so a change that arrives while one waits
 /// is dropped: the handler reads the current state when it runs.
@@ -351,6 +403,76 @@ fn cache() -> Result<Arc<dyn Cache>, StoreError> {
         .map_err(|error| StoreError::Unavailable(error.to_string()))
 }
 
+/// Asks the surface for [`FRAME_RATE`] frames a second.
+///
+/// Slint draws a frame at each vsync of the display. A frame of this
+/// interface needs more than the 8 ms that a display of 120 Hz leaves, so on
+/// such a display each frame lands one or two vsync late and the motion
+/// stutters. At sixty the same frame is on time.
+///
+/// `ANativeWindow_setFrameRate` lives in the window library of the NDK, from
+/// Android 11. A reference to it bound where this library loads would stop
+/// this library from loading: the app does not link that one, and before
+/// Android 11 the function is missing. So the window library is opened and
+/// the function looked up at each call. Before Android 11 nothing is found,
+/// and no display runs faster than sixty. The request is made each time the
+/// renderer is set up: the surface changes when the app returns from the
+/// background.
+fn cap_frame_rate() {
+    use std::ffi::{c_char, c_int, c_void, CStr};
+    #[link(name = "dl")]
+    extern "C" {
+        fn dlopen(filename: *const c_char, flag: c_int) -> *mut c_void;
+        fn dlsym(handle: *mut c_void, symbol: *const c_char) -> *mut c_void;
+    }
+    // `RTLD_NOW`: the library is bound where it opens, so that a library
+    // that lacks what it needs fails here and not later.
+    const RTLD_NOW: c_int = 2;
+    type SetFrameRate = unsafe extern "C" fn(*mut c_void, f32, i8) -> i32;
+    let Some(surface) = java::surface() else {
+        log::warn!("frame rate, keeping that of the display: no surface");
+        return;
+    };
+    // SAFETY: both names are literals with their null byte. The window
+    // library is one of the NDK, which every app may open.
+    let symbol = unsafe {
+        let library = dlopen(
+            CStr::from_bytes_with_nul(b"libnativewindow.so\0")
+                .expect("a literal")
+                .as_ptr(),
+            RTLD_NOW,
+        );
+        let symbol = if library.is_null() {
+            std::ptr::null_mut()
+        } else {
+            dlsym(
+                library,
+                CStr::from_bytes_with_nul(b"ANativeWindow_setFrameRate\0")
+                    .expect("a literal")
+                    .as_ptr(),
+            )
+        };
+        symbol
+    };
+    if symbol.is_null() {
+        log::warn!("frame rate, keeping that of the display: no symbol");
+        return;
+    }
+    // SAFETY: the symbol is the function of that name in the NDK, with this
+    // signature, and the surface is a window of the interface.
+    let set: SetFrameRate = unsafe { std::mem::transmute(symbol) };
+    let status = unsafe {
+        set(
+            surface.ptr().as_ptr().cast(),
+            FRAME_RATE,
+            FRAME_RATE_DEFAULT,
+        )
+    };
+    if status != 0 {
+        log::warn!("frame rate, keeping that of the display: status {status}");
+    }
+}
+
 /// Asks for the right to notify, once, when a window can show the question.
 fn ask_to_notify() {
     if let Err(error) = java::post_to_main(|env, activity| {
@@ -368,6 +490,24 @@ fn ask_to_notify() {
 }
 
 impl Services for AndroidServices {
+    fn rendering(&self, state: slint::RenderingState) -> bool {
+        match state {
+            slint::RenderingState::RenderingSetup => {
+                DRAWN_FRAMES_COUNT.store(0, Ordering::SeqCst);
+                RENDERER_SURFACE.store(java::surface_ptr(), Ordering::SeqCst);
+                cap_frame_rate();
+            }
+            slint::RenderingState::AfterRendering => {
+                // Nothing on the screen changes by itself after the first
+                // frame, and the splash waits for more: each is asked for.
+                let drawn = DRAWN_FRAMES_COUNT.fetch_add(1, Ordering::SeqCst) + 1;
+                return drawn < DRAWN_FRAMES;
+            }
+            _ => {}
+        }
+        false
+    }
+
     fn secret_store(&self) -> Arc<dyn pronote_store::SecretStore> {
         Arc::new(secrets::KeystoreSecretStore)
     }

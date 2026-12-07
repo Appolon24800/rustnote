@@ -259,6 +259,19 @@ pub(crate) fn post_to_main(
     Ok(())
 }
 
+/// The surface the interface draws in, once the window exists and until it
+/// closes. A window closes when the app goes to the background.
+pub(super) fn surface() -> Option<slint::android::android_activity::ndk::native_window::NativeWindow>
+{
+    activity().and_then(|app| app.native_window())
+}
+
+/// The surface the interface draws in, as the pointer that tells it from
+/// the one before. Null while the window has none.
+pub(super) fn surface_ptr() -> *mut std::ffi::c_void {
+    surface().map_or(std::ptr::null_mut(), |window| window.ptr().as_ptr().cast())
+}
+
 fn with_activity<T>(
     app: &AndroidApp,
     f: impl FnOnce(&mut Env<'_>, &JObject<'_>) -> JavaResult<T>,

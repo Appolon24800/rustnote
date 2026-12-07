@@ -11,8 +11,13 @@ import android.os.Build
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
+import android.os.SystemClock
 import android.provider.Settings
+import android.util.Log
+import android.view.SurfaceHolder
 import android.view.View
+import android.window.SplashScreenView
+import androidx.annotation.RequiresApi
 import androidx.core.app.ActivityCompat
 import androidx.core.content.ContextCompat
 import androidx.core.view.ViewCompat
@@ -26,7 +31,8 @@ import com.journeyapps.barcodescanner.ScanOptions
  * Kotlin adds what needs an Activity: the QR scanner, the permissions for the
  * camera and the notifications, the part of the window that system bars
  * cover, the delivery of the links that opened or resumed the activity, and
- * the animator duration scale that tells animations to go.
+ * the animator duration scale that tells animations to go. It keeps the
+ * splash of the system until the interface has drawn.
  *
  * Nothing here schedules work or reads the network at start: the first frame
  * depends on the app's own cache only.
@@ -57,6 +63,7 @@ class MainActivity : NativeActivity() {
         // After the native side started: a report needs the app's event loop.
         watchMotionSettings()
         reportInsets()
+        holdSplashUntilDrawn()
         deliver(intent)
     }
 
@@ -104,6 +111,88 @@ class MainActivity : NativeActivity() {
     private fun deliver(intent: Intent) {
         intent.data?.toString()?.let(NativeBridge::onDeepLink)
         DebugHost.onLaunch(this, intent)
+    }
+
+    /** The copy of the splash of the system, from when the system hands it over until the interface has drawn. */
+    private var splash: SplashScreenView? = null
+
+    /**
+     * Whether the interface drew its frames on the surface the window has
+     * now. Until it has, the view root holds its passes back.
+     */
+    private var framesDrawn = false
+
+    /**
+     * When the view root lets its passes go whatever happened, in the
+     * milliseconds of [SystemClock.uptimeMillis].
+     */
+    private var drawDeadline = Long.MAX_VALUE
+
+    /**
+     * Keeps the splash of the system until the interface has drawn.
+     *
+     * The interface draws through the surface of its window, which the
+     * native activity takes over from the view tree: the view tree never
+     * draws. The system takes its splash away when the window reports a
+     * draw, and the view root reports one at its first pass over a new
+     * surface, before anything is on that surface. In between the screen was
+     * black, for most of a second on the emulator.
+     *
+     * So each pass of the view root is held while the interface has not drawn
+     * its frames, which it asks [NativeBridge] at the pass. The splash then
+     * goes straight onto the interface. A limit lets the passes go in any
+     * case, so that an interface that fails to draw does not keep the splash.
+     * Android 12 and newer also hand a copy of the splash over, which this
+     * view tree would never draw: it is released with the passes.
+     */
+    private fun holdSplashUntilDrawn() {
+        val observer = window.peekDecorView()?.viewTreeObserver ?: return
+        observer.addOnPreDrawListener {
+            if (framesDrawn) return@addOnPreDrawListener true
+            val drawn = NativeBridge.framesDrawn()
+            if (drawn || SystemClock.uptimeMillis() >= drawDeadline) releaseSplash(drawn)
+            framesDrawn
+        }
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) keepSplashCopy()
+    }
+
+    /**
+     * Keeps the copy of the splash that the system hands over: without a
+     * listener, the system would play its own exit over it.
+     */
+    @RequiresApi(Build.VERSION_CODES.S)
+    private fun keepSplashCopy() {
+        splashScreen.setOnExitAnimationListener { view ->
+            if (framesDrawn) view.remove() else splash = view
+        }
+    }
+
+    /**
+     * The interface drew its frames, or the limit passed: the passes of the
+     * view root go on, and the copy of the splash goes.
+     */
+    private fun releaseSplash(drawn: Boolean) {
+        if (!drawn) Log.w(TAG, "The splash left before the interface drew")
+        framesDrawn = true
+        splash?.remove()
+        splash = null
+    }
+
+    /**
+     * The window got the surface the interface draws in. Nothing is on it
+     * yet: the passes of the view root wait for the frames again.
+     */
+    override fun surfaceCreated(holder: SurfaceHolder) {
+        super.surfaceCreated(holder)
+        NativeBridge.onSurfaceCreated(holder.surface)
+        framesDrawn = false
+        drawDeadline = SystemClock.uptimeMillis() + DRAW_LIMIT
+    }
+
+    /** The window lost its surface: the frames Rust drew on it count for nothing now. */
+    override fun surfaceDestroyed(holder: SurfaceHolder) {
+        super.surfaceDestroyed(holder)
+        NativeBridge.onSurfaceDestroyed()
     }
 
     /**
@@ -205,6 +294,11 @@ class MainActivity : NativeActivity() {
         private const val REQUEST_SCAN = 41001
         private const val REQUEST_CAMERA = 41002
         private const val REQUEST_NOTIFICATIONS = 41003
+
+        /** The longest the passes of the view root wait for the frames, in milliseconds. */
+        private const val DRAW_LIMIT = 2_000L
+
+        private const val TAG = "Rustnote"
 
         /** Entry of `Services::scan_qr_code`. */
         @JvmStatic

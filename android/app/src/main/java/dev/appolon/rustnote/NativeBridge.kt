@@ -1,6 +1,7 @@
 package dev.appolon.rustnote
 
 import android.content.Context
+import android.view.Surface
 
 /**
  * The native methods of `librustnote.so`.
@@ -89,4 +90,15 @@ object NativeBridge {
      * accessibility settings recommend. The app reads both again.
      */
     external fun onMotionSettingChanged()
+
+    /**
+     * Reports that the window got [surface], the surface the interface draws
+     * in, or lost it. The splash of the system waits until the interface drew
+     * on the surface the window has.
+     */
+    external fun onSurfaceCreated(surface: Surface)
+    external fun onSurfaceDestroyed()
+
+    /** Whether the interface drew its frames on the surface the window has. */
+    external fun framesDrawn(): Boolean
 }

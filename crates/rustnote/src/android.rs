@@ -12,7 +12,7 @@
 
 use jni::errors::LogErrorAndDefault;
 use jni::objects::{JObject, JString};
-use jni::sys::jint;
+use jni::sys::{jboolean, jint};
 use jni::EnvUnowned;
 
 use crate::platform::android::{self, JavaResult};
@@ -149,6 +149,44 @@ pub extern "system" fn Java_dev_appolon_rustnote_NativeBridge_onSafeAreaChanged<
             Ok(())
         })
         .resolve::<LogErrorAndDefault>();
+}
+
+/// The window of the activity got the surface the interface draws in.
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_dev_appolon_rustnote_NativeBridge_onSurfaceCreated<'caller>(
+    mut unowned: EnvUnowned<'caller>,
+    _this: JObject<'caller>,
+    surface: JObject<'caller>,
+) {
+    unowned
+        .with_env(|env| android::surface_created(env, &surface))
+        .resolve::<LogErrorAndDefault>();
+}
+
+/// The window of the activity lost its surface.
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_dev_appolon_rustnote_NativeBridge_onSurfaceDestroyed<'caller>(
+    mut unowned: EnvUnowned<'caller>,
+    _this: JObject<'caller>,
+) {
+    unowned
+        .with_env(|_| -> JavaResult<()> {
+            android::surface_destroyed();
+            Ok(())
+        })
+        .resolve::<LogErrorAndDefault>();
+}
+
+/// Whether the interface drew its frames on the surface the window has:
+/// `JNI_TRUE` or `JNI_FALSE`.
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_dev_appolon_rustnote_NativeBridge_framesDrawn<'caller>(
+    mut unowned: EnvUnowned<'caller>,
+    _this: JObject<'caller>,
+) -> jboolean {
+    unowned
+        .with_env(|_| -> JavaResult<jboolean> { Ok(android::frames_drawn().into()) })
+        .resolve::<LogErrorAndDefault>()
 }
 
 /// The system changed its animator duration scale or its recommended
