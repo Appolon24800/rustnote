@@ -1,6 +1,6 @@
 # Status
 
-Updated 2026-12-06, 17:35 CET.
+Updated 2026-12-07, 05:10 CET.
 
 ## Done and merged
 
@@ -67,10 +67,70 @@ Updated 2026-12-06, 17:35 CET.
   with the portal sign-in, which changes the same functions: a sign-in now
   runs to its end, the reply of one nobody waits for keeps the list of
   accounts current, and a retry keeps the account the first one saved.
+- Sizes and motion of the interface, 2026-12-07, after a try on a Pixel in
+  dark mode at 120 Hz. The report was that nothing was correctly sized,
+  that the padding was odd and that most animations were broken.
+  - Type and spacing follow Material 3 where they departed from it: a list
+    row sets its title at 16 sp and its other lines at 14 sp in a row of
+    72 dp, or 88 with a third line, where it had 14 and 12 in 56 to 64. A
+    button keeps its label 24 dp from its end, in a pill of 40 dp inside a
+    target of 48. A chip keeps its label 16 dp from its ends. A floating
+    button sits 16 dp from the edges. The tone of the navigation bar
+    continues under the gesture area.
+  - A card in a vertical layout does not stretch any more by default, which
+    gave the summary of the skills page three times the height of its
+    content.
+  - A bottom sheet is as tall as what it shows, at most four fifths of the
+    window. It had that maximum whatever it held. Its content is laid out
+    once, where each frame of its opening laid it out again.
+  - A page keeps its data when it is left. Leaving a page used to empty it,
+    so coming back showed a placeholder and a band reading Refreshing until
+    a read of the storage ended. A read that lands for a page that is not
+    shown is dropped, and the read of Home merges into the data instead of
+    replacing all of it: its snapshot once landed over grades the page had
+    just read, at a start from a notification.
+  - Top-level pages change at once. They used to fade, with the page left
+    at half its opacity for a fixed 100 ms and the next one fading in over
+    250 ms; the first frame of a page takes longer than that, so the page
+    left stayed half faded and the one that arrived never faded in.
+  - The band under the app bar states what stays true: no network, a page
+    that could not be read in full, a file opening, data that is old. A
+    refresh in progress draws a line of 3 dp over the content. The age of
+    the data is stated from thirty minutes, and from five when nothing
+    renews it, where every page carried it all the time.
+  - The snackbar rises from the navigation bar and sinks back into it.
+  - The grade trend is scaled to the grades, where grades around 16 out of
+    20 drew a line flat along the top of its chart. The subject and report
+    pages no longer repeat their icon on every row.
+  - On Android 11 and newer the surface asks for sixty frames a second.
+    Slint draws at each vsync of the display, and a frame needs more than
+    the 8 ms that 120 Hz leaves. Rust makes the request on the surface of
+    the window each time Slint sets its renderer up. The window library of
+    the NDK holds the function and this app does not link it, so it is
+    opened and the function looked up at each call.
+  - A tappable area no longer clips, which drew a layer apart for every row
+    at every frame.
+  - The splash of the system stays until the interface has drawn. The
+    native activity gives the surface of its window to Rust and its view
+    tree draws nothing, so the system took its splash away at the first
+    pass of that tree, before the interface had a frame on the surface.
+    The screen was black for 0.7 s on the emulator. The passes of the view
+    tree are held until the interface drew three frames on the surface the
+    window has, for two seconds at most.
 - Release `v0.1.0` on GitHub (2026-12-06, 17:35 CET): the release APK for
   both ABIs, signed with the release key of the project, with its SHA-256.
   It installs and starts on the emulator. Every later release has to use
   the same key and a higher version code (`RUSTNOTE_VERSION_CODE`).
+- Release `v0.1.1` on GitHub (2026-12-07): the release APK for both ABIs
+  with version code 2, signed with the key of `v0.1.0`, with its SHA-256.
+  It carries the icon with the crab, the sizes and motion of the pass, and
+  the splash that stays until the interface has drawn. It installs and
+  starts on the emulator.
+- Continuous integration: the Android job failed on every run of
+  2026-12-05, because its setup installed an SDK package that no longer
+  exists and the image of the runner pointed `ANDROID_NDK_HOME` at an older
+  NDK. Both are repaired (`3976966`, `aa149af`); the run of `a8c600b`
+  passed both jobs.
 - Workspace: format check and strict clippy clean, 277 tests passing,
   6 ignored (the live tests against the demonstration instance and the
   catalogue parity test).
@@ -123,16 +183,61 @@ Against the public demonstration instance (PRONOTE 2026.2.9), read-only:
   unused dependency features) are tracked in
   [resolutions](reviews/protocol-security-2026-12-05-resolutions.md).
 - An instance without encryption is refused. The sign-in screen says so.
-- Continuous integration: the Android job failed on every run of
-  2026-12-05. Its setup step installed an SDK package that no longer
-  exists, then the build stopped for want of NDK r30 because the image of
-  the runner points `ANDROID_NDK_HOME` at an older NDK. Both are repaired
-  (`3976966`, `aa149af`); the steps after the NDK check had run in no run
-  at 04:10 CET.
+- The interface gives Android no accessibility tree: a tool that reads the
+  tree of a window finds nothing in Rustnote, so TalkBack cannot read it.
+  The `.slint` files carry their accessibility roles and labels, but the
+  `accessibility` feature of Slint is not enabled for the Android build.
+- The first frames of a scroll over rows not drawn before take longer. On
+  the emulator a fling over the home page stuttered for seven frames the
+  first time, with gaps of 47 to 83 ms, and held the rhythm of the display
+  afterwards. Each row is built when it comes into view. The emulator adds
+  the transport of its graphics to that cost, so the share of a phone is
+  not known.
+
+## Verified on the emulator, 2026-12-07
+
+Android 16, dark mode, release APK of 0.1.1 for both ABIs (x86_64 side),
+with the demonstration data:
+
+- A change of tab produces 20 to 26 frames at the rhythm of the display,
+  with no gap over 27 ms. Before the change it produced 18 frames with
+  gaps of 12 to 47 ms and one of 232 ms, during which the page left stayed
+  at half its opacity.
+- The cold start and the return from the background go from the splash of
+  the system to the page in place. Five recordings of the final APK show
+  no black frame between the two. Before the passes of the view tree were
+  held, a start showed 1 to 6 black frames, 33 to 200 ms. On the emulator
+  the splash stays 0.6 to 0.9 s at a cold start and about 0.2 s at a
+  return, which is the time of the first frames there.
+- SurfaceFlinger lists the layer of the app with a requested frame rate of
+  60.00 Hz, so the request for sixty frames a second reaches the
+  compositor.
+- The four top-level pages render in light mode too, after a change of the
+  appearance of the system while the app is up.
+- The first frame after a change of tab shows the whole page with its data.
+  No placeholder, no band.
+- The snackbar rises from the bar over about 400 ms. The refresh draws a
+  line under the app bar and moves nothing.
+- The bottom sheets take the height of their content.
+- The launcher draws the themed icon from the monochrome layer: a crab in
+  one colour, with the eyes as holes. With themed icons on, the icon stays
+  where the launcher put it.
+- Every page renders in the headless renderer of the desktop build
+  (`cargo run -p rustnote --bin rustnote -- --screenshot <dir>`), 48
+  captures, reviewed on 2026-12-07.
+- The narrowest screen with the largest text (320 dp, text at 150 %) keeps
+  the home page inside its width, where a row grew past it and the list
+  scrolled sideways.
 
 ## Not verified
 
 - Anything on a physical device.
+- The effect of the request for sixty frames a second on a display of
+  120 Hz. The emulator has a display of 60 Hz, where the request changes
+  nothing.
+- The handover from the splash on a device. The splash gives way to the
+  page at once, without the cross-fade the system plays for an app whose
+  view tree draws: this window has no view tree that draws.
 - Encrypted and compressed sessions.
 - QR-code and token logins, two-factor authentication, ENT logins, on a
   real instance.
