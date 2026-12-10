@@ -32,6 +32,20 @@ pub fn desktop_main() -> ExitCode {
         };
     }
 
+    if let Some(dir) = args
+        .iter()
+        .position(|a| a == "--record")
+        .and_then(|p| args.get(p + 1).cloned())
+    {
+        return match crate::preview::record_clips(&PathBuf::from(dir)) {
+            Ok(()) => ExitCode::SUCCESS,
+            Err(e) => {
+                eprintln!("record failed: {e:#}");
+                ExitCode::FAILURE
+            }
+        };
+    }
+
     match crate::launch() {
         Ok(()) => ExitCode::SUCCESS,
         Err(e) => {

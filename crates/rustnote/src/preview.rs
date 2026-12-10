@@ -8,8 +8,9 @@
 
 use std::cell::Cell;
 use std::fs::File;
-use std::io::BufWriter;
+use std::io::{BufWriter, Write as _};
 use std::path::Path;
+use std::process::{Child, Command, Stdio};
 use std::rc::Rc;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
@@ -324,5 +325,167 @@ fn write_png(path: &Path, rgb: &[u8], width: u32, height: u32) -> anyhow::Result
     encoder.set_color(png::ColorType::Rgb);
     encoder.set_depth(png::BitDepth::Eight);
     encoder.write_header()?.write_image_data(rgb)?;
+    Ok(())
+}
+
+struct ClipRecorder {
+    child: Child,
+    path: std::path::PathBuf,
+}
+
+impl ClipRecorder {
+    fn start(path: &Path, width: u32, height: u32) -> anyhow::Result<Self> {
+        let size = format!("{width}x{height}");
+        let child = Command::new("ffmpeg")
+            .args([
+                "-y",
+                "-f",
+                "rawvideo",
+                "-pixel_format",
+                "rgb24",
+                "-video_size",
+                &size,
+                "-framerate",
+                "60",
+                "-i",
+                "-",
+                "-vf",
+                "pad=ceil(iw/2)*2:ceil(ih/2)*2",
+                "-c:v",
+                "libx264",
+                "-pix_fmt",
+                "yuv420p",
+                "-movflags",
+                "+faststart",
+                "-crf",
+                "20",
+            ])
+            .arg(path)
+            .stdin(Stdio::piped())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .spawn()
+            .context("start ffmpeg to encode animation clip")?;
+        Ok(Self {
+            child,
+            path: path.to_path_buf(),
+        })
+    }
+
+    fn record_ms(&mut self, headless: &Headless, ms: u64) -> anyhow::Result<()> {
+        let steps = (ms / 16).max(1);
+        let stdin = self
+            .child
+            .stdin
+            .as_mut()
+            .context("ffmpeg stdin unavailable")?;
+        for _ in 0..steps {
+            headless
+                .now
+                .set(headless.now.get() + Duration::from_millis(16));
+            slint::platform::update_timers_and_animations();
+            headless.flush_events();
+            let (_, rgb) = headless.render_now();
+            stdin.write_all(&rgb)?;
+            std::thread::sleep(Duration::from_millis(1));
+        }
+        Ok(())
+    }
+
+    fn finish(mut self) -> anyhow::Result<()> {
+        drop(self.child.stdin.take());
+        let status = self.child.wait()?;
+        anyhow::ensure!(
+            status.success(),
+            "ffmpeg failed encoding {} with {status}",
+            self.path.display()
+        );
+        log::info!("wrote {}", self.path.display());
+        Ok(())
+    }
+}
+
+/// Records deterministic 60 fps MP4 clips of key UI animations and student flows.
+pub fn record_clips(dir: &Path) -> anyhow::Result<()> {
+    std::fs::create_dir_all(dir)?;
+    let scale: f32 = std::env::var("RUSTNOTE_PREVIEW_SCALE")
+        .ok()
+        .and_then(|v| v.parse().ok())
+        .unwrap_or(1.0);
+    let headless = Headless::new(scale)?;
+    headless.resize(412, 915);
+    let size = headless.window.size();
+    let ui = headless.ui();
+    let backend = ui.global::<Backend>();
+
+    // Clip 1: Bottom navigation pill slide, top-level switching, and grouped drawer.
+    crate::app::prepare_preview(ui, "home");
+    headless.advance(450);
+    let mut rec = ClipRecorder::start(&dir.join("nav-and-drawer.mp4"), size.width, size.height)?;
+    rec.record_ms(&headless, 700)?;
+    backend.invoke_navigate("timetable".into());
+    rec.record_ms(&headless, 900)?;
+    backend.invoke_navigate("homework".into());
+    rec.record_ms(&headless, 900)?;
+    backend.invoke_navigate("grades".into());
+    rec.record_ms(&headless, 900)?;
+    backend.invoke_action("drawer".into(), "".into());
+    rec.record_ms(&headless, 950)?;
+    let _ = backend.invoke_back();
+    rec.record_ms(&headless, 700)?;
+    rec.finish()?;
+
+    // Clip 2: Lesson detail sheet with linked homework, pinned action, and snackbar.
+    backend.invoke_capture("home".into());
+    headless.advance(450);
+    let mut rec = ClipRecorder::start(
+        &dir.join("sheets-and-homework.mp4"),
+        size.width,
+        size.height,
+    )?;
+    rec.record_ms(&headless, 600)?;
+    backend.invoke_action("lesson".into(), "l0-3-0".into());
+    rec.record_ms(&headless, 1000)?;
+    backend.invoke_action("detail-row".into(), "homework/h1".into());
+    rec.record_ms(&headless, 950)?;
+    backend.invoke_action("detail-primary".into(), "".into());
+    rec.record_ms(&headless, 1100)?;
+    let _ = backend.invoke_back();
+    rec.record_ms(&headless, 550)?;
+    let _ = backend.invoke_back();
+    rec.record_ms(&headless, 650)?;
+    rec.finish()?;
+
+    // Clip 3: Timetable grid-to-day toggle, day stepping, Grades filter, and simulator presets.
+    backend.invoke_capture("timetable".into());
+    headless.advance(450);
+    let mut rec = ClipRecorder::start(
+        &dir.join("timetable-and-grade-sim.mp4"),
+        size.width,
+        size.height,
+    )?;
+    rec.record_ms(&headless, 700)?;
+    backend.invoke_action("week-mode".into(), "".into());
+    rec.record_ms(&headless, 1000)?;
+    backend.invoke_action("step-day".into(), "1".into());
+    rec.record_ms(&headless, 900)?;
+    backend.invoke_action("week-today".into(), "".into());
+    rec.record_ms(&headless, 700)?;
+    backend.invoke_navigate("grades".into());
+    rec.record_ms(&headless, 800)?;
+    backend.invoke_select(1);
+    rec.record_ms(&headless, 900)?;
+    backend.invoke_select(0);
+    rec.record_ms(&headless, 600)?;
+    backend.invoke_action("row".into(), "p1/s0".into());
+    rec.record_ms(&headless, 900)?;
+    backend.invoke_action("sim-preset".into(), "18".into());
+    rec.record_ms(&headless, 900)?;
+    backend.invoke_action("sim-preset".into(), "20".into());
+    rec.record_ms(&headless, 900)?;
+    backend.invoke_action("sim-reset".into(), "".into());
+    rec.record_ms(&headless, 700)?;
+    rec.finish()?;
+
     Ok(())
 }
