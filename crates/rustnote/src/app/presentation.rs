@@ -305,6 +305,30 @@ pub fn home(ui: &App, state: &State, data: &SchoolData) {
     }
 
     home.set_lessons(list(lesson_rows(&lessons, &data.timetable, now)));
+    if let Some(menu) = state
+        .allowed("menus")
+        .then(|| {
+            data.menus
+                .iter()
+                .find(|item| item.date == today && !item.main.is_empty())
+        })
+        .flatten()
+    {
+        home.set_lunch_title(menu.main.as_str().into());
+        home.set_lunch_meta(joined([
+            menu.starter.as_str().into(),
+            menu.dessert.as_str().into(),
+        ]));
+        home.set_lunch_tag(if menu.vegetarian {
+            t("vegetarian")
+        } else {
+            SharedString::default()
+        });
+    } else {
+        home.set_lunch_title(SharedString::default());
+        home.set_lunch_meta(SharedString::default());
+        home.set_lunch_tag(SharedString::default());
+    }
     let mut upcoming: Vec<_> = data.homework.iter().filter(|item| !item.done).collect();
     upcoming.sort_by_key(|item| item.due);
     home.set_homework(list(upcoming.into_iter().take(4).map(|item| {
@@ -642,8 +666,8 @@ fn file_row(item: &Attachment) -> Entry {
     entry(id.as_deref().unwrap_or(&item.url), "file", &item.name, "")
 }
 
-pub fn lesson_detail(lesson: &Lesson, grid: &Timetable) -> Detail {
-    lesson_detail_with_content(lesson, grid, &lesson.content, &lesson.attachments)
+pub fn lesson_detail(lesson: &Lesson, grid: &Timetable, homework: &[Homework]) -> Detail {
+    lesson_detail_with_content(lesson, grid, &lesson.content, &lesson.attachments, homework)
 }
 
 pub(super) fn agenda_detail(event: &AgendaEvent) -> Detail {
@@ -691,7 +715,45 @@ pub(super) fn lesson_detail_with_content(
     grid: &Timetable,
     content: &str,
     attachments: &[Attachment],
+    homework: &[Homework],
 ) -> Detail {
+    let mut rows = vec![
+        entry("", "pin", &lesson.room, t("room")),
+        entry("", "people", &lesson.teacher, &lesson.group),
+    ];
+    let lesson_day = lesson.starts.date();
+    let linked_homework: Vec<_> = homework
+        .iter()
+        .filter(|item| {
+            item.due == lesson_day
+                && (item.subject.id == lesson.subject.id
+                    || item.subject.name.eq_ignore_ascii_case(&lesson.subject.name))
+        })
+        .collect();
+    for (idx, item) in linked_homework.into_iter().enumerate() {
+        let (title, _) = homework_heading(item);
+        let subtitle = assignment_line(item);
+        rows.push(Entry {
+            group: if idx == 0 {
+                t("lesson-homework")
+            } else {
+                SharedString::default()
+            },
+            checked: item.done,
+            tag: if item.done {
+                t("done")
+            } else {
+                SharedString::default()
+            },
+            tint: theme::subject_tint(item.subject.color),
+            ..entry(
+                &format!("homework/{}", item.id),
+                "checklist",
+                title,
+                subtitle,
+            )
+        });
+    }
     Detail {
         subtitle: lesson
             .status_label
@@ -705,10 +767,7 @@ pub(super) fn lesson_detail_with_content(
         .into(),
         body: content.into(),
         tint: theme::subject_tint(lesson.subject.color),
-        rows: list([
-            entry("", "pin", &lesson.room, t("room")),
-            entry("", "people", &lesson.teacher, &lesson.group),
-        ]),
+        rows: list(rows),
         attachments: files(attachments),
         ..detail(DetailKind::Lesson, "calendar", &lesson.subject.name)
     }
@@ -1564,11 +1623,45 @@ pub fn page(ui: &App, state: &State, data: &SchoolData) {
         ],
         _ => &[],
     };
-    if dest == "homework" {
-        let total = data.homework.len();
-        let todo = data.homework.iter().filter(|item| !item.done).count();
-        let done = total - todo;
-        let counts = [total, todo, done];
+    let filter_counts: Option<Vec<usize>> = match dest {
+        "homework" => {
+            let total = data.homework.len();
+            let todo = data.homework.iter().filter(|item| !item.done).count();
+            Some(vec![total, todo, total - todo])
+        }
+        "attendance" => {
+            let a = data.attendance.absences.len();
+            let d = data.attendance.delays.len();
+            let p = data.attendance.punishments.len();
+            Some(vec![a + d + p, a, d, p])
+        }
+        "messages" => {
+            let total = data.discussions.len();
+            let unread_threads = data.discussions.iter().filter(|t| t.unread > 0).count();
+            Some(vec![total, unread_threads, total - unread_threads])
+        }
+        "news" => {
+            let total = data.information.len();
+            let school = data
+                .information
+                .iter()
+                .filter(|i| i.category_key == "category-school")
+                .count();
+            let admin = data
+                .information
+                .iter()
+                .filter(|i| i.category_key == "category-administration")
+                .count();
+            let culture = data
+                .information
+                .iter()
+                .filter(|i| i.category_key == "category-culture")
+                .count();
+            Some(vec![total, school, admin, culture])
+        }
+        _ => None,
+    };
+    if let Some(counts) = filter_counts {
         scene.set_filters(list(filters.iter().zip(counts).map(|(key, n)| Choice {
             label: args(
                 "filter-with-count",
@@ -1656,30 +1749,52 @@ pub fn page(ui: &App, state: &State, data: &SchoolData) {
                     grades
                         .subjects
                         .iter()
-                        .map(|item| Entry {
-                            value: item
+                        .map(|item| {
+                            let scale = item
                                 .average
-                                .student
-                                .map_or_else(SharedString::default, average_number),
-                            tag: item
-                                .average
-                                .change
-                                .map_or_else(|| vs_class(&item.average), delta),
-                            meta: joined([
-                                stats(&item.average, item.coefficient),
-                                if !item.grades.is_empty() {
-                                    count("grade-count", item.grades.len())
-                                } else {
-                                    SharedString::default()
-                                },
-                            ]),
-                            tint: theme::subject_tint(item.subject.color),
-                            ..entry(
-                                &format!("{period}/{}", item.subject.id),
-                                "grades",
-                                &item.subject.name,
-                                class_mark(item.average.class, item.average.scale),
-                            )
+                                .scale
+                                .filter(|s| s.is_finite() && *s > 0.0)
+                                .unwrap_or(20.0);
+                            let (has_bar, bar, bar_marker) =
+                                match item.average.student.filter(|s| s.is_finite()) {
+                                    Some(student) => (
+                                        true,
+                                        (student / scale).clamp(0.0, 1.0),
+                                        item.average
+                                            .class
+                                            .filter(|c| c.is_finite())
+                                            .map_or(0.0, |c| (c / scale).clamp(0.0, 1.0)),
+                                    ),
+                                    None => (false, 0.0, 0.0),
+                                };
+                            Entry {
+                                value: item
+                                    .average
+                                    .student
+                                    .map_or_else(SharedString::default, average_number),
+                                tag: item
+                                    .average
+                                    .change
+                                    .map_or_else(|| vs_class(&item.average), delta),
+                                meta: joined([
+                                    stats(&item.average, item.coefficient),
+                                    if !item.grades.is_empty() {
+                                        count("grade-count", item.grades.len())
+                                    } else {
+                                        SharedString::default()
+                                    },
+                                ]),
+                                has_bar,
+                                bar,
+                                bar_marker,
+                                tint: theme::subject_tint(item.subject.color),
+                                ..entry(
+                                    &format!("{period}/{}", item.subject.id),
+                                    "grades",
+                                    &item.subject.name,
+                                    class_mark(item.average.class, item.average.scale),
+                                )
+                            }
                         })
                         .collect()
                 }
@@ -1786,6 +1901,21 @@ pub fn page(ui: &App, state: &State, data: &SchoolData) {
         "attendance" => {
             scene.set_summary(t("attendance-summary"));
             scene.set_summary_meta(attendance_summary(&data.attendance));
+            let unjustified = data
+                .attendance
+                .absences
+                .iter()
+                .filter(|item| !item.justified)
+                .count()
+                + data
+                    .attendance
+                    .delays
+                    .iter()
+                    .filter(|item| !item.justified)
+                    .count();
+            if unjustified > 0 {
+                scene.set_summary_tag(count("unjustified-count", unjustified));
+            }
             group_dates(
                 attendance_entries(&data.attendance, state.filter)
                     .into_iter()

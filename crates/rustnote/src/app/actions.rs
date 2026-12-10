@@ -419,9 +419,10 @@ impl State {
                             &data.timetable,
                             &content.content,
                             &content.attachments,
+                            &data.homework,
                         )
                     } else {
-                        view::lesson_detail(row, &data.timetable)
+                        view::lesson_detail(row, &data.timetable, &data.homework)
                     }
                 }),
             "homework" => data.homework.iter().find(|row| row.id == id).map(|row| {
@@ -1628,6 +1629,10 @@ impl State {
             return;
         };
         match kind {
+            "homework" => {
+                self.open_record(ui, "homework", value, true);
+                return;
+            }
             "account"
                 if matches!(self.sheets.last(), Some(Sheet::Account))
                     && self.roster.iter().any(|row| row.id == value) =>

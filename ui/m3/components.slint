@@ -447,6 +447,27 @@ export component RecordRow inherits Rectangle {
                         wrap: root.wrap-meta ? word-wrap : no-wrap;
                     }
                     if root.item.levels.length > 0: LevelBar { levels: root.item.levels; }
+                    if root.item.has-bar: Rectangle {
+                        height: 6px;
+                        border-radius: Shape.full;
+                        background: Palette.surface-container-highest;
+                        Rectangle {
+                            x: 0px;
+                            y: 0px;
+                            width: parent.width * clamp(root.item.bar, 0, 1);
+                            height: parent.height;
+                            border-radius: Shape.full;
+                            background: root.item.tint.alpha > 0 ? root.item.tint : Palette.primary;
+                        }
+                        if root.item.bar-marker > 0: Rectangle {
+                            x: clamp(parent.width * clamp(root.item.bar-marker, 0, 1) - 1px, 0px, parent.width - 2px);
+                            y: -1px;
+                            width: 2px;
+                            height: 8px;
+                            border-radius: Shape.full;
+                            background: Palette.on-surface;
+                        }
+                    }
                     if root.item.meta != "": Label {
                         text: root.item.meta;
                         color: root.boxed && root.item.highlighted ? Palette.on-primary-container : Palette.on-surface-variant;

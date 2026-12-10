@@ -399,3 +399,9 @@ sim-weight = Weight
 sim-subject-result = Subject average: { $value } ({ $delta })
 sim-overall-result = Overall average: { $value } ({ $delta })
 sim-reset = Clear
+lesson-homework = Homework for this class
+today-lunch = Today's lunch
+unjustified-count = { $plural ->
+    [one] { $count } unexcused
+   *[other] { $count } unexcused
+    }

@@ -402,3 +402,9 @@ sim-weight = Coeff.
 sim-subject-result = Moyenne matière : { $value } ({ $delta })
 sim-overall-result = Moyenne générale : { $value } ({ $delta })
 sim-reset = Effacer
+lesson-homework = Devoirs pour ce cours
+today-lunch = Menu du jour
+unjustified-count = { $plural ->
+    [one] { $count } à justifier
+   *[other] { $count } à justifier
+    }

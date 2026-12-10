@@ -1295,6 +1295,31 @@ fn grade_simulator_computes_weighted_subject_and_overall_averages() {
 }
 
 #[test]
+fn lesson_detail_links_homework_due_for_that_class() {
+    let scope = Scope {
+        account: "student".into(),
+        child: "lea".into(),
+    };
+    let school = mock::snapshot(&scope);
+    let today = mock::today();
+    let math_today = school
+        .timetable
+        .lessons
+        .iter()
+        .find(|lesson| lesson.starts.date() == today && lesson.subject.id == "s0")
+        .expect("today's math lesson in mock fixtures");
+    let detail = view::lesson_detail(math_today, &school.timetable, &school.homework);
+    assert!(
+        detail.rows.iter().any(|row| row.id == "homework/h1"),
+        "expected today's math homework (h1) to be linked in the math lesson detail"
+    );
+    assert!(
+        !detail.rows.iter().any(|row| row.id == "homework/h2"),
+        "English homework (h2) must not appear under the Math lesson"
+    );
+}
+
+#[test]
 fn credentials_do_not_format_secrets() {
     let value = Credentials {
         password: "my-secret".into(),

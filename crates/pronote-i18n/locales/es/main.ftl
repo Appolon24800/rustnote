@@ -399,3 +399,9 @@ sim-weight = Peso
 sim-subject-result = Media asignatura: { $value } ({ $delta })
 sim-overall-result = Media general: { $value } ({ $delta })
 sim-reset = Borrar
+lesson-homework = Deberes para esta clase
+today-lunch = Menú de hoy
+unjustified-count = { $plural ->
+    [one] { $count } sin justificar
+   *[other] { $count } sin justificar
+    }

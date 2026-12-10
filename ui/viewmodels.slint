@@ -4,6 +4,7 @@ export struct Day { label: string, number: string, today: bool, has-events: bool
 export struct Entry {
     id: string, group: string, title: string, subtitle: string, meta: string,
     value: string, secondary-value: string, tag: string, gap-label: string,
+    has-bar: bool, bar: float, bar-marker: float,
     icon: image, tint: color, highlighted: bool, critical: bool, dimmed: bool, checked: bool, levels: [int], toggle: bool, pending: bool,
     locked: bool,
     bubble: bool, outgoing: bool,
@@ -139,6 +140,9 @@ export global HomeData {
     in-out property <string> spotlight-meta;
     in-out property <string> spotlight-countdown;
     in-out property <color> spotlight-tint;
+    in-out property <string> lunch-title;
+    in-out property <string> lunch-meta;
+    in-out property <string> lunch-tag;
     in-out property <[Entry]> lessons;
     in-out property <[Entry]> homework;
     in-out property <[Entry]> grades;

@@ -123,6 +123,40 @@ export component Home inherits SwipeGestureHandler {
             }
             if row == HomeData.lessons.length + 2: VerticalLayout {
                 spacing: 8px; padding-top: 10px; padding-bottom: Spacing.xl;
+                if HomeData.lunch-title != "": ActionArea {
+                    min-height: lunch-card.min-height;
+                    border-radius: Shape.large;
+                    background: Palette.tertiary-container;
+                    ink: Palette.on-tertiary-container;
+                    description: Tr.text("today-lunch") + " · " + HomeData.lunch-title;
+                    activated => { Backend.navigate("menus"); }
+                    lunch-card := HorizontalLayout {
+                        padding: 14px;
+                        spacing: 12px;
+                        Rectangle {
+                            width: 40px;
+                            Rectangle {
+                                width: 40px; height: 40px; y: (parent.height - self.height) / 2;
+                                border-radius: Shape.medium;
+                                background: Palette.on-tertiary-container.with-alpha(0.12);
+                                Symbol { width: 22px; height: 22px; x: 9px; y: 9px; glyph: @image-url("../icons/food.svg"); ink: Palette.on-tertiary-container; }
+                            }
+                        }
+                        VerticalLayout {
+                            horizontal-stretch: 1;
+                            alignment: center;
+                            spacing: 2px;
+                            min-width: 0px;
+                            Label { text: Tr.text("today-lunch"); color: Palette.on-tertiary-container.with-alpha(0.85); font-size: Type.label-small; font-weight: 700; }
+                            Label { text: HomeData.lunch-title; color: Palette.on-tertiary-container; font-size: Type.body-large; font-weight: 600; wrap: word-wrap; }
+                            if HomeData.lunch-meta != "": Label { text: HomeData.lunch-meta; color: Palette.on-tertiary-container.with-alpha(0.85); font-size: Type.body-small; wrap: word-wrap; }
+                        }
+                        if HomeData.lunch-tag != "": VerticalLayout {
+                            alignment: center;
+                            Badge { label: HomeData.lunch-tag; }
+                        }
+                    }
+                }
                 if HomeData.show-homework: Heading { title: Tr.text("next-homework"); action-label: Tr.text("see-all"); activated => { Backend.navigate("homework"); } }
                 if HomeData.show-homework && HomeData.homework.length == 0: Label {
                     text: HomeData.homework-hint; wrap: word-wrap; color: Palette.on-surface-variant;
