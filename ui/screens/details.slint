@@ -30,12 +30,12 @@ export component Details inherits Rectangle {
         padding-left: 16px; padding-right: 16px; padding-bottom: row == root.footer ? 18px : 6px;
         if row == 0: VerticalLayout {
             spacing: 10px; padding-top: 6px; padding-bottom: 8px;
-            if info.kind != DetailKind.account && info.kind != DetailKind.picker: Rectangle {
-                height: 56px;
+            if info.kind != DetailKind.account && info.kind != DetailKind.picker && info.kind != DetailKind.grade: Rectangle {
+                height: 48px;
                 Rectangle {
-                    x: 0; width: 56px; height: 56px; border-radius: Shape.large;
-                    background: root.info.tint.with-alpha(0.18);
-                    Symbol { x: 14px; y: 14px; width: 28px; height: 28px; glyph: root.info.symbol; ink: Palette.on-surface; }
+                    x: 0; width: 48px; height: 48px; border-radius: Shape.full;
+                    background: root.info.tint.with-alpha(0.16);
+                    Symbol { x: 12px; y: 12px; width: 24px; height: 24px; glyph: root.info.symbol; ink: Palette.on-surface; }
                 }
             }
             Intro { kicker: root.info.subtitle; title: root.in-modal ? root.info.title : ""; description: root.info.summary; }
@@ -68,25 +68,24 @@ export component Details inherits Rectangle {
                 activated => { Backend.action("detail-primary", ""); }
             }
             if root.info.points.length > 1: Rectangle {
-                height: 168px; border-radius: Shape.large; background: Palette.surface-container-low;
-                Label { x: 14px; y: 6px; height: 28px; text: Tr.text("grade-trend"); font-size: Type.label-medium; font-weight: 700; }
-                // Y-axis scale labels on the left of the trend plot.
-                if root.info.chart-max != "": Label { x: 8px; y: 36px; width: 28px; height: 16px; text: root.info.chart-max; font-size: Type.label-small; color: Palette.on-surface-variant; horizontal-alignment: right; }
-                if root.info.chart-mid != "": Label { x: 8px; y: 86px; width: 28px; height: 16px; text: root.info.chart-mid; font-size: Type.label-small; color: Palette.on-surface-variant; horizontal-alignment: right; }
-                if root.info.chart-min != "": Label { x: 8px; y: 136px; width: 28px; height: 16px; text: root.info.chart-min; font-size: Type.label-small; color: Palette.on-surface-variant; horizontal-alignment: right; }
+                height: 148px; border-radius: Shape.large; background: Palette.surface-container-low;
+                Label { x: 14px; y: 6px; height: 24px; text: Tr.text("grade-trend"); font-size: Type.label-small; font-weight: 600; color: Palette.on-surface-variant; }
+                if root.info.chart-max != "": Label { x: 8px; y: 30px; width: 28px; height: 16px; text: root.info.chart-max; font-size: Type.label-small; color: Palette.on-surface-variant; horizontal-alignment: right; }
+                if root.info.chart-mid != "": Label { x: 8px; y: 74px; width: 28px; height: 16px; text: root.info.chart-mid; font-size: Type.label-small; color: Palette.on-surface-variant; horizontal-alignment: right; }
+                if root.info.chart-min != "": Label { x: 8px; y: 118px; width: 28px; height: 16px; text: root.info.chart-min; font-size: Type.label-small; color: Palette.on-surface-variant; horizontal-alignment: right; }
                 Rectangle {
                     x: root.info.chart-max != "" ? 42px : 20px;
-                    y: 44px;
+                    y: 38px;
                     width: parent.width - (root.info.chart-max != "" ? 58px : 40px);
-                    height: 100px;
+                    height: 88px;
                     for line in 3: Rectangle {
                         y: parent.height * line / 2; height: 1px;
-                        background: Palette.outline-variant.with-alpha(0.65);
+                        background: Palette.outline-variant.with-alpha(0.45);
                     }
                     for p[i] in root.info.points: Path {
                         fit: fill;
                         width: parent.width; height: parent.height;
-                        stroke: Palette.primary; stroke-width: 3px; fill: transparent;
+                        stroke: Palette.primary; stroke-width: 2.5px; fill: transparent;
                         viewbox-width: 100; viewbox-height: 100;
                         MoveTo { x: p.x; y: p.y; }
                         LineTo { x: i + 1 < root.info.points.length ? root.info.points[i+1].x : p.x;
@@ -95,23 +94,31 @@ export component Details inherits Rectangle {
                     for p in root.info.points: Rectangle {
                         x: parent.width * p.x / 100 - self.width/2;
                         y: parent.height * p.y / 100 - self.height/2;
-                        width: 8px; height: 8px; border-radius: Shape.full; background: Palette.primary;
-                        Label { width: 34px; height: 14px; x: -13px; y: -17px; horizontal-alignment: center; text: p.label; font-size: Type.label-small; color: Palette.on-surface-variant; }
+                        width: 6px; height: 6px; border-radius: Shape.full; background: Palette.primary;
+                        Label { width: 34px; height: 14px; x: -14px; y: -16px; horizontal-alignment: center; text: p.label; font-size: Type.label-small; color: Palette.on-surface-variant; }
                     }
                 }
             }
-            if root.info.sim-enabled: Rectangle {
+            if root.info.sim-enabled && !root.info.sim-open: HorizontalLayout {
+                alignment: start;
+                Button {
+                    label: Tr.text("simulate-grade");
+                    style: ButtonStyle.tonal;
+                    in-modal: root.in-modal;
+                    interactive: root.interactive;
+                    activated => { Backend.action("toggle-sim", ""); }
+                }
+            }
+            if root.info.sim-enabled && root.info.sim-open: Rectangle {
                 min-height: sim-box.min-height;
                 border-radius: Shape.large;
-                background: Palette.surface-container-low;
-                border-width: 1px;
-                border-color: Palette.outline-variant.with-alpha(0.5);
+                background: Palette.surface-container;
                 sim-box := VerticalLayout {
                     padding: 14px;
                     spacing: 8px;
                     HorizontalLayout {
                         spacing: 8px;
-                        Label { text: Tr.text("simulate-grade"); font-size: Type.title-small; font-weight: 700; color: Palette.primary; horizontal-stretch: 1; }
+                        Label { text: Tr.text("simulate-grade"); font-size: Type.title-small; font-weight: 600; color: Palette.on-surface; horizontal-stretch: 1; }
                         if root.info.sim-score != "": Button {
                             label: Tr.text("sim-reset");
                             style: ButtonStyle.text;
@@ -119,8 +126,14 @@ export component Details inherits Rectangle {
                             interactive: root.interactive;
                             activated => { Backend.action("sim-reset", ""); }
                         }
+                        Button {
+                            label: Tr.text("close");
+                            style: ButtonStyle.text;
+                            in-modal: root.in-modal;
+                            interactive: root.interactive;
+                            activated => { Backend.action("toggle-sim", ""); }
+                        }
                     }
-                    Label { text: Tr.text("simulate-hint"); font-size: Type.body-small; color: Palette.on-surface-variant; wrap: word-wrap; }
                     sim-presets := Flickable {
                         height: 48px;
                         mouse-drag-pan-enabled: true;

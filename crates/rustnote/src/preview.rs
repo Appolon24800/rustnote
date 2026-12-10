@@ -479,6 +479,8 @@ pub fn record_clips(dir: &Path) -> anyhow::Result<()> {
     rec.record_ms(&headless, 600)?;
     backend.invoke_action("row".into(), "p1/s0".into());
     rec.record_ms(&headless, 900)?;
+    backend.invoke_action("toggle-sim".into(), "".into());
+    rec.record_ms(&headless, 650)?;
     backend.invoke_action("sim-preset".into(), "18".into());
     rec.record_ms(&headless, 900)?;
     backend.invoke_action("sim-preset".into(), "20".into());

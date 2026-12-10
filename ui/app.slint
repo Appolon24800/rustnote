@@ -176,6 +176,16 @@ export component App inherits Window {
                         font-size: Type.title-large; font-weight: 500; horizontal-stretch: 1;
                         color: Palette.on-surface;
                     }
+                    if Session.setup == "" && Session.detail-page == DetailKind.none && PageData.search-hint != "": VerticalLayout {
+                        width: 48px;
+                        alignment: center;
+                        IconButton {
+                            glyph: Session.search-open ? @image-url("icons/close.svg") : @image-url("icons/search.svg");
+                            tonal: Session.search-open;
+                            description: PageData.search-hint;
+                            activated => { Backend.action("toggle-search", ""); }
+                        }
+                    }
                     if Session.setup == "" && Session.detail-page == DetailKind.none: VerticalLayout {
                         width: 48px;
                         alignment: center;

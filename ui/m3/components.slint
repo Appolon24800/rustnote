@@ -186,20 +186,20 @@ export component Chip inherits ActionArea {
 export component Badge inherits Rectangle {
     in property <string> label;
     in property <bool> critical;
-    min-width: max(24px, badge-text.preferred-width + 14px);
-    min-height: 24px;
+    min-width: max(22px, badge-text.preferred-width + 14px);
+    min-height: 22px;
     preferred-width: self.min-width;
-    preferred-height: 24px;
+    preferred-height: 22px;
     border-radius: Shape.full;
-    background: critical ? Palette.error-container : Palette.tertiary-container;
+    background: critical ? Palette.error-container : Palette.secondary-container;
     badge-text := Label {
         width: parent.width;
         height: parent.height;
         text: root.label;
         horizontal-alignment: center;
         font-size: Type.label-small;
-        font-weight: 700;
-        color: root.critical ? Palette.on-error-container : Palette.on-tertiary-container;
+        font-weight: 600;
+        color: root.critical ? Palette.on-error-container : Palette.on-secondary-container;
     }
 }
 
@@ -369,7 +369,7 @@ export component RecordRow inherits Rectangle {
     callback toggled(string);
     // Material 3: a list item of two lines is 72 high and one of three
     // lines 88, its text at 16 and the lines under it at 14.
-    min-height: max(item.meta == "" ? 72px : 88px, contents.min-height + 16px);
+    min-height: max(item.meta == "" ? 64px : 78px, contents.min-height + 16px);
     preferred-height: self.min-height;
     border-radius: Shape.medium;
     background: boxed ? (item.highlighted ? Palette.primary-container : Palette.surface-container-low) : transparent;
@@ -403,28 +403,28 @@ export component RecordRow inherits Rectangle {
                 padding-left: 4px;
                 padding-right: 12px;
                 spacing: 16px;
-                if root.checkable && root.item.tint.alpha > 0: Rectangle {
-                    width: 4px;
+                if (root.checkable || root.item.accent-only) && root.item.tint.alpha > 0: Rectangle {
+                    width: 3px;
                     Rectangle {
                         x: 0px;
-                        y: 10px;
-                        width: 4px;
-                        height: max(20px, parent.height - 20px);
+                        y: 12px;
+                        width: 3px;
+                        height: max(20px, parent.height - 24px);
                         border-radius: Shape.full;
                         background: root.item.critical ? Palette.error : root.item.tint;
-                        opacity: root.item.checked ? 0.45 : 1;
+                        opacity: root.item.checked ? 0.4 : 1;
                     }
                 }
-                if !root.checkable && root.item.tint.alpha > 0: Rectangle {
-                    width: 40px;
+                if !root.checkable && !root.item.accent-only && root.item.tint.alpha > 0: Rectangle {
+                    width: 36px;
                     Rectangle {
-                        width: 40px;
-                        height: 40px;
+                        width: 36px;
+                        height: 36px;
                         y: (parent.height - self.height)/2;
-                        border-radius: Shape.medium;
-                        background: root.item.tint.with-alpha(0.17);
+                        border-radius: Shape.full;
+                        background: root.item.tint.with-alpha(0.14);
                         Symbol {
-                            width: 22px; height: 22px; x: 9px; y: 9px;
+                            width: 20px; height: 20px; x: 8px; y: 8px;
                             glyph: root.item.icon; ink: root.item.critical ? Palette.error : Palette.on-surface;
                         }
                     }
@@ -448,7 +448,7 @@ export component RecordRow inherits Rectangle {
                     }
                     if root.item.levels.length > 0: LevelBar { levels: root.item.levels; }
                     if root.item.has-bar: Rectangle {
-                        height: 6px;
+                        height: 4px;
                         border-radius: Shape.full;
                         background: Palette.surface-container-highest;
                         Rectangle {
@@ -461,11 +461,11 @@ export component RecordRow inherits Rectangle {
                         }
                         if root.item.bar-marker > 0: Rectangle {
                             x: clamp(parent.width * clamp(root.item.bar-marker, 0, 1) - 1px, 0px, parent.width - 2px);
-                            y: -1px;
+                            y: -2px;
                             width: 2px;
                             height: 8px;
                             border-radius: Shape.full;
-                            background: Palette.on-surface;
+                            background: Palette.on-surface-variant;
                         }
                     }
                     if root.item.meta != "": Label {
@@ -536,25 +536,16 @@ export component LessonCard inherits VerticalLayout {
     if item.gap-label != "": HorizontalLayout {
         padding-top: 2px;
         padding-bottom: 2px;
-        spacing: 8px;
+        spacing: 10px;
         alignment: center;
-        Rectangle { horizontal-stretch: 1; height: 1px; y: 10px; background: Palette.outline-variant.with-alpha(0.55); }
-        Rectangle {
-            height: 22px;
-            min-width: gap-text.preferred-width + 18px;
-            border-radius: Shape.full;
-            background: Palette.surface-container;
-            gap-text := Label {
-                width: parent.width;
-                height: parent.height;
-                text: root.item.gap-label;
-                horizontal-alignment: center;
-                font-size: Type.label-small;
-                font-weight: 600;
-                color: Palette.on-surface-variant;
-            }
+        Rectangle { horizontal-stretch: 1; height: 1px; y: 9px; background: Palette.outline-variant.with-alpha(0.35); }
+        Label {
+            text: root.item.gap-label;
+            horizontal-alignment: center;
+            font-size: Type.label-small;
+            color: Palette.on-surface-variant;
         }
-        Rectangle { horizontal-stretch: 1; height: 1px; y: 10px; background: Palette.outline-variant.with-alpha(0.55); }
+        Rectangle { horizontal-stretch: 1; height: 1px; y: 9px; background: Palette.outline-variant.with-alpha(0.35); }
     }
     Rectangle {
         min-height: card.min-height;

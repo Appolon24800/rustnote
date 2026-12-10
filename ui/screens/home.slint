@@ -16,94 +16,92 @@ export component Home inherits SwipeGestureHandler {
             padding-left: Spacing.l; padding-right: Spacing.l;
             if row == 0: VerticalLayout {
                 padding-top: Spacing.s; padding-bottom: 10px;
-                Rectangle {
-                    min-height: max(164px, hero.min-height);
-                    border-radius: Shape.extra-large;
-                    background: @linear-gradient(112deg, Palette.primary 0%, Palette.primary 54%, Palette.primary.mix(Palette.tertiary, 29%) 100%);
-                    clip: true;
-                    Rectangle {
-                        width: 204px; height: 204px; x: parent.width - 128px; y: -59px;
-                        border-radius: Shape.full; border-width: 1px;
-                        border-color: Palette.on-primary.with-alpha(0.24);
+                spacing: 12px;
+                VerticalLayout {
+                    spacing: 2px;
+                    Label {
+                        text: HomeData.date;
+                        color: Palette.on-surface-variant;
+                        font-size: Type.label-small;
+                        font-weight: 600;
+                        letter-spacing: 0.6px;
                     }
-                    Rectangle {
-                        width: 154px; height: 154px; x: parent.width - 91px; y: -45px;
-                        border-radius: Shape.full; border-width: 1px;
-                        border-color: Palette.on-primary.with-alpha(0.24);
+                    Label {
+                        text: HomeData.greeting;
+                        color: Palette.on-surface;
+                        font-size: Type.headline-medium;
+                        font-weight: 700;
+                        wrap: word-wrap;
                     }
-                    hero := VerticalLayout {
-                        padding: Spacing.l;
-                        spacing: 8px;
-                        Label { text: HomeData.date; color: Palette.on-primary.with-alpha(0.88); font-size: Type.label-medium; font-weight: 600; letter-spacing: 0.6px; }
-                        Label { text: HomeData.greeting; color: Palette.on-primary; font-size: Type.headline-medium; font-weight: 700; wrap: word-wrap; }
-                        Label {
-                            text: Session.establishment != "" && Session.class-name != "" ? Session.establishment + "  ·  " + Session.class-name : Session.establishment + Session.class-name;
-                            color: Palette.on-primary.with-alpha(0.9); font-size: Type.body-medium; wrap: word-wrap;
+                    if Session.establishment != "" || Session.class-name != "": Label {
+                        text: Session.establishment != "" && Session.class-name != "" ? Session.class-name + " · " + Session.establishment : Session.establishment + Session.class-name;
+                        color: Palette.on-surface-variant;
+                        font-size: Type.body-small;
+                        wrap: word-wrap;
+                    }
+                }
+                if HomeData.spotlight-title != "": ActionArea {
+                    captures-origin: true;
+                    min-height: spotlight-body.min-height;
+                    border-radius: Shape.large;
+                    background: HomeData.spotlight-id != "" ? Palette.primary-container : Palette.surface-container;
+                    ink: HomeData.spotlight-id != "" ? Palette.on-primary-container : Palette.on-surface;
+                    interactive: HomeData.spotlight-id != "";
+                    description: HomeData.spotlight-kicker + " · " + HomeData.spotlight-title + " · " + HomeData.spotlight-meta;
+                    activated => {
+                        if HomeData.spotlight-id != "" { Backend.action("lesson", HomeData.spotlight-id); }
+                    }
+                    spotlight-body := HorizontalLayout {
+                        padding: 14px;
+                        spacing: 12px;
+                        if HomeData.spotlight-tint.alpha > 0: Rectangle {
+                            width: 4px;
+                            Rectangle {
+                                x: 0px; y: 2px; width: 4px; height: max(24px, parent.height - 4px);
+                                border-radius: Shape.full;
+                                background: HomeData.spotlight-tint;
+                            }
                         }
-                        if HomeData.spotlight-title != "": ActionArea {
-                            captures-origin: true;
-                            min-height: spotlight-body.min-height;
-                            border-radius: Shape.large;
-                            background: Palette.on-primary.with-alpha(0.15);
-                            ink: Palette.on-primary;
-                            interactive: HomeData.spotlight-id != "";
-                            description: HomeData.spotlight-kicker + " · " + HomeData.spotlight-title + " · " + HomeData.spotlight-meta;
-                            activated => {
-                                if HomeData.spotlight-id != "" { Backend.action("lesson", HomeData.spotlight-id); }
-                            }
-                            spotlight-body := HorizontalLayout {
-                                padding: 12px;
-                                spacing: 10px;
-                                if HomeData.spotlight-tint.alpha > 0: Rectangle {
-                                    width: 4px;
-                                    Rectangle {
-                                        x: 0px; y: 2px; width: 4px; height: max(24px, parent.height - 4px);
-                                        border-radius: Shape.full;
-                                        background: Palette.on-primary;
-                                    }
-                                }
-                                VerticalLayout {
-                                    horizontal-stretch: 1;
-                                    spacing: 2px;
+                        VerticalLayout {
+                            horizontal-stretch: 1;
+                            spacing: 2px;
+                            min-width: 0px;
+                            HorizontalLayout {
+                                spacing: 6px;
+                                Label {
                                     min-width: 0px;
-                                    HorizontalLayout {
-                                        spacing: 8px;
-                                        Label {
-                                            min-width: 0px;
-                                            text: HomeData.spotlight-kicker;
-                                            color: Palette.on-primary.with-alpha(0.88);
-                                            font-size: Type.label-small;
-                                            font-weight: 700;
-                                            letter-spacing: 0.5px;
-                                        }
-                                        if HomeData.spotlight-countdown != "": Label {
-                                            min-width: 0px;
-                                            text: "· " + HomeData.spotlight-countdown;
-                                            color: Palette.on-primary;
-                                            font-size: Type.label-small;
-                                            font-weight: 700;
-                                            horizontal-stretch: 1;
-                                        }
-                                    }
-                                    Label {
-                                        text: HomeData.spotlight-title;
-                                        color: Palette.on-primary;
-                                        font-size: Type.title-medium;
-                                        font-weight: 700;
-                                        wrap: word-wrap;
-                                    }
-                                    if HomeData.spotlight-meta != "": Label {
-                                        text: HomeData.spotlight-meta;
-                                        color: Palette.on-primary.with-alpha(0.9);
-                                        font-size: Type.body-small;
-                                        wrap: word-wrap;
-                                    }
+                                    text: HomeData.spotlight-kicker;
+                                    color: HomeData.spotlight-id != "" ? Palette.on-primary-container.with-alpha(0.8) : Palette.on-surface-variant;
+                                    font-size: Type.label-small;
+                                    font-weight: 700;
+                                    letter-spacing: 0.4px;
                                 }
-                                if HomeData.spotlight-id != "": Rectangle {
-                                    width: 18px;
-                                    Symbol { width: 18px; height: 18px; y: (parent.height - self.height) / 2; glyph: @image-url("../icons/right.svg"); ink: Palette.on-primary; }
+                                if HomeData.spotlight-countdown != "": Label {
+                                    min-width: 0px;
+                                    text: "· " + HomeData.spotlight-countdown;
+                                    color: HomeData.spotlight-id != "" ? Palette.on-primary-container : Palette.primary;
+                                    font-size: Type.label-small;
+                                    font-weight: 700;
+                                    horizontal-stretch: 1;
                                 }
                             }
+                            Label {
+                                text: HomeData.spotlight-title;
+                                color: HomeData.spotlight-id != "" ? Palette.on-primary-container : Palette.on-surface;
+                                font-size: Type.title-medium;
+                                font-weight: 700;
+                                wrap: word-wrap;
+                            }
+                            if HomeData.spotlight-meta != "": Label {
+                                text: HomeData.spotlight-meta;
+                                color: HomeData.spotlight-id != "" ? Palette.on-primary-container.with-alpha(0.85) : Palette.on-surface-variant;
+                                font-size: Type.body-small;
+                                wrap: word-wrap;
+                            }
+                        }
+                        if HomeData.spotlight-id != "": Rectangle {
+                            width: 18px;
+                            Symbol { width: 18px; height: 18px; y: (parent.height - self.height) / 2; glyph: @image-url("../icons/right.svg"); ink: Palette.on-primary-container; }
                         }
                     }
                 }
@@ -125,21 +123,23 @@ export component Home inherits SwipeGestureHandler {
                 spacing: 8px; padding-top: 10px; padding-bottom: Spacing.xl;
                 if HomeData.lunch-title != "": ActionArea {
                     min-height: lunch-card.min-height;
-                    border-radius: Shape.large;
-                    background: Palette.tertiary-container;
-                    ink: Palette.on-tertiary-container;
+                    border-radius: Shape.medium;
+                    background: Palette.surface-container-low;
+                    border-width: 1px;
+                    border-color: Palette.outline-variant.with-alpha(0.35);
+                    ink: Palette.on-surface;
                     description: Tr.text("today-lunch") + " · " + HomeData.lunch-title;
                     activated => { Backend.navigate("menus"); }
                     lunch-card := HorizontalLayout {
-                        padding: 14px;
+                        padding: 12px;
                         spacing: 12px;
                         Rectangle {
-                            width: 40px;
+                            width: 36px;
                             Rectangle {
-                                width: 40px; height: 40px; y: (parent.height - self.height) / 2;
-                                border-radius: Shape.medium;
-                                background: Palette.on-tertiary-container.with-alpha(0.12);
-                                Symbol { width: 22px; height: 22px; x: 9px; y: 9px; glyph: @image-url("../icons/food.svg"); ink: Palette.on-tertiary-container; }
+                                width: 36px; height: 36px; y: (parent.height - self.height) / 2;
+                                border-radius: Shape.full;
+                                background: Palette.surface-container-high;
+                                Symbol { width: 18px; height: 18px; x: 9px; y: 9px; glyph: @image-url("../icons/food.svg"); ink: Palette.on-surface-variant; }
                             }
                         }
                         VerticalLayout {
@@ -147,9 +147,9 @@ export component Home inherits SwipeGestureHandler {
                             alignment: center;
                             spacing: 2px;
                             min-width: 0px;
-                            Label { text: Tr.text("today-lunch"); color: Palette.on-tertiary-container.with-alpha(0.85); font-size: Type.label-small; font-weight: 700; }
-                            Label { text: HomeData.lunch-title; color: Palette.on-tertiary-container; font-size: Type.body-large; font-weight: 600; wrap: word-wrap; }
-                            if HomeData.lunch-meta != "": Label { text: HomeData.lunch-meta; color: Palette.on-tertiary-container.with-alpha(0.85); font-size: Type.body-small; wrap: word-wrap; }
+                            Label { text: Tr.text("today-lunch"); color: Palette.on-surface-variant; font-size: Type.label-small; font-weight: 600; }
+                            Label { text: HomeData.lunch-title; color: Palette.on-surface; font-size: Type.body-medium; font-weight: 600; wrap: word-wrap; }
+                            if HomeData.lunch-meta != "": Label { text: HomeData.lunch-meta; color: Palette.on-surface-variant; font-size: Type.body-small; wrap: word-wrap; }
                         }
                         if HomeData.lunch-tag != "": VerticalLayout {
                             alignment: center;

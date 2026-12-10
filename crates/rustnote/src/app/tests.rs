@@ -1199,6 +1199,7 @@ fn grade_details_keep_special_marks_and_omit_unpublished_statistics() {
     let detail = view::grade_detail(
         &school.grades[1].subjects[0],
         &school.grades[1],
+        false,
         "",
         "20",
         "1",
@@ -1228,6 +1229,7 @@ fn grade_details_keep_special_marks_and_omit_unpublished_statistics() {
         view::grade_detail(
             &school.grades[1].subjects[0],
             &school.grades[1],
+            false,
             "",
             "20",
             "1"
@@ -1240,6 +1242,7 @@ fn grade_details_keep_special_marks_and_omit_unpublished_statistics() {
         view::grade_detail(
             &school.grades[1].subjects[0],
             &school.grades[1],
+            false,
             "",
             "20",
             "1"
@@ -1284,7 +1287,7 @@ fn grade_simulator_computes_weighted_subject_and_overall_averages() {
     assert!(huge_subj.is_empty());
 
     // Chart scale labels are populated when a subject has >= 2 dated numeric grades.
-    let detail = view::grade_detail(subject, period, "18", "20", "1");
+    let detail = view::grade_detail(subject, period, true, "18", "20", "1");
     assert!(detail.sim_enabled);
     assert!(!detail.chart_max.is_empty());
     assert!(!detail.chart_mid.is_empty());

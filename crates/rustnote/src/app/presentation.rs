@@ -361,6 +361,7 @@ pub fn home(ui: &App, state: &State, data: &SchoolData) {
     home.set_grades(list(latest.into_iter().take(4).map(
         |(subject, period, grade)| Entry {
             value: grade_mark(grade),
+            accent_only: true,
             tint: theme::subject_tint(subject.subject.color),
             meta: joined([
                 grade.date.map_or_else(SharedString::default, date),
@@ -626,23 +627,6 @@ pub(super) fn day_schedule_summary(lessons: &[&Lesson], grid: &Timetable) -> Sha
 }
 
 fn lesson_rows(items: &[&Lesson], grid: &Timetable, now: NaiveDateTime) -> Vec<Entry> {
-    let any_active = items.iter().any(|item| {
-        item.status != LessonStatus::Cancelled
-            && item.starts <= now
-            && timetable::lesson_end(item, grid).is_some_and(|end| now < end)
-    });
-    let next_id = if any_active {
-        None
-    } else {
-        items
-            .iter()
-            .find(|item| {
-                item.starts.date() == now.date()
-                    && item.status != LessonStatus::Cancelled
-                    && item.starts > now
-            })
-            .map(|item| item.id.as_str())
-    };
     let mut prev_end: Option<NaiveDateTime> = None;
     let mut result = Vec::with_capacity(items.len());
     for item in items {
@@ -670,15 +654,12 @@ fn lesson_rows(items: &[&Lesson], grid: &Timetable, now: NaiveDateTime) -> Vec<E
             && item.status != LessonStatus::Cancelled;
         let past = item.starts.date() == now.date()
             && end.map_or(item.starts < now, |finish| finish <= now);
-        let is_next = next_id == Some(item.id.as_str());
         let tag = if current {
             t("in-progress")
         } else if let Some(label) = &item.status_label {
             label.as_str().into()
         } else if item.status != LessonStatus::Scheduled {
             t(lesson_key(item.status))
-        } else if is_next {
-            t("next-up")
         } else {
             SharedString::default()
         };
@@ -873,8 +854,6 @@ fn homework_row(item: &Homework, today: NaiveDate, pending: Option<bool>) -> Ent
         meta: attachments,
         tag: if pending.is_some() {
             t("write-pending")
-        } else if item.done {
-            t("done")
         } else {
             SharedString::default()
         },
@@ -1012,22 +991,6 @@ fn statistic(key: &str, value: Option<f32>) -> SharedString {
         .map_or_else(SharedString::default, |value| {
             args(key, &[("value", &decimal(value))])
         })
-}
-
-fn average_statistic(key: &str, value: Option<f32>) -> SharedString {
-    value
-        .filter(|value| value.is_finite())
-        .map_or_else(SharedString::default, |value| {
-            args(key, &[("value", &average_number(value))])
-        })
-}
-
-fn stats(average: &Average, coefficient: Option<f32>) -> SharedString {
-    joined([
-        average_statistic("mark-minimum", average.min),
-        average_statistic("mark-maximum", average.max),
-        statistic("grade-weight", coefficient),
-    ])
 }
 
 fn delta(value: f32) -> SharedString {
@@ -1198,6 +1161,7 @@ pub(super) fn simulate_grades(
 pub fn grade_detail(
     item: &SubjectGrades,
     period_grades: &Grades,
+    sim_open: bool,
     sim_score: &str,
     sim_out_of: &str,
     sim_weight: &str,
@@ -1282,6 +1246,7 @@ pub fn grade_detail(
         chart_mid,
         chart_min,
         sim_enabled,
+        sim_open,
         sim_score: sim_score.into(),
         sim_out_of: sim_out_of.into(),
         sim_weight: sim_weight.into(),
@@ -1803,6 +1768,7 @@ pub fn page(ui: &App, state: &State, data: &SchoolData) {
                             label,
                             Entry {
                                 value: grade_mark(grade),
+                                accent_only: true,
                                 meta: joined([
                                     class_mark(grade.class_average, grade.out_of),
                                     statistic("grade-weight", grade.coefficient),
@@ -1848,14 +1814,7 @@ pub fn page(ui: &App, state: &State, data: &SchoolData) {
                                     .average
                                     .change
                                     .map_or_else(|| vs_class(&item.average), delta),
-                                meta: joined([
-                                    stats(&item.average, item.coefficient),
-                                    if !item.grades.is_empty() {
-                                        count("grade-count", item.grades.len())
-                                    } else {
-                                        SharedString::default()
-                                    },
-                                ]),
+                                accent_only: true,
                                 has_bar,
                                 bar,
                                 bar_marker,
@@ -1864,7 +1823,14 @@ pub fn page(ui: &App, state: &State, data: &SchoolData) {
                                     &format!("{period}/{}", item.subject.id),
                                     "grades",
                                     &item.subject.name,
-                                    class_mark(item.average.class, item.average.scale),
+                                    joined([
+                                        class_mark(item.average.class, item.average.scale),
+                                        if !item.grades.is_empty() {
+                                            count("grade-count", item.grades.len())
+                                        } else {
+                                            SharedString::default()
+                                        },
+                                    ]),
                                 )
                             }
                         })

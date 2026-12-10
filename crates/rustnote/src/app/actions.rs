@@ -33,6 +33,7 @@ impl State {
         self.detail = None;
         self.draft = None;
         self.compose_error = None;
+        self.sim_open = false;
         self.sim_score.clear();
         self.sim_out_of = "20".into();
         self.sim_weight = "1".into();
@@ -115,6 +116,8 @@ impl State {
             self.destination = destination.into();
             self.filter = 0;
             self.query.clear();
+            self.search_open = false;
+            ui.global::<Session>().set_search_open(false);
             self.restore_scroll(ui, 0.0);
         }
         self.activate_reads(ui);
@@ -439,6 +442,7 @@ impl State {
                 Some(view::grade_detail(
                     subject_grades,
                     period_grades,
+                    self.sim_open,
                     &self.sim_score,
                     &self.sim_out_of,
                     &self.sim_weight,
@@ -1942,12 +1946,24 @@ impl State {
                     self.restore_scroll(ui, 0.0);
                 }
             }
+            "toggle-search" => {
+                self.search_open = !self.search_open;
+                if !self.search_open {
+                    self.query.clear();
+                    session.set_query(SharedString::default());
+                }
+                session.set_search_open(self.search_open);
+            }
+            "toggle-sim" => {
+                self.sim_open = !self.sim_open;
+            }
             "sim-reset" => {
                 self.sim_score.clear();
                 self.sim_out_of = "20".into();
                 self.sim_weight = "1".into();
             }
             "sim-preset" => {
+                self.sim_open = true;
                 self.sim_score = id.into();
                 if self.sim_out_of.trim().is_empty() {
                     self.sim_out_of = "20".into();

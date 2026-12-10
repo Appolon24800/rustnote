@@ -29,7 +29,7 @@ export component Records inherits SwipeGestureHandler {
         Label { text: PageData.week-range; horizontal-stretch: 1; wrap: word-wrap; horizontal-alignment: center; }
         IconButton { glyph: @image-url("../icons/right.svg"); description: Tr.text("next-week"); activated => { Backend.step(1); } }
     }
-    if PageData.search-hint != "": Field {
+    if PageData.search-hint != "" && Session.search-open: Field {
         hint: PageData.search-hint; text: Session.query;
         changed(value) => { Backend.edit("query", value); }
     }
@@ -83,21 +83,21 @@ export component Records inherits SwipeGestureHandler {
                     padding-bottom: 10px;
                     Rectangle {
                         vertical-stretch: 0;
-                        min-height: max(PageData.summary-value == "" ? 76px : 118px, summary-content.min-height);
-                        border-radius: Shape.extra-large;
-                        background: Session.destination == "menus" ? Palette.tertiary-container : Palette.primary-container;
+                        min-height: max(PageData.summary-value == "" ? 64px : 104px, summary-content.min-height);
+                        border-radius: Shape.large;
+                        background: Palette.surface-container;
                         summary-content := HorizontalLayout {
                             padding: 16px; spacing: 8px;
                             VerticalLayout {
                                 horizontal-stretch: 1;
-                                alignment: center; spacing: 5px;
-                                Label { text: PageData.summary; color: Session.destination == "menus" ? Palette.on-tertiary-container : Palette.on-primary-container; font-size: Type.title-medium; font-weight: 700; wrap: word-wrap; overflow: clip; }
-                                if PageData.summary-value != "": Label { text: PageData.summary-value; color: Session.destination == "menus" ? Palette.on-tertiary-container : Palette.on-primary-container; font-size: Type.display-small; font-weight: 700; }
+                                alignment: center; spacing: 4px;
+                                Label { text: PageData.summary; color: Palette.on-surface; font-size: Type.title-small; font-weight: 600; wrap: word-wrap; overflow: clip; }
+                                if PageData.summary-value != "": Label { text: PageData.summary-value; color: Palette.primary; font-size: Type.headline-large; font-weight: 700; }
                                 if PageData.levels.length > 0: LevelBar { levels: PageData.levels; }
                                 if PageData.progress >= 0: Rectangle {
-                                    height: 7px;
+                                    height: 5px;
                                     border-radius: Shape.full;
-                                    background: Palette.on-primary-container.with-alpha(0.18);
+                                    background: Palette.surface-container-highest;
                                     clip: true;
                                     Rectangle {
                                         x: 0px;
@@ -108,7 +108,7 @@ export component Records inherits SwipeGestureHandler {
                                         background: Palette.primary;
                                     }
                                 }
-                                if PageData.summary-meta != "": Label { text: PageData.summary-meta; color: Session.destination == "menus" ? Palette.on-tertiary-container : Palette.on-primary-container; font-size: Type.body-medium; wrap: word-wrap; }
+                                if PageData.summary-meta != "": Label { text: PageData.summary-meta; color: Palette.on-surface-variant; font-size: Type.body-small; wrap: word-wrap; }
                             }
                             if PageData.summary-tag != "": VerticalLayout { alignment: center; Badge { label: PageData.summary-tag; } }
                         }

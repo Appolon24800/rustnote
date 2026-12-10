@@ -4,7 +4,7 @@ export struct Day { label: string, number: string, today: bool, has-events: bool
 export struct Entry {
     id: string, group: string, title: string, subtitle: string, meta: string,
     value: string, secondary-value: string, tag: string, gap-label: string,
-    has-bar: bool, bar: float, bar-marker: float,
+    accent-only: bool, has-bar: bool, bar: float, bar-marker: float,
     icon: image, tint: color, highlighted: bool, critical: bool, dimmed: bool, checked: bool, levels: [int], toggle: bool, pending: bool,
     locked: bool,
     bubble: bool, outgoing: bool,
@@ -23,7 +23,7 @@ export struct Detail {
     symbol: image, tint: color, action: string, checked: bool, pending: bool, rows: [Entry],
     loading: bool, status: string, retry: bool,
     points: [Point], chart-max: string, chart-mid: string, chart-min: string,
-    sim-enabled: bool, sim-score: string, sim-out-of: string, sim-weight: string, sim-subject: string, sim-overall: string,
+    sim-enabled: bool, sim-open: bool, sim-score: string, sim-out-of: string, sim-weight: string, sim-subject: string, sim-overall: string,
     attachments: [Entry],
 }
 
@@ -103,6 +103,7 @@ export global Session {
     in-out property <string> password;
     in-out property <bool> remember;
     in-out property <string> query;
+    in-out property <bool> search-open;
     in-out property <string> school-query;
     in-out property <string> recipient;
     in-out property <bool> replying;
