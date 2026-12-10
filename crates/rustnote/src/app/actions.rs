@@ -33,6 +33,9 @@ impl State {
         self.detail = None;
         self.draft = None;
         self.compose_error = None;
+        self.sim_score.clear();
+        self.sim_out_of = "20".into();
+        self.sim_weight = "1".into();
         let session = ui.global::<Session>();
         session.set_file_loading(false);
         session.set_detail_page(DetailKind::None);
@@ -184,6 +187,7 @@ impl State {
             }
             "news" | "attendance" => self.filter = index.min(3),
             "homework" | "messages" => self.filter = index.min(2),
+            "grades" => self.filter = index.min(1),
             _ => {}
         }
         self.render(ui);
@@ -338,6 +342,7 @@ impl State {
         }
         self.navigate(ui, &page, false);
         self.filter = filter.min(match page.as_str() {
+            "grades" => 1,
             "homework" | "messages" => 2,
             "attendance" | "news" => 3,
             _ => 0,
@@ -425,11 +430,18 @@ impl State {
                 view::homework_detail(row, pending.copied(), can_write)
             }),
             "grade" => id.split_once('/').and_then(|(period, subject)| {
-                data.grades
+                let period_grades = data.grades.iter().find(|row| row.period_id == period)?;
+                let subject_grades = period_grades
+                    .subjects
                     .iter()
-                    .find(|row| row.period_id == period)
-                    .and_then(|row| row.subjects.iter().find(|row| row.subject.id == subject))
-                    .map(view::grade_detail)
+                    .find(|row| row.subject.id == subject)?;
+                Some(view::grade_detail(
+                    subject_grades,
+                    period_grades,
+                    &self.sim_score,
+                    &self.sim_out_of,
+                    &self.sim_weight,
+                ))
             }),
             "skills" => {
                 let (period, subject) = id.split_once('/')?;
@@ -1528,6 +1540,18 @@ impl State {
                 session.set_address(value.into());
             }
             "qr-code" => self.qr_code = value.into(),
+            "sim-score" => {
+                self.sim_score = value.into();
+                self.reproject_overlays(ui);
+            }
+            "sim-out-of" => {
+                self.sim_out_of = value.into();
+                self.reproject_overlays(ui);
+            }
+            "sim-weight" => {
+                self.sim_weight = value.into();
+                self.reproject_overlays(ui);
+            }
             "subject" | "message" => {
                 if let Some(draft) = &mut self.draft {
                     if key == "subject" && !matches!(draft.target, Some(MessageTarget::Reply(_))) {
@@ -1888,6 +1912,30 @@ impl State {
             "week-today" => {
                 self.reset_calendar();
                 self.activate_reads(ui);
+            }
+            "step-day" if self.destination == "timetable" => {
+                let delta = id.parse::<i32>().unwrap_or(0);
+                if delta != 0 {
+                    let next = self.day as i32 + delta;
+                    let max_day = if self.day > 4 { 6 } else { 4 };
+                    if next < 0 {
+                        self.week = self.week.saturating_sub(1).clamp(-130, 130);
+                        self.day = 4;
+                        self.activate_reads(ui);
+                    } else if next > max_day {
+                        self.week = self.week.saturating_add(1).clamp(-130, 130);
+                        self.day = 0;
+                        self.activate_reads(ui);
+                    } else {
+                        self.day = next as usize;
+                    }
+                    self.restore_scroll(ui, 0.0);
+                }
+            }
+            "sim-reset" => {
+                self.sim_score.clear();
+                self.sim_out_of = "20".into();
+                self.sim_weight = "1".into();
             }
             "reset-filter" => {
                 self.filter = 0;

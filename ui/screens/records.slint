@@ -4,12 +4,18 @@ import { Palette, Shape, Spacing, Type } from "../m3/tokens.slint";
 import { Badge, Chip, EmptyState, FloatingButton, GroupedRow, IconButton, Label, LevelBar, WeekDay } from "../m3/components.slint";
 import { Field } from "./forms.slint";
 
-export component Records inherits VerticalLayout {
+export component Records inherits SwipeGestureHandler {
+    property <bool> compose-available: Session.destination == "messages" && Session.can-send;
+    property <bool> has-summary: PageData.summary != "";
+    handle-swipe-down: Session.scroll-offset <= 1;
+    swiped => {
+        if self.current-position.y - self.pressed-position.y > 55px { Backend.refresh(); }
+    }
+    VerticalLayout {
     padding: Spacing.l;
     padding-top: 6px;
     padding-bottom: 0px;
     spacing: 8px;
-    property <bool> compose-available: Session.destination == "messages" && Session.can-send;
     if PageData.description != "": Label {
         text: PageData.description;
         wrap: word-wrap;
@@ -65,42 +71,66 @@ export component Records inherits VerticalLayout {
             activated => { Backend.select(index); }
         }
     }
-    if PageData.summary != "": Rectangle {
-        // The list below takes the height the page has to spare.
-        vertical-stretch: 0;
-        min-height: max(PageData.summary-value == "" ? 84px : 136px, summary-content.min-height);
-        border-radius: Shape.extra-large;
-        background: Session.destination == "menus" ? Palette.tertiary-container : Palette.primary-container;
-        summary-content := HorizontalLayout {
-            padding: 16px; spacing: 8px;
-            VerticalLayout {
-                horizontal-stretch: 1;
-                alignment: center; spacing: 5px;
-                Label { text: PageData.summary; color: Session.destination == "menus" ? Palette.on-tertiary-container : Palette.on-primary-container; font-size: Type.title-medium; font-weight: 700; wrap: word-wrap; overflow: clip; }
-                if PageData.summary-value != "": Label { text: PageData.summary-value; color: Session.destination == "menus" ? Palette.on-tertiary-container : Palette.on-primary-container; font-size: Type.display-small; font-weight: 700; }
-                if PageData.levels.length > 0: LevelBar { levels: PageData.levels; }
-                if PageData.summary-meta != "": Label { text: PageData.summary-meta; color: Session.destination == "menus" ? Palette.on-tertiary-container : Palette.on-primary-container; font-size: Type.body-medium; wrap: word-wrap; }
-            }
-            if PageData.summary-tag != "": VerticalLayout { alignment: center; Badge { label: PageData.summary-tag; } }
-        }
-    }
     Rectangle {
         vertical-stretch: 1;
-        if PageData.rows.length > 0: ListView {
+        if PageData.rows.length > 0 || root.has-summary: ListView {
             vertical-scrollbar-policy: always-off;
             content-y: -min(Session.scroll-offset * 1px, max(0px, self.content-height - self.height));
             scrolled => { Backend.scroll(-self.content-y / 1px); }
-            for index in PageData.rows.length + (root.compose-available ? 1 : 0): VerticalLayout {
-                if index < PageData.rows.length: GroupedRow {
-                    item: PageData.rows[index];
+            for index in (root.has-summary ? 1 : 0) + max(1, PageData.rows.length) + (root.compose-available ? 1 : 0): VerticalLayout {
+                property <int> row-index: index - (root.has-summary ? 1 : 0);
+                if root.has-summary && index == 0: VerticalLayout {
+                    padding-bottom: 10px;
+                    Rectangle {
+                        vertical-stretch: 0;
+                        min-height: max(PageData.summary-value == "" ? 76px : 118px, summary-content.min-height);
+                        border-radius: Shape.extra-large;
+                        background: Session.destination == "menus" ? Palette.tertiary-container : Palette.primary-container;
+                        summary-content := HorizontalLayout {
+                            padding: 16px; spacing: 8px;
+                            VerticalLayout {
+                                horizontal-stretch: 1;
+                                alignment: center; spacing: 5px;
+                                Label { text: PageData.summary; color: Session.destination == "menus" ? Palette.on-tertiary-container : Palette.on-primary-container; font-size: Type.title-medium; font-weight: 700; wrap: word-wrap; overflow: clip; }
+                                if PageData.summary-value != "": Label { text: PageData.summary-value; color: Session.destination == "menus" ? Palette.on-tertiary-container : Palette.on-primary-container; font-size: Type.display-small; font-weight: 700; }
+                                if PageData.levels.length > 0: LevelBar { levels: PageData.levels; }
+                                if PageData.progress >= 0: Rectangle {
+                                    height: 7px;
+                                    border-radius: Shape.full;
+                                    background: Palette.on-primary-container.with-alpha(0.18);
+                                    clip: true;
+                                    Rectangle {
+                                        x: 0px;
+                                        y: 0px;
+                                        width: parent.width * clamp(PageData.progress, 0, 1);
+                                        height: parent.height;
+                                        border-radius: Shape.full;
+                                        background: Palette.primary;
+                                    }
+                                }
+                                if PageData.summary-meta != "": Label { text: PageData.summary-meta; color: Session.destination == "menus" ? Palette.on-tertiary-container : Palette.on-primary-container; font-size: Type.body-medium; wrap: word-wrap; }
+                            }
+                            if PageData.summary-tag != "": VerticalLayout { alignment: center; Badge { label: PageData.summary-tag; } }
+                        }
+                    }
+                }
+                if PageData.rows.length == 0 && row-index == 0: EmptyState {
+                    title: Tr.text("empty-title");
+                    description: PageData.empty-description;
+                    glyph: PageData.empty-icon;
+                    action-label: PageData.can-reset ? Tr.text("reset-filter") : "";
+                    activated => { Backend.action("reset-filter", ""); }
+                }
+                if PageData.rows.length > 0 && row-index >= 0 && row-index < PageData.rows.length: GroupedRow {
+                    item: PageData.rows[row-index];
                     checkable: Session.destination == "homework" && Session.can-mark-homework;
                     opened(id) => { Backend.action("row", id); }
                     toggled(id) => { Backend.action("toggle-homework", id); }
                 }
-                if index == PageData.rows.length: Rectangle { height: 80px; }
+                if row-index == max(1, PageData.rows.length): Rectangle { height: 80px; }
             }
         }
-        if PageData.rows.length == 0: EmptyState {
+        if PageData.rows.length == 0 && !root.has-summary: EmptyState {
             title: Tr.text("empty-title");
             description: PageData.empty-description;
             glyph: PageData.empty-icon;
@@ -115,5 +145,6 @@ export component Records inherits VerticalLayout {
             description: Tr.text("new-message");
             activated => { Backend.action("compose", ""); }
         }
+    }
     }
 }

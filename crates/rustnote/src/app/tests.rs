@@ -1196,7 +1196,13 @@ fn grade_details_keep_special_marks_and_omit_unpublished_statistics() {
             ..template.clone()
         })
         .collect();
-    let detail = view::grade_detail(subject);
+    let detail = view::grade_detail(
+        &school.grades[1].subjects[0],
+        &school.grades[1],
+        "",
+        "20",
+        "1",
+    );
     assert!(detail.summary.is_empty());
     assert_eq!(detail.points.row_count(), 0);
     for (_, key) in cases {
@@ -1211,7 +1217,7 @@ fn grade_details_keep_special_marks_and_omit_unpublished_statistics() {
 
     // Averages format consistently with two decimals in the active locale.
     let original = pronote_i18n::locale().id;
-    subject.average = Average {
+    school.grades[1].subjects[0].average = Average {
         student: Some(16.0),
         class: Some(14.0),
         scale: Some(20.0),
@@ -1219,14 +1225,72 @@ fn grade_details_keep_special_marks_and_omit_unpublished_statistics() {
     };
     assert!(pronote_i18n::set_locale("fr"));
     assert_eq!(
-        view::grade_detail(subject).summary,
+        view::grade_detail(
+            &school.grades[1].subjects[0],
+            &school.grades[1],
+            "",
+            "20",
+            "1"
+        )
+        .summary,
         "16,00 / 20 · Classe 14,00 / 20"
     );
     assert!(pronote_i18n::set_locale("en"));
     assert_eq!(
-        view::grade_detail(subject).summary,
+        view::grade_detail(
+            &school.grades[1].subjects[0],
+            &school.grades[1],
+            "",
+            "20",
+            "1"
+        )
+        .summary,
         "16.00 / 20 · Class 14.00 / 20"
     );
+    assert!(pronote_i18n::set_locale(original));
+}
+
+#[test]
+fn grade_simulator_computes_weighted_subject_and_overall_averages() {
+    let _locale = LOCALE
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner());
+    let original = pronote_i18n::locale().id;
+    assert!(pronote_i18n::set_locale("en"));
+
+    let scope = Scope {
+        account: "student".into(),
+        child: "lea".into(),
+    };
+    let school = mock::snapshot(&scope);
+    let period = &school.grades[1];
+    let subject = &period.subjects[0];
+
+    let (empty_subj, empty_overall) = view::simulate_grades(subject, period, "", "20", "1");
+    assert!(empty_subj.is_empty());
+    assert!(empty_overall.is_empty());
+
+    // Accepts comma decimals (e.g. "19,5") and produces both subject and overall projections.
+    let (sim_subj, sim_overall) = view::simulate_grades(subject, period, "19,5", "20", "2");
+    assert!(sim_subj.contains("Subject average:"));
+    assert!(sim_subj.contains("/ 20"));
+    assert!(sim_overall.contains("Overall average:"));
+    assert!(sim_overall.contains("/ 20"));
+
+    // Rejects negative or absurd scores.
+    let (bad_subj, _) = view::simulate_grades(subject, period, "-5", "20", "1");
+    assert!(bad_subj.is_empty());
+    let (huge_subj, _) = view::simulate_grades(subject, period, "100", "20", "1");
+    assert!(huge_subj.is_empty());
+
+    // Chart scale labels are populated when a subject has >= 2 dated numeric grades.
+    let detail = view::grade_detail(subject, period, "18", "20", "1");
+    assert!(detail.sim_enabled);
+    assert!(!detail.chart_max.is_empty());
+    assert!(!detail.chart_mid.is_empty());
+    assert!(!detail.chart_min.is_empty());
+    assert!(!detail.sim_subject.is_empty());
+
     assert!(pronote_i18n::set_locale(original));
 }
 

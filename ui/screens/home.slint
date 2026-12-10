@@ -1,7 +1,7 @@
 import { ListView } from "std-widgets.slint";
 import { Backend, Entry, HomeData, Session, Tr } from "../viewmodels.slint";
 import { Palette, Shape, Spacing, Type } from "../m3/tokens.slint";
-import { ActionArea, Badge, Button, ButtonStyle, Heading, IconButton, Label, RecordRow, Symbol } from "../m3/components.slint";
+import { ActionArea, Badge, Button, ButtonStyle, Heading, IconButton, Label, LessonCard, RecordRow, Symbol } from "../m3/components.slint";
 
 export component Home inherits SwipeGestureHandler {
     handle-swipe-down: contents.content-y >= 0px;
@@ -17,55 +17,91 @@ export component Home inherits SwipeGestureHandler {
             if row == 0: VerticalLayout {
                 padding-top: Spacing.s; padding-bottom: 10px;
                 Rectangle {
-                    min-height: max(186px, hero.min-height);
+                    min-height: max(164px, hero.min-height);
                     border-radius: Shape.extra-large;
                     background: @linear-gradient(112deg, Palette.primary 0%, Palette.primary 54%, Palette.primary.mix(Palette.tertiary, 29%) 100%);
                     clip: true;
                     Rectangle {
                         width: 204px; height: 204px; x: parent.width - 128px; y: -59px;
                         border-radius: Shape.full; border-width: 1px;
-                        border-color: Palette.on-primary.with-alpha(0.28);
+                        border-color: Palette.on-primary.with-alpha(0.24);
                     }
                     Rectangle {
                         width: 154px; height: 154px; x: parent.width - 91px; y: -45px;
                         border-radius: Shape.full; border-width: 1px;
-                        border-color: Palette.on-primary.with-alpha(0.28);
-                    }
-                    Rectangle {
-                        width: 130px; height: 130px; x: parent.width - 93px; y: 30px;
-                        border-radius: Shape.extra-large;
-                        background: Palette.on-primary.with-alpha(0.08);
-                    }
-                    if parent.width > 330px: Rectangle {
-                        width: 78px; height: 82px; x: parent.width - 85px; y: 41px;
-                        border-radius: Shape.large;
-                        background: Palette.on-primary.with-alpha(0.15);
-                        border-width: 1px; border-color: Palette.on-primary.with-alpha(0.24);
-                        Symbol { x: 16px; y: 14px; glyph: @image-url("../icons/calendar.svg"); ink: Palette.on-primary; width: 46px; height: 46px; }
+                        border-color: Palette.on-primary.with-alpha(0.24);
                     }
                     hero := VerticalLayout {
-                        padding: Spacing.xl;
-                        padding-right: parent.width > 330px ? 96px : Spacing.xl;
+                        padding: Spacing.l;
                         spacing: 8px;
-                        Label { text: HomeData.date; color: Palette.on-primary; font-size: Type.label-medium; font-weight: 600; letter-spacing: 0.6px; }
-                        Label { text: HomeData.greeting; color: Palette.on-primary; font-size: Type.headline-large; font-weight: 700; wrap: word-wrap; }
+                        Label { text: HomeData.date; color: Palette.on-primary.with-alpha(0.88); font-size: Type.label-medium; font-weight: 600; letter-spacing: 0.6px; }
+                        Label { text: HomeData.greeting; color: Palette.on-primary; font-size: Type.headline-medium; font-weight: 700; wrap: word-wrap; }
                         Label {
                             text: Session.establishment != "" && Session.class-name != "" ? Session.establishment + "  ·  " + Session.class-name : Session.establishment + Session.class-name;
-                            color: Palette.on-primary; font-size: Type.body-medium; wrap: word-wrap;
+                            color: Palette.on-primary.with-alpha(0.9); font-size: Type.body-medium; wrap: word-wrap;
                         }
-                        Rectangle { min-height: 4px; vertical-stretch: 1; }
-                        if HomeData.show-timetable: HorizontalLayout {
-                            alignment: start;
-                            ActionArea {
-                                min-height: 48px; min-width: 160px; border-radius: Shape.full;
-                                background: Palette.on-primary.with-alpha(0.14);
-                                ink: Palette.on-primary;
-                                description: Tr.text("view-timetable");
-                                activated => { Backend.navigate("timetable"); }
-                                HorizontalLayout {
-                                    padding-left: 16px; padding-right: 24px; spacing: 8px; alignment: center;
-                                    Rectangle { width: 18px; Symbol { x: 0; y: (parent.height - self.height)/2; width: 18px; height: 18px; glyph: @image-url("../icons/calendar.svg"); ink: Palette.on-primary; } }
-                                    Label { text: Tr.text("view-timetable"); font-size: Type.label-medium; font-weight: 700; color: Palette.on-primary; }
+                        if HomeData.spotlight-title != "": ActionArea {
+                            captures-origin: true;
+                            min-height: spotlight-body.min-height;
+                            border-radius: Shape.large;
+                            background: Palette.on-primary.with-alpha(0.15);
+                            ink: Palette.on-primary;
+                            interactive: HomeData.spotlight-id != "";
+                            description: HomeData.spotlight-kicker + " · " + HomeData.spotlight-title + " · " + HomeData.spotlight-meta;
+                            activated => {
+                                if HomeData.spotlight-id != "" { Backend.action("lesson", HomeData.spotlight-id); }
+                            }
+                            spotlight-body := HorizontalLayout {
+                                padding: 12px;
+                                spacing: 10px;
+                                if HomeData.spotlight-tint.alpha > 0: Rectangle {
+                                    width: 4px;
+                                    Rectangle {
+                                        x: 0px; y: 2px; width: 4px; height: max(24px, parent.height - 4px);
+                                        border-radius: Shape.full;
+                                        background: Palette.on-primary;
+                                    }
+                                }
+                                VerticalLayout {
+                                    horizontal-stretch: 1;
+                                    spacing: 2px;
+                                    min-width: 0px;
+                                    HorizontalLayout {
+                                        spacing: 8px;
+                                        Label {
+                                            min-width: 0px;
+                                            text: HomeData.spotlight-kicker;
+                                            color: Palette.on-primary.with-alpha(0.88);
+                                            font-size: Type.label-small;
+                                            font-weight: 700;
+                                            letter-spacing: 0.5px;
+                                        }
+                                        if HomeData.spotlight-countdown != "": Label {
+                                            min-width: 0px;
+                                            text: "· " + HomeData.spotlight-countdown;
+                                            color: Palette.on-primary;
+                                            font-size: Type.label-small;
+                                            font-weight: 700;
+                                            horizontal-stretch: 1;
+                                        }
+                                    }
+                                    Label {
+                                        text: HomeData.spotlight-title;
+                                        color: Palette.on-primary;
+                                        font-size: Type.title-medium;
+                                        font-weight: 700;
+                                        wrap: word-wrap;
+                                    }
+                                    if HomeData.spotlight-meta != "": Label {
+                                        text: HomeData.spotlight-meta;
+                                        color: Palette.on-primary.with-alpha(0.9);
+                                        font-size: Type.body-small;
+                                        wrap: word-wrap;
+                                    }
+                                }
+                                if HomeData.spotlight-id != "": Rectangle {
+                                    width: 18px;
+                                    Symbol { width: 18px; height: 18px; y: (parent.height - self.height) / 2; glyph: @image-url("../icons/right.svg"); ink: Palette.on-primary; }
                                 }
                             }
                         }
@@ -78,62 +114,24 @@ export component Home inherits SwipeGestureHandler {
                     text: HomeData.lessons-hint; wrap: word-wrap; color: Palette.on-surface-variant;
                 }
             }
-            if row >= 2 && row < HomeData.lessons.length + 2: Rectangle {
-                min-height: lesson.min-height;
-                border-radius: Shape.medium;
-                background: Palette.surface-container-low;
-                lesson := ActionArea {
-                        captures-origin: true;
-                    property <int> index: row - 2;
-                    property <Entry> item: HomeData.lessons[index];
-                    property <bool> wrap-row: Type.scale > 1.15 || root.width < 370px;
-                    // Two lines at 16 and 14 in a row of 72, as Material 3 sets a list item.
-                    min-height: max(72px, lesson-text.min-height + 16px);
-                    border-radius: Shape.medium;
-                    background: item.highlighted ? Palette.primary-container : transparent;
-                    ink: item.highlighted ? Palette.on-primary-container : Palette.on-surface;
-                    description: item.title + " " + item.subtitle + " " + item.tag;
-                    activated => { Backend.action("lesson", item.id); }
-                    HorizontalLayout {
-                        padding-left: 16px; padding-right: 16px; spacing: 12px;
-                        Label { min-width: 44px * Type.scale; text: item.value; color: item.highlighted ? Palette.on-primary-container : Palette.on-surface-variant; font-size: Type.label-medium; font-weight: 700; }
-                        // The timeline goes on a narrow screen: the text needs the room.
-                        Rectangle {
-                            width: 11px;
-                            visible: root.width >= 360px;
-                            Rectangle {
-                                x: 5px; y: index == 0 ? parent.height / 2 : 0px; width: 1px;
-                                height: index == 0 || index == HomeData.lessons.length - 1 ? parent.height / 2 : parent.height;
-                                visible: HomeData.lessons.length > 1;
-                                background: Palette.outline-variant;
-                            }
-                            Rectangle { x: 2px; y: (parent.height - self.height) / 2; width: 7px; height: 7px; border-radius: Shape.full; background: item.critical ? Palette.outline : item.tint; }
-                        }
-                        lesson-text := VerticalLayout {
-                            horizontal-stretch: 1; alignment: center; spacing: 2px;
-                            // The text takes what the row has left, so that the largest text
-                            // on the narrowest screen does not push the row past the page.
-                            min-width: 0px;
-                            Label { text: item.title; color: item.highlighted ? Palette.on-primary-container : item.critical ? Palette.on-surface-variant : Palette.on-surface; font-size: Type.body-large; font-weight: 600; wrap: wrap-row ? word-wrap : no-wrap; overflow: wrap-row ? clip : elide; }
-                            Label { text: item.subtitle; color: item.highlighted ? Palette.on-primary-container : Palette.on-surface-variant; font-size: Type.body-medium; wrap: wrap-row ? word-wrap : no-wrap; overflow: wrap-row ? clip : elide; }
-                            if wrap-row && item.tag != "": Label {
-                                text: item.tag; color: item.critical ? Palette.error : item.highlighted ? Palette.on-primary-container : Palette.primary;
-                                font-size: Type.label-medium; font-weight: 600; wrap: word-wrap;
-                            }
-                        }
-                        if !wrap-row && item.tag != "": VerticalLayout { alignment: center; Badge { label: item.tag; critical: item.critical; } }
-                    }
+            if row >= 2 && row < HomeData.lessons.length + 2: VerticalLayout {
+                padding-bottom: 6px;
+                LessonCard {
+                    item: HomeData.lessons[row - 2];
+                    opened(id) => { Backend.action("lesson", id); }
                 }
             }
             if row == HomeData.lessons.length + 2: VerticalLayout {
-                spacing: 10px; padding-top: 10px; padding-bottom: Spacing.xl;
+                spacing: 8px; padding-top: 10px; padding-bottom: Spacing.xl;
                 if HomeData.show-homework: Heading { title: Tr.text("next-homework"); action-label: Tr.text("see-all"); activated => { Backend.navigate("homework"); } }
                 if HomeData.show-homework && HomeData.homework.length == 0: Label {
                     text: HomeData.homework-hint; wrap: word-wrap; color: Palette.on-surface-variant;
                 }
                 for item in HomeData.homework: RecordRow {
                     item: item;
+                    checkable: Session.can-mark-homework;
                     opened(id) => { Backend.action("homework", id); }
+                    toggled(id) => { Backend.action("toggle-homework", id); }
                 }
                 if HomeData.show-grades: Heading { title: Tr.text("latest-grades"); action-label: Tr.text("see-all"); activated => { Backend.navigate("grades"); } }
                 if HomeData.show-grades && HomeData.grades.length == 0: Label {
@@ -148,7 +146,6 @@ export component Home inherits SwipeGestureHandler {
                     item: item;
                     opened(id) => { Backend.navigate(id); }
                 }
-                Button { label: Tr.text("refresh"); style: ButtonStyle.text; has-icon: true; glyph: @image-url("../icons/refresh.svg"); activated => { Backend.refresh(); } }
             }
         }
     }

@@ -373,3 +373,32 @@ setup-finding-spaces = Recherche des espaces
 setup-hint-finding-spaces = Rustnote vérifie les espaces proposés à cette adresse.
 notification-categories = Catégories de notifications
 sync-minutes = { $count } min
+
+next-up = Prochain cours
+ends-in = Fin dans { $duration }
+starts-in = Dans { $duration }
+day-finished = Journée terminée
+duration-hours-minutes = { $hours } h { $minutes }
+duration-hours = { $hours } h
+duration-minutes = { $minutes } min
+free-period = Pause · { $duration }
+filter-with-count = { $label } ({ $count })
+attachment-count = { $plural ->
+    [one] { $count } pièce jointe
+   *[other] { $count } pièces jointes
+    }
+by-subject = Par matière
+recent-grades = Dernières notes
+vs-class = { $value } vs classe
+grade-count = { $plural ->
+    [one] { $count } note
+   *[other] { $count } notes
+    }
+simulate-grade = Simuler une note
+simulate-hint = Testez l'impact d'une note sur votre moyenne.
+sim-score = Note
+sim-out-of = Sur
+sim-weight = Coeff.
+sim-subject-result = Moyenne matière : { $value } ({ $delta })
+sim-overall-result = Moyenne générale : { $value } ({ $delta })
+sim-reset = Effacer

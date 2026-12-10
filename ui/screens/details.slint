@@ -1,6 +1,7 @@
 import { Backend, Detail, DetailKind, Entry, Session, Tr } from "../viewmodels.slint";
 import { Palette, Shape, Spacing, Type } from "../m3/tokens.slint";
 import { Badge, Button, ButtonStyle, Heading, Intro, Label, RecordRow, Symbol } from "../m3/components.slint";
+import { Field } from "./forms.slint";
 
 export component Details inherits Rectangle {
     min-width: 0px;
@@ -62,13 +63,20 @@ export component Details inherits Rectangle {
                 activated => { Backend.action("detail-primary", ""); }
             }
             if root.info.points.length > 1: Rectangle {
-                height: 158px; border-radius: Shape.large; background: Palette.surface-container-low;
-                Label { x: 12px; y: 4px; height: 30px; text: Tr.text("grade-trend"); font-size: Type.label-medium; font-weight: 700; }
+                height: 168px; border-radius: Shape.large; background: Palette.surface-container-low;
+                Label { x: 14px; y: 6px; height: 28px; text: Tr.text("grade-trend"); font-size: Type.label-medium; font-weight: 700; }
+                // Y-axis scale labels on the left of the trend plot.
+                if root.info.chart-max != "": Label { x: 8px; y: 36px; width: 28px; height: 16px; text: root.info.chart-max; font-size: Type.label-small; color: Palette.on-surface-variant; horizontal-alignment: right; }
+                if root.info.chart-mid != "": Label { x: 8px; y: 86px; width: 28px; height: 16px; text: root.info.chart-mid; font-size: Type.label-small; color: Palette.on-surface-variant; horizontal-alignment: right; }
+                if root.info.chart-min != "": Label { x: 8px; y: 136px; width: 28px; height: 16px; text: root.info.chart-min; font-size: Type.label-small; color: Palette.on-surface-variant; horizontal-alignment: right; }
                 Rectangle {
-                    x: 20px; y: 42px; width: parent.width - 40px; height: 100px;
+                    x: root.info.chart-max != "" ? 42px : 20px;
+                    y: 44px;
+                    width: parent.width - (root.info.chart-max != "" ? 58px : 40px);
+                    height: 100px;
                     for line in 3: Rectangle {
                         y: parent.height * line / 2; height: 1px;
-                        background: Palette.outline-variant;
+                        background: Palette.outline-variant.with-alpha(0.65);
                     }
                     for p[i] in root.info.points: Path {
                         fit: fill;
@@ -84,6 +92,73 @@ export component Details inherits Rectangle {
                         y: parent.height * p.y / 100 - self.height/2;
                         width: 8px; height: 8px; border-radius: Shape.full; background: Palette.primary;
                         Label { width: 34px; height: 14px; x: -13px; y: -17px; horizontal-alignment: center; text: p.label; font-size: Type.label-small; color: Palette.on-surface-variant; }
+                    }
+                }
+            }
+            if root.info.sim-enabled: Rectangle {
+                min-height: sim-box.min-height;
+                border-radius: Shape.large;
+                background: Palette.surface-container-low;
+                border-width: 1px;
+                border-color: Palette.outline-variant.with-alpha(0.5);
+                sim-box := VerticalLayout {
+                    padding: 14px;
+                    spacing: 8px;
+                    HorizontalLayout {
+                        spacing: 8px;
+                        Label { text: Tr.text("simulate-grade"); font-size: Type.title-small; font-weight: 700; color: Palette.primary; horizontal-stretch: 1; }
+                        if root.info.sim-score != "": Button {
+                            label: Tr.text("sim-reset");
+                            style: ButtonStyle.text;
+                            in-modal: root.in-modal;
+                            interactive: root.interactive;
+                            activated => { Backend.action("sim-reset", ""); }
+                        }
+                    }
+                    Label { text: Tr.text("simulate-hint"); font-size: Type.body-small; color: Palette.on-surface-variant; wrap: word-wrap; }
+                    HorizontalLayout {
+                        spacing: 8px;
+                        Field {
+                            horizontal-stretch: 1;
+                            min-width: 72px;
+                            hint: Tr.text("sim-score");
+                            text: root.info.sim-score;
+                            mode: InputType.decimal;
+                            in-modal: root.in-modal;
+                            interactive: root.interactive;
+                            changed(value) => { Backend.edit("sim-score", value); }
+                        }
+                        Field {
+                            horizontal-stretch: 1;
+                            min-width: 64px;
+                            hint: Tr.text("sim-out-of");
+                            text: root.info.sim-out-of;
+                            mode: InputType.decimal;
+                            in-modal: root.in-modal;
+                            interactive: root.interactive;
+                            changed(value) => { Backend.edit("sim-out-of", value); }
+                        }
+                        Field {
+                            horizontal-stretch: 1;
+                            min-width: 64px;
+                            hint: Tr.text("sim-weight");
+                            text: root.info.sim-weight;
+                            mode: InputType.decimal;
+                            in-modal: root.in-modal;
+                            interactive: root.interactive;
+                            changed(value) => { Backend.edit("sim-weight", value); }
+                        }
+                    }
+                    if root.info.sim-subject != "": Rectangle {
+                        min-height: sim-out.min-height;
+                        border-radius: Shape.medium;
+                        background: Palette.primary-container;
+                        sim-out := VerticalLayout {
+                            padding: 12px;
+                            spacing: 4px;
+                            Label { text: root.info.sim-subject; color: Palette.on-primary-container; font-size: Type.body-medium; font-weight: 700; wrap: word-wrap; }
+                            if root.info.sim-overall != "": Label { text: root.info.sim-overall; color: Palette.on-primary-container; font-size: Type.body-small; font-weight: 600; wrap: word-wrap; }
+                        }
                     }
                 }
             }

@@ -373,3 +373,32 @@ setup-finding-spaces = Ricerca delle aree di accesso
 setup-hint-finding-spaces = Rustnote verifica quali aree sono disponibili a questo indirizzo.
 notification-categories = Categorie di notifica
 sync-minutes = { $count } min
+
+next-up = Prossima lezione
+ends-in = Finisce tra { $duration }
+starts-in = Tra { $duration }
+day-finished = Lezioni terminate
+duration-hours-minutes = { $hours } h { $minutes }
+duration-hours = { $hours } h
+duration-minutes = { $minutes } min
+free-period = Pausa · { $duration }
+filter-with-count = { $label } ({ $count })
+attachment-count = { $plural ->
+    [one] { $count } allegato
+   *[other] { $count } allegati
+    }
+by-subject = Per materia
+recent-grades = Ultimi voti
+vs-class = { $value } vs classe
+grade-count = { $plural ->
+    [one] { $count } voto
+   *[other] { $count } voti
+    }
+simulate-grade = Simula un voto
+simulate-hint = Scopri come un nuovo voto cambia la tua media.
+sim-score = Voto
+sim-out-of = Su
+sim-weight = Peso
+sim-subject-result = Media materia: { $value } ({ $delta })
+sim-overall-result = Media generale: { $value } ({ $delta })
+sim-reset = Cancella

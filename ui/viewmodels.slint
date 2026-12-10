@@ -1,9 +1,10 @@
 // Display projections of the records in app/model.rs.
-export struct Choice { key: string, label: string, icon: image, badge: string }
-export struct Day { label: string, number: string, today: bool }
+export struct Choice { key: string, label: string, icon: image, badge: string, group: string }
+export struct Day { label: string, number: string, today: bool, has-events: bool, has-alert: bool }
 export struct Entry {
     id: string, group: string, title: string, subtitle: string, meta: string,
-    value: string, tag: string, icon: image, tint: color, highlighted: bool, critical: bool, checked: bool, levels: [int], toggle: bool, pending: bool,
+    value: string, secondary-value: string, tag: string, gap-label: string,
+    icon: image, tint: color, highlighted: bool, critical: bool, dimmed: bool, checked: bool, levels: [int], toggle: bool, pending: bool,
     locked: bool,
     bubble: bool, outgoing: bool,
 }
@@ -20,7 +21,9 @@ export struct Detail {
     kind: DetailKind, title: string, subtitle: string, summary: string, lead: string, body: string,
     symbol: image, tint: color, action: string, checked: bool, pending: bool, rows: [Entry],
     loading: bool, status: string, retry: bool,
-    points: [Point], attachments: [Entry],
+    points: [Point], chart-max: string, chart-mid: string, chart-min: string,
+    sim-enabled: bool, sim-score: string, sim-out-of: string, sim-weight: string, sim-subject: string, sim-overall: string,
+    attachments: [Entry],
 }
 
 export global Tr {
@@ -77,6 +80,7 @@ export global Session {
     in-out property <string> class-name;
     in-out property <[Choice]> tabs;
     in-out property <[Choice]> destinations;
+    in-out property <int> drawer-unread;
     in-out property <Detail> sheet;
     in-out property <bool> sheet-open;
     in-out property <Bounds> action-origin;
@@ -129,6 +133,12 @@ export global Session {
 export global HomeData {
     in-out property <string> greeting;
     in-out property <string> date;
+    in-out property <string> spotlight-id;
+    in-out property <string> spotlight-kicker;
+    in-out property <string> spotlight-title;
+    in-out property <string> spotlight-meta;
+    in-out property <string> spotlight-countdown;
+    in-out property <color> spotlight-tint;
     in-out property <[Entry]> lessons;
     in-out property <[Entry]> homework;
     in-out property <[Entry]> grades;
@@ -146,6 +156,7 @@ export global WeekData {
     in-out property <int> selected-day: 3;
     in-out property <bool> list-mode;
     in-out property <bool> grid-available;
+    in-out property <bool> can-jump-today;
     in-out property <[Day]> days;
     in-out property <[Entry]> lessons;
     in-out property <[Slot]> slots;
@@ -161,6 +172,7 @@ export global PageData {
     in-out property <string> summary-meta;
     in-out property <string> summary-value;
     in-out property <string> summary-tag;
+    in-out property <float> progress: -1;
     in-out property <[int]> levels;
     in-out property <[Choice]> filters;
     in-out property <int> filter;

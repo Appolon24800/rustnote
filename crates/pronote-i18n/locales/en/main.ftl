@@ -370,3 +370,32 @@ setup-finding-spaces = Looking up sign-in spaces
 setup-hint-finding-spaces = Rustnote is checking which spaces are available at this address.
 notification-categories = Notification categories
 sync-minutes = { $count } min
+
+next-up = Next up
+ends-in = Ends in { $duration }
+starts-in = In { $duration }
+day-finished = Classes finished
+duration-hours-minutes = { $hours }h { $minutes }m
+duration-hours = { $hours }h
+duration-minutes = { $minutes } min
+free-period = Break · { $duration }
+filter-with-count = { $label } ({ $count })
+attachment-count = { $plural ->
+    [one] { $count } attachment
+   *[other] { $count } attachments
+    }
+by-subject = By subject
+recent-grades = Recent grades
+vs-class = { $value } vs class
+grade-count = { $plural ->
+    [one] { $count } grade
+   *[other] { $count } grades
+    }
+simulate-grade = Simulate a grade
+simulate-hint = See how a new grade changes your average.
+sim-score = Score
+sim-out-of = Out of
+sim-weight = Weight
+sim-subject-result = Subject average: { $value } ({ $delta })
+sim-overall-result = Overall average: { $value } ({ $delta })
+sim-reset = Clear

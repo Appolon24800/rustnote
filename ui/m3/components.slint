@@ -242,8 +242,10 @@ export component WeekDay inherits ActionArea {
     in property <string> label;
     in property <string> number;
     in property <bool> today;
+    in property <bool> has-events;
+    in property <bool> has-alert;
     description: label + " " + number;
-    height: 56px;
+    height: 60px;
     min-width: 48px;
     horizontal-stretch: 1;
     border-radius: Shape.large;
@@ -255,6 +257,16 @@ export component WeekDay inherits ActionArea {
         spacing: 2px;
         Label { text: root.label; color: root.ink; horizontal-alignment: center; font-size: Type.label-small; }
         Label { text: root.number; color: root.ink; horizontal-alignment: center; font-size: Type.title-medium; font-weight: 700; }
+        HorizontalLayout {
+            height: 5px;
+            alignment: center;
+            if root.has-events || root.has-alert: Rectangle {
+                width: 5px;
+                height: 5px;
+                border-radius: Shape.full;
+                background: root.has-alert ? Palette.error : root.selected ? Palette.on-primary-container : Palette.primary;
+            }
+        }
     }
 }
 
@@ -391,6 +403,18 @@ export component RecordRow inherits Rectangle {
                 padding-left: 4px;
                 padding-right: 12px;
                 spacing: 16px;
+                if root.checkable && root.item.tint.alpha > 0: Rectangle {
+                    width: 4px;
+                    Rectangle {
+                        x: 0px;
+                        y: 10px;
+                        width: 4px;
+                        height: max(20px, parent.height - 20px);
+                        border-radius: Shape.full;
+                        background: root.item.critical ? Palette.error : root.item.tint;
+                        opacity: root.item.checked ? 0.45 : 1;
+                    }
+                }
                 if !root.checkable && root.item.tint.alpha > 0: Rectangle {
                     width: 40px;
                     Rectangle {
@@ -470,7 +494,7 @@ export component GroupedRow inherits VerticalLayout {
     if item.group != "": Label {
         min-height: 34px;
         text: root.item.group;
-        color: Palette.primary;
+        color: root.item.critical ? Palette.error : Palette.primary;
         font-size: Type.label-large;
         font-weight: 700;
     }
@@ -481,6 +505,116 @@ export component GroupedRow inherits VerticalLayout {
         wrap-meta: root.item.levels.length > 0 || Type.scale > 1.15;
         opened(id) => { root.opened(id); }
         toggled(id) => { root.toggled(id); }
+    }
+}
+
+export component LessonCard inherits VerticalLayout {
+    in property <Entry> item;
+    callback opened(string);
+    spacing: 6px;
+    if item.gap-label != "": HorizontalLayout {
+        padding-top: 2px;
+        padding-bottom: 2px;
+        spacing: 8px;
+        alignment: center;
+        Rectangle { horizontal-stretch: 1; height: 1px; y: 10px; background: Palette.outline-variant.with-alpha(0.55); }
+        Rectangle {
+            height: 22px;
+            min-width: gap-text.preferred-width + 18px;
+            border-radius: Shape.full;
+            background: Palette.surface-container;
+            gap-text := Label {
+                width: parent.width;
+                height: parent.height;
+                text: root.item.gap-label;
+                horizontal-alignment: center;
+                font-size: Type.label-small;
+                font-weight: 600;
+                color: Palette.on-surface-variant;
+            }
+        }
+        Rectangle { horizontal-stretch: 1; height: 1px; y: 10px; background: Palette.outline-variant.with-alpha(0.55); }
+    }
+    Rectangle {
+        min-height: card.min-height;
+        border-radius: Shape.medium;
+        background: root.item.highlighted ? Palette.primary-container : root.item.critical ? Palette.error-container.with-alpha(0.35) : Palette.surface-container-low;
+        opacity: root.item.dimmed ? 0.56 : 1;
+        card := ActionArea {
+            captures-origin: true;
+            property <bool> wrap-row: Type.scale > 1.15 || root.width < 360px;
+            min-height: max(72px, body.min-height + 16px);
+            border-radius: Shape.medium;
+            ink: root.item.highlighted ? Palette.on-primary-container : Palette.on-surface;
+            description: root.item.title + " " + root.item.subtitle + " " + root.item.tag;
+            activated => { root.opened(root.item.id); }
+            HorizontalLayout {
+                padding-left: 12px;
+                padding-right: 12px;
+                padding-top: 8px;
+                padding-bottom: 8px;
+                spacing: 10px;
+                VerticalLayout {
+                    width: max(46px, 46px * Type.scale);
+                    alignment: center;
+                    spacing: 2px;
+                    Label {
+                        text: root.item.value;
+                        color: root.item.highlighted ? Palette.on-primary-container : root.item.critical ? Palette.error : Palette.on-surface;
+                        font-size: Type.label-large;
+                        font-weight: 700;
+                    }
+                    if root.item.secondary-value != "": Label {
+                        text: root.item.secondary-value;
+                        color: root.item.highlighted ? Palette.on-primary-container.with-alpha(0.8) : Palette.on-surface-variant;
+                        font-size: Type.label-small;
+                    }
+                }
+                Rectangle {
+                    width: 4px;
+                    Rectangle {
+                        x: 0px;
+                        y: 2px;
+                        width: 4px;
+                        height: max(24px, parent.height - 4px);
+                        border-radius: Shape.full;
+                        background: root.item.critical ? Palette.error : root.item.tint.alpha > 0 ? root.item.tint : Palette.primary;
+                    }
+                }
+                body := VerticalLayout {
+                    horizontal-stretch: 1;
+                    alignment: center;
+                    spacing: 2px;
+                    min-width: 0px;
+                    Label {
+                        text: root.item.title;
+                        color: root.item.highlighted ? Palette.on-primary-container : root.item.critical ? Palette.on-surface-variant : Palette.on-surface;
+                        font-size: Type.body-large;
+                        font-weight: 600;
+                        wrap: wrap-row ? word-wrap : no-wrap;
+                        overflow: wrap-row ? clip : elide;
+                    }
+                    if root.item.subtitle != "": Label {
+                        text: root.item.subtitle;
+                        color: root.item.highlighted ? Palette.on-primary-container : root.item.critical ? Palette.error : Palette.on-surface-variant;
+                        font-size: Type.body-medium;
+                        wrap: wrap-row ? word-wrap : no-wrap;
+                        overflow: wrap-row ? clip : elide;
+                    }
+                    if wrap-row && root.item.tag != "": Label {
+                        text: root.item.tag;
+                        color: root.item.critical ? Palette.error : root.item.highlighted ? Palette.on-primary-container : Palette.primary;
+                        font-size: Type.label-medium;
+                        font-weight: 700;
+                        wrap: word-wrap;
+                    }
+                }
+                if !wrap-row && root.item.tag != "": VerticalLayout {
+                    alignment: center;
+                    Badge { label: root.item.tag; critical: root.item.critical; }
+                }
+            }
+        }
     }
 }
 

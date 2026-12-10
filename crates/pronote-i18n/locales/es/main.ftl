@@ -370,3 +370,32 @@ setup-finding-spaces = Buscando espacios de acceso
 setup-hint-finding-spaces = Rustnote comprueba qué espacios están disponibles en esta dirección.
 notification-categories = Categorías de notificaciones
 sync-minutes = { $count } min
+
+next-up = Próxima clase
+ends-in = Termina en { $duration }
+starts-in = En { $duration }
+day-finished = Clases terminadas
+duration-hours-minutes = { $hours } h { $minutes }
+duration-hours = { $hours } h
+duration-minutes = { $minutes } min
+free-period = Pausa · { $duration }
+filter-with-count = { $label } ({ $count })
+attachment-count = { $plural ->
+    [one] { $count } archivo adjunto
+   *[other] { $count } archivos adjuntos
+    }
+by-subject = Por asignatura
+recent-grades = Últimas notas
+vs-class = { $value } vs clase
+grade-count = { $plural ->
+    [one] { $count } nota
+   *[other] { $count } notas
+    }
+simulate-grade = Simular una nota
+simulate-hint = Comprueba cómo cambia tu media con una nota.
+sim-score = Nota
+sim-out-of = Sobre
+sim-weight = Peso
+sim-subject-result = Media asignatura: { $value } ({ $delta })
+sim-overall-result = Media general: { $value } ({ $delta })
+sim-reset = Borrar

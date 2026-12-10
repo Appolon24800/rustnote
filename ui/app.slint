@@ -57,6 +57,24 @@ component NavBar inherits Rectangle {
             glyph: tab.icon;
             ink: i == Session.active-tab ? Palette.on-secondary-container : Palette.on-surface-variant;
         }
+        if tab.badge != "": Rectangle {
+            x: (parent.width / 2) + 8px;
+            y: 10px;
+            min-width: 16px;
+            width: max(16px, nav-badge.preferred-width + 8px);
+            height: 16px;
+            border-radius: Shape.full;
+            background: Palette.error;
+            nav-badge := Label {
+                width: parent.width;
+                height: parent.height;
+                text: tab.badge;
+                horizontal-alignment: center;
+                font-size: Type.label-small;
+                font-weight: 700;
+                color: Palette.on-error;
+            }
+        }
         Label {
             text: tab.label; x: 3px; width: parent.width - 6px; height: parent.height - 44px; y: 42px;
             horizontal-alignment: center; font-size: Type.label-medium; wrap: word-wrap;
@@ -136,12 +154,20 @@ export component App inherits Window {
                     VerticalLayout {
                         width: 48px;
                         alignment: center;
-                        chrome-back := IconButton {
-                            glyph: Session.setup != "" || Session.detail-page != DetailKind.none ? @image-url("icons/back.svg") : @image-url("icons/menu.svg");
-                            description: Tr.text(Session.setup != "" || Session.detail-page != DetailKind.none ? "back" : "open-navigation");
-                            activated => {
-                                if (Session.setup != "" || Session.detail-page != DetailKind.none) { Backend.back(); }
-                                else { Backend.action("drawer", ""); }
+                        Rectangle {
+                            width: 48px; height: 48px;
+                            chrome-back := IconButton {
+                                glyph: Session.setup != "" || Session.detail-page != DetailKind.none ? @image-url("icons/back.svg") : @image-url("icons/menu.svg");
+                                description: Tr.text(Session.setup != "" || Session.detail-page != DetailKind.none ? "back" : "open-navigation");
+                                activated => {
+                                    if (Session.setup != "" || Session.detail-page != DetailKind.none) { Backend.back(); }
+                                    else { Backend.action("drawer", ""); }
+                                }
+                            }
+                            if Session.setup == "" && Session.detail-page == DetailKind.none && Session.drawer-unread > 0: Rectangle {
+                                x: 30px; y: 10px; width: 8px; height: 8px;
+                                border-radius: Shape.full;
+                                background: Palette.error;
                             }
                         }
                     }
@@ -149,6 +175,17 @@ export component App inherits Window {
                         text: Session.setup != "" ? Tr.text("app-name") : Session.detail-page == DetailKind.none ? Session.title : Session.detail-page == DetailKind.compose ? Tr.text("new-message") : Session.detail.title;
                         font-size: Type.title-large; font-weight: 500; horizontal-stretch: 1;
                         color: Palette.on-surface;
+                    }
+                    if Session.setup == "" && Session.detail-page == DetailKind.none: VerticalLayout {
+                        width: 48px;
+                        alignment: center;
+                        IconButton {
+                            glyph: @image-url("icons/refresh.svg");
+                            description: Tr.text("refresh");
+                            interactive: !Session.refreshing && !Session.loading;
+                            opacity: Session.refreshing || Session.loading ? 0.38 : 1;
+                            activated => { Backend.refresh(); }
+                        }
                     }
                     if Session.setup == "" && Session.detail-page == DetailKind.none: VerticalLayout {
                         width: 48px;
@@ -301,32 +338,49 @@ export component App inherits Window {
                     drawer-close := IconButton { in-modal: true; interactive: Session.drawer; glyph: @image-url("icons/close.svg"); description: Tr.text("close"); activated => { Backend.back(); } }
                 }
                 Rectangle { height: 1px; background: Palette.outline-variant; }
-                Label { text: Tr.text("school-space"); height: 32px; font-size: Type.label-large; font-weight: 700; color: Palette.on-surface-variant; }
                 ListView {
                     vertical-stretch: 1;
                     vertical-scrollbar-policy: always-off;
-                    for item in Session.destinations: ActionArea {
-                        height: 56px;
-                        border-radius: Shape.full;
-                        description: item.label;
-                        in-modal: true;
-                        interactive: Session.drawer;
-                        selected: Session.destination == item.key;
-                        background: Session.destination == item.key ? Palette.secondary-container : transparent;
-                        ink: self.selected ? Palette.on-secondary-container : Palette.on-surface;
-                        activated => { Backend.navigate(item.key); }
-                        HorizontalLayout {
-                            padding-left: 12px; padding-right: 12px; spacing: 12px;
-                            Rectangle { width: 24px; Symbol { x: 0; y: 16px; glyph: item.icon; ink: Session.destination == item.key ? Palette.on-secondary-container : Palette.on-surface-variant; } }
-                            Label { text: item.label; font-size: Type.title-small; font-weight: 600; horizontal-stretch: 1; wrap: word-wrap; color: Session.destination == item.key ? Palette.on-secondary-container : Palette.on-surface; }
-                            if item.badge != "": VerticalLayout { alignment: center; Badge { label: item.badge; } }
+                    for item in Session.destinations: VerticalLayout {
+                        spacing: 2px;
+                        if item.group != "": HorizontalLayout {
+                            height: 30px;
+                            padding-left: 12px;
+                            Label {
+                                text: item.group;
+                                font-size: Type.label-medium;
+                                font-weight: 700;
+                                color: Palette.primary;
+                            }
+                        }
+                        ActionArea {
+                            height: 48px;
+                            border-radius: Shape.full;
+                            description: item.label;
+                            in-modal: true;
+                            interactive: Session.drawer;
+                            selected: Session.destination == item.key;
+                            background: Session.destination == item.key ? Palette.secondary-container : transparent;
+                            ink: self.selected ? Palette.on-secondary-container : Palette.on-surface;
+                            activated => { Backend.navigate(item.key); }
+                            HorizontalLayout {
+                                padding-left: 12px; padding-right: 12px; spacing: 12px;
+                                Rectangle { width: 24px; Symbol { x: 0; y: 12px; glyph: item.icon; ink: Session.destination == item.key ? Palette.on-secondary-container : Palette.on-surface-variant; } }
+                                Label { text: item.label; font-size: Type.title-small; font-weight: 600; horizontal-stretch: 1; wrap: word-wrap; color: Session.destination == item.key ? Palette.on-secondary-container : Palette.on-surface; }
+                                if item.badge != "": VerticalLayout { alignment: center; Badge { label: item.badge; } }
+                            }
                         }
                     }
                 }
                 RecordRow {
                     in-modal: true;
                     interactive: Session.drawer;
-                    item: { title: Session.name, subtitle: Session.establishment, icon: @image-url("icons/person.svg"), tint: Palette.tertiary };
+                    item: {
+                        title: Session.name,
+                        subtitle: Session.establishment != "" && Session.class-name != "" ? Session.class-name + " · " + Session.establishment : Session.establishment + Session.class-name,
+                        icon: @image-url("icons/person.svg"),
+                        tint: Palette.tertiary
+                    };
                     opened(id) => { Backend.action("account", ""); }
                 }
             }
@@ -365,21 +419,37 @@ export component App inherits Window {
                 x: 0px; y: 0px;
                 width: parent.width;
                 height: parent.expanded-height;
-                Rectangle {
+                SwipeGestureHandler {
                     height: 48px;
-                    // The file the user opened from this sheet, when the
-                    // platform can share it, beside the control that closes.
-                    if Session.file-shareable: IconButton {
-                        in-modal: true;
-                        interactive: Session.sheet-open;
-                        x: parent.width - 112px; y: 0px; glyph: @image-url("icons/share.svg");
-                        description: Tr.text("share-file"); activated => { Backend.action("share-file", ""); }
+                    handle-swipe-down: Session.sheet-open;
+                    swiped => {
+                        if self.current-position.y - self.pressed-position.y > 28px { Backend.back(); }
                     }
-                    sheet-close := IconButton {
-                        in-modal: true;
-                        interactive: Session.sheet-open;
-                        x: parent.width - 56px; y: 0px; glyph: @image-url("icons/close.svg");
-                        description: Tr.text(Session.sheet.kind == DetailKind.remove-account ? "cancel-action" : "close"); activated => { Backend.back(); }
+                    Rectangle {
+                        width: 100%; height: 100%;
+                        // Standard M3 bottom-sheet drag handle.
+                        Rectangle {
+                            x: (parent.width - self.width) / 2;
+                            y: 12px;
+                            width: 32px;
+                            height: 4px;
+                            border-radius: Shape.full;
+                            background: Palette.outline-variant;
+                        }
+                        // The file the user opened from this sheet, when the
+                        // platform can share it, beside the control that closes.
+                        if Session.file-shareable: IconButton {
+                            in-modal: true;
+                            interactive: Session.sheet-open;
+                            x: parent.width - 112px; y: 0px; glyph: @image-url("icons/share.svg");
+                            description: Tr.text("share-file"); activated => { Backend.action("share-file", ""); }
+                        }
+                        sheet-close := IconButton {
+                            in-modal: true;
+                            interactive: Session.sheet-open;
+                            x: parent.width - 56px; y: 0px; glyph: @image-url("icons/close.svg");
+                            description: Tr.text(Session.sheet.kind == DetailKind.remove-account ? "cancel-action" : "close"); activated => { Backend.back(); }
+                        }
                     }
                 }
                 if Session.sheet.kind == DetailKind.scanner: scanner-scroll := Flickable {
