@@ -408,3 +408,14 @@ unjustified-count = { $plural ->
     [one] { $count } à justifier
    *[other] { $count } à justifier
     }
+search-homework = Rechercher un devoir ou une matière
+search-lesson-log = Rechercher un cours
+search-documents = Rechercher un document
+lesson-count = { $plural ->
+    [one] { $count } cours
+   *[other] { $count } cours
+    }
+cancelled-count = { $plural ->
+    [one] { $count } annulé
+   *[other] { $count } annulés
+    }

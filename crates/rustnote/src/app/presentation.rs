@@ -503,6 +503,7 @@ pub fn week(ui: &App, state: &State, data: &SchoolData) {
         .filter(|item| item.starts.date() == selected)
         .collect::<Vec<_>>();
     rows.sort_by_key(|row| row.starts);
+    week.set_day_summary(day_schedule_summary(&rows, &data.timetable));
     week.set_lessons(list(lesson_rows(&rows, &data.timetable, now)));
     if let Some(grid) = geometry {
         week.set_hours(list(grid.ticks.into_iter().map(|(at, offset)| Tick {
@@ -578,6 +579,50 @@ fn times(item: &Lesson, grid: &Timetable) -> SharedString {
             )
         },
     )
+}
+
+/// Summarises a day's effective schedule: real start-to-end span excluding
+/// cancelled edge lessons, active lesson count, and cancelled count.
+pub(super) fn day_schedule_summary(lessons: &[&Lesson], grid: &Timetable) -> SharedString {
+    if lessons.is_empty() {
+        return SharedString::default();
+    }
+    let active: Vec<_> = lessons
+        .iter()
+        .copied()
+        .filter(|lesson| lesson.status != LessonStatus::Cancelled)
+        .collect();
+    let cancelled = lessons.len() - active.len();
+    let span = match (active.first(), active.last()) {
+        (Some(first), Some(last)) => {
+            let start = time(first.starts.time());
+            let finish = active
+                .iter()
+                .filter_map(|lesson| timetable::lesson_end(lesson, grid))
+                .max()
+                .or_else(|| timetable::lesson_end(last, grid));
+            finish.map_or(start.clone(), |end| {
+                args(
+                    "lesson-time-range",
+                    &[("start", &start), ("end", &time(end.time()))],
+                )
+            })
+        }
+        _ => SharedString::default(),
+    };
+    joined([
+        span,
+        if !active.is_empty() {
+            count("lesson-count", active.len())
+        } else {
+            SharedString::default()
+        },
+        if cancelled > 0 {
+            count("cancelled-count", cancelled)
+        } else {
+            SharedString::default()
+        },
+    ])
 }
 
 fn lesson_rows(items: &[&Lesson], grid: &Timetable, now: NaiveDateTime) -> Vec<Entry> {
@@ -1579,6 +1624,13 @@ pub fn page(ui: &App, state: &State, data: &SchoolData) {
     } else {
         SharedString::default()
     });
+    scene.set_search_hint(match dest {
+        "messages" => t("search-discussions"),
+        "homework" => t("search-homework"),
+        "lesson-log" => t("search-lesson-log"),
+        "documents" => t("search-documents"),
+        _ => SharedString::default(),
+    });
     scene.set_week_range(if matches!(dest, "agenda" | "lesson-log") {
         let (first, last) = state.week_range(state.week);
         args(
@@ -1686,12 +1738,32 @@ pub fn page(ui: &App, state: &State, data: &SchoolData) {
             if total > 0 {
                 scene.set_progress(done_count as f32 / total as f32);
             }
-            homework_rows(
-                &data.homework,
-                state.filter,
-                state.today(),
-                &state.optimistic_homework,
-            )
+            let query = state.query.trim().to_lowercase();
+            if query.is_empty() {
+                homework_rows(
+                    &data.homework,
+                    state.filter,
+                    state.today(),
+                    &state.optimistic_homework,
+                )
+            } else {
+                let matching: Vec<_> = data
+                    .homework
+                    .iter()
+                    .filter(|item| {
+                        item.subject.name.to_lowercase().contains(&query)
+                            || item.title.to_lowercase().contains(&query)
+                            || item.description.to_lowercase().contains(&query)
+                    })
+                    .cloned()
+                    .collect();
+                homework_rows(
+                    &matching,
+                    state.filter,
+                    state.today(),
+                    &state.optimistic_homework,
+                )
+            }
         }
         "grades" => data
             .grades
@@ -2084,7 +2156,17 @@ pub fn page(ui: &App, state: &State, data: &SchoolData) {
             }))
         }
         "lesson-log" => {
-            let mut lessons = data.lesson_log.iter().collect::<Vec<_>>();
+            let query = state.query.trim().to_lowercase();
+            let mut lessons = data
+                .lesson_log
+                .iter()
+                .filter(|item| {
+                    query.is_empty()
+                        || item.subject.to_lowercase().contains(&query)
+                        || item.title.to_lowercase().contains(&query)
+                        || item.body.to_lowercase().contains(&query)
+                })
+                .collect::<Vec<_>>();
             lessons.sort_by_key(|item| item.date);
             group_dates(lessons.into_iter().map(|item| {
                 (
@@ -2094,19 +2176,26 @@ pub fn page(ui: &App, state: &State, data: &SchoolData) {
                 )
             }))
         }
-        "documents" => data
-            .documents
-            .iter()
-            .map(|item| {
-                entry(
-                    &item.id,
-                    "file",
-                    &item.title,
-                    item.published
-                        .map_or_else(SharedString::default, date_with_year),
-                )
-            })
-            .collect(),
+        "documents" => {
+            let query = state.query.trim().to_lowercase();
+            data.documents
+                .iter()
+                .filter(|item| {
+                    query.is_empty()
+                        || item.title.to_lowercase().contains(&query)
+                        || item.body.to_lowercase().contains(&query)
+                })
+                .map(|item| {
+                    entry(
+                        &item.id,
+                        "file",
+                        &item.title,
+                        item.published
+                            .map_or_else(SharedString::default, date_with_year),
+                    )
+                })
+                .collect()
+        }
         "identity" => state
             .identity()
             .map_or_else(Vec::new, |(account, student)| {

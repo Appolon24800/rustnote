@@ -1512,7 +1512,12 @@ impl State {
     pub(super) fn edit(&mut self, ui: &App, key: &str, value: &str) {
         let session = ui.global::<Session>();
         match key {
-            "query" if self.destination == "messages" => {
+            "query"
+                if matches!(
+                    self.destination.as_str(),
+                    "messages" | "homework" | "lesson-log" | "documents"
+                ) =>
+            {
                 self.query = value.into();
                 session.set_query(value.into());
                 if let Some(data) = &self.data {
@@ -1941,6 +1946,12 @@ impl State {
                 self.sim_score.clear();
                 self.sim_out_of = "20".into();
                 self.sim_weight = "1".into();
+            }
+            "sim-preset" => {
+                self.sim_score = id.into();
+                if self.sim_out_of.trim().is_empty() {
+                    self.sim_out_of = "20".into();
+                }
             }
             "reset-filter" => {
                 self.filter = 0;

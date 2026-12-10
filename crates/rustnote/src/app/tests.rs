@@ -1320,6 +1320,56 @@ fn lesson_detail_links_homework_due_for_that_class() {
 }
 
 #[test]
+fn day_schedule_summary_excludes_cancelled_lessons_from_effective_span() {
+    let _locale = LOCALE
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner());
+    let original = pronote_i18n::locale().id;
+    assert!(pronote_i18n::set_locale("en"));
+
+    let scope = Scope {
+        account: "student".into(),
+        child: "lea".into(),
+    };
+    let school = mock::snapshot(&scope);
+    let today = mock::today();
+    let mut lessons: Vec<_> = school
+        .timetable
+        .lessons
+        .iter()
+        .filter(|lesson| lesson.starts.date() == today)
+        .collect();
+    lessons.sort_by_key(|lesson| lesson.starts);
+
+    // Thursday in mock fixtures has 5 lessons with 1 cancelled (slot 3).
+    let summary = view::day_schedule_summary(&lessons, &school.timetable);
+    assert!(summary.contains("08:15 – 16:25"), "summary was: {summary}");
+    assert!(summary.contains("4 classes"), "summary was: {summary}");
+    assert!(summary.contains("1 cancelled"), "summary was: {summary}");
+
+    // If the first lesson is cancelled, the effective start shifts to the next active lesson.
+    let mut modified_first = lessons[0].clone();
+    modified_first.status = LessonStatus::Cancelled;
+    let mut shifted = vec![&modified_first];
+    shifted.extend_from_slice(&lessons[1..]);
+    let shifted_summary = view::day_schedule_summary(&shifted, &school.timetable);
+    assert!(
+        shifted_summary.contains("10:15 – 16:25"),
+        "shifted summary was: {shifted_summary}"
+    );
+    assert!(
+        shifted_summary.contains("3 classes"),
+        "shifted summary was: {shifted_summary}"
+    );
+    assert!(
+        shifted_summary.contains("2 cancelled"),
+        "shifted summary was: {shifted_summary}"
+    );
+
+    assert!(pronote_i18n::set_locale(original));
+}
+
+#[test]
 fn credentials_do_not_format_secrets() {
     let value = Credentials {
         password: "my-secret".into(),

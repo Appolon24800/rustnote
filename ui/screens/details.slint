@@ -1,6 +1,6 @@
 import { Backend, Detail, DetailKind, Entry, Session, Tr } from "../viewmodels.slint";
 import { Palette, Shape, Spacing, Type } from "../m3/tokens.slint";
-import { Badge, Button, ButtonStyle, Heading, Intro, Label, RecordRow, Symbol } from "../m3/components.slint";
+import { Badge, Button, ButtonStyle, Chip, Heading, Intro, Label, RecordRow, Symbol } from "../m3/components.slint";
 import { Field } from "./forms.slint";
 
 export component Details inherits Rectangle {
@@ -121,6 +121,23 @@ export component Details inherits Rectangle {
                         }
                     }
                     Label { text: Tr.text("simulate-hint"); font-size: Type.body-small; color: Palette.on-surface-variant; wrap: word-wrap; }
+                    sim-presets := Flickable {
+                        height: 48px;
+                        mouse-drag-pan-enabled: true;
+                        content-height: self.height;
+                        content-width: max(self.width, preset-row.min-width);
+                        preset-row := HorizontalLayout {
+                            x: 0; y: 0; width: sim-presets.content-width; height: sim-presets.height;
+                            spacing: 6px; alignment: start;
+                            for preset in ["10", "12", "14", "16", "18", "20"]: Chip {
+                                label: preset;
+                                in-modal: root.in-modal;
+                                interactive: root.interactive;
+                                selected: root.info.sim-score == preset;
+                                activated => { Backend.action("sim-preset", preset); }
+                            }
+                        }
+                    }
                     HorizontalLayout {
                         spacing: 8px;
                         Field {

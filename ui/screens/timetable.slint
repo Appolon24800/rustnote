@@ -51,11 +51,19 @@ export component Timetable inherits VerticalLayout {
             }
         }
     }
-    if day-view: Label {
-        height: 30px;
-        text: WeekData.selected-date;
-        color: Palette.primary;
-        font-size: Type.label-large; font-weight: 700;
+    if day-view: VerticalLayout {
+        spacing: 2px;
+        Label {
+            text: WeekData.selected-date;
+            color: Palette.primary;
+            font-size: Type.label-large; font-weight: 700;
+        }
+        if WeekData.day-summary != "": Label {
+            text: WeekData.day-summary;
+            color: Palette.on-surface-variant;
+            font-size: Type.body-small;
+            wrap: word-wrap;
+        }
     }
     if day-view && WeekData.lessons.length > 0: SwipeGestureHandler {
         vertical-stretch: 1;

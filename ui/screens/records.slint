@@ -29,8 +29,8 @@ export component Records inherits SwipeGestureHandler {
         Label { text: PageData.week-range; horizontal-stretch: 1; wrap: word-wrap; horizontal-alignment: center; }
         IconButton { glyph: @image-url("../icons/right.svg"); description: Tr.text("next-week"); activated => { Backend.step(1); } }
     }
-    if Session.destination == "messages": Field {
-        hint: Tr.text("search-discussions"); text: Session.query;
+    if PageData.search-hint != "": Field {
+        hint: PageData.search-hint; text: Session.query;
         changed(value) => { Backend.edit("query", value); }
     }
     if PageData.periods.length > 0: period-strip := Flickable {
