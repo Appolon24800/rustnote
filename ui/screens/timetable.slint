@@ -1,4 +1,3 @@
-import { ListView } from "std-widgets.slint";
 import { Backend, LessonDisplayStatus, Session, Tr, WeekData } from "../viewmodels.slint";
 import { Palette, Shape, Spacing, Type } from "../m3/tokens.slint";
 import { ActionArea, Chip, EmptyState, IconButton, Label, LessonCard, WeekDay } from "../m3/components.slint";
@@ -8,6 +7,7 @@ export component Timetable inherits VerticalLayout {
     private property <bool> day-view: WeekData.list-mode || !can-show-grid;
     padding: Spacing.l;
     padding-top: 6px;
+    padding-bottom: 0px;
     spacing: 8px;
     HorizontalLayout {
         min-height: 48px; spacing: 4px;
@@ -25,29 +25,19 @@ export component Timetable inherits VerticalLayout {
             activated => { Backend.action("week-mode", ""); }
         }
     }
-    SwipeGestureHandler {
-        min-height: 62px;
-        preferred-height: 62px;
-        handle-swipe-left: true;
-        handle-swipe-right: true;
-        swiped => {
-            if abs(self.current-position.x - self.pressed-position.x) > 40px {
-                Backend.step(self.current-position.x < self.pressed-position.x ? 1 : -1);
-            }
-        }
-        day-strip := Flickable {
-            mouse-drag-pan-enabled: true;
-            content-width: max(self.width, WeekData.days.length * 52px);
-            content-height: self.height;
-            HorizontalLayout {
-                x: 0; y: 0; width: day-strip.content-width; height: day-strip.height;
-                spacing: 2px;
-                for day[index] in WeekData.days: WeekDay {
-                    label: day.label; number: day.number; today: day.today;
-                    has-events: day.has-events; has-alert: day.has-alert;
-                    selected: WeekData.selected-day == index;
-                    activated => { Backend.select(index); }
-                }
+    day-strip := Flickable {
+        height: 62px;
+        mouse-drag-pan-enabled: true;
+        content-width: max(self.width, WeekData.days.length * 52px);
+        content-height: self.height;
+        HorizontalLayout {
+            x: 0; y: 0; width: day-strip.content-width; height: day-strip.height;
+            spacing: 2px;
+            for day[index] in WeekData.days: WeekDay {
+                label: day.label; number: day.number; today: day.today;
+                has-events: day.has-events; has-alert: day.has-alert;
+                selected: WeekData.selected-day == index;
+                activated => { Backend.select(index); }
             }
         }
     }
@@ -65,23 +55,22 @@ export component Timetable inherits VerticalLayout {
             wrap: word-wrap;
         }
     }
-    if day-view && WeekData.lessons.length > 0: SwipeGestureHandler {
+    if day-view && WeekData.lessons.length > 0: day-scroll := Flickable {
         vertical-stretch: 1;
-        handle-swipe-left: true;
-        handle-swipe-right: true;
-        swiped => {
-            if abs(self.current-position.x - self.pressed-position.x) > 48px {
-                Backend.action("step-day", self.current-position.x < self.pressed-position.x ? "1" : "-1");
-            }
-        }
-        ListView {
-            width: 100%; height: 100%;
-            vertical-scrollbar-policy: always-off;
-            content-y: -min(Session.scroll-offset * 1px, max(0px, self.content-height - self.height));
-            scrolled => { Backend.scroll(-self.content-y / 1px); }
-            for item in WeekData.lessons: VerticalLayout {
-                padding-bottom: 8px;
-                LessonCard { item: item; opened(id) => { Backend.action("lesson", id); } }
+        mouse-drag-pan-enabled: true;
+        content-width: self.width;
+        content-height: max(self.height, day-lessons.preferred-height);
+        changed content-y => { Backend.scroll(-self.content-y / 1px); }
+        day-lessons := VerticalLayout {
+            x: 0px;
+            y: 0px;
+            width: day-scroll.width;
+            height: self.preferred-height;
+            padding-bottom: 16px;
+            spacing: 8px;
+            for item in WeekData.lessons: LessonCard {
+                item: item;
+                opened(id) => { Backend.action("lesson", id); }
             }
         }
     }

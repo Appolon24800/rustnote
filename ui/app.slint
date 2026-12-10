@@ -1,6 +1,5 @@
 import "fonts/Roboto-VF.ttf";
 import { BitmapFontCoverage } from "fonts/coverage.slint";
-import { ListView } from "std-widgets.slint";
 import { Easing, Palette, Scheme, Shape, Spacing, Type, Motion } from "m3/tokens.slint";
 import { ActionArea, Badge, Button, ButtonStyle, EmptyState, IconButton, Intro, Label, RecordRow, Symbol } from "m3/components.slint";
 import { Backend, Tr, Session, HomeData, WeekData, PageData, Choice, Day, Entry, Slot, Tick, Point, Detail, DetailKind, Bounds, LessonDisplayStatus } from "viewmodels.slint";
@@ -331,36 +330,45 @@ export component App inherits Window {
                     drawer-close := IconButton { in-modal: true; interactive: Session.drawer; glyph: @image-url("icons/close.svg"); description: Tr.text("close"); activated => { Backend.back(); } }
                 }
                 Rectangle { height: 1px; background: Palette.outline-variant; }
-                ListView {
+                drawer-scroll := Flickable {
                     vertical-stretch: 1;
-                    vertical-scrollbar-policy: always-off;
-                    for item in Session.destinations: VerticalLayout {
+                    mouse-drag-pan-enabled: true;
+                    content-width: self.width;
+                    content-height: max(self.height, drawer-items.preferred-height);
+                    drawer-items := VerticalLayout {
+                        x: 0px;
+                        y: 0px;
+                        width: drawer-scroll.width;
+                        height: self.preferred-height;
                         spacing: 2px;
-                        if item.group != "": HorizontalLayout {
-                            height: 30px;
-                            padding-left: 12px;
-                            Label {
-                                text: item.group;
-                                font-size: Type.label-medium;
-                                font-weight: 700;
-                                color: Palette.primary;
+                        for item in Session.destinations: VerticalLayout {
+                            spacing: 2px;
+                            if item.group != "": HorizontalLayout {
+                                height: 30px;
+                                padding-left: 12px;
+                                Label {
+                                    text: item.group;
+                                    font-size: Type.label-medium;
+                                    font-weight: 700;
+                                    color: Palette.primary;
+                                }
                             }
-                        }
-                        ActionArea {
-                            height: 48px;
-                            border-radius: Shape.full;
-                            description: item.label;
-                            in-modal: true;
-                            interactive: Session.drawer;
-                            selected: Session.destination == item.key;
-                            background: Session.destination == item.key ? Palette.secondary-container : transparent;
-                            ink: self.selected ? Palette.on-secondary-container : Palette.on-surface;
-                            activated => { Backend.navigate(item.key); }
-                            HorizontalLayout {
-                                padding-left: 12px; padding-right: 12px; spacing: 12px;
-                                Rectangle { width: 24px; Symbol { x: 0; y: 12px; glyph: item.icon; ink: Session.destination == item.key ? Palette.on-secondary-container : Palette.on-surface-variant; } }
-                                Label { text: item.label; font-size: Type.title-small; font-weight: 600; horizontal-stretch: 1; wrap: word-wrap; color: Session.destination == item.key ? Palette.on-secondary-container : Palette.on-surface; }
-                                if item.badge != "": VerticalLayout { alignment: center; Badge { label: item.badge; } }
+                            ActionArea {
+                                height: 48px;
+                                border-radius: Shape.full;
+                                description: item.label;
+                                in-modal: true;
+                                interactive: Session.drawer;
+                                selected: Session.destination == item.key;
+                                background: Session.destination == item.key ? Palette.secondary-container : transparent;
+                                ink: self.selected ? Palette.on-secondary-container : Palette.on-surface;
+                                activated => { Backend.navigate(item.key); }
+                                HorizontalLayout {
+                                    padding-left: 12px; padding-right: 12px; spacing: 12px;
+                                    Rectangle { width: 24px; Symbol { x: 0; y: 12px; glyph: item.icon; ink: Session.destination == item.key ? Palette.on-secondary-container : Palette.on-surface-variant; } }
+                                    Label { text: item.label; font-size: Type.title-small; font-weight: 600; horizontal-stretch: 1; wrap: word-wrap; color: Session.destination == item.key ? Palette.on-secondary-container : Palette.on-surface; }
+                                    if item.badge != "": VerticalLayout { alignment: center; Badge { label: item.badge; } }
+                                }
                             }
                         }
                     }

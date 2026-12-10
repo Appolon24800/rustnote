@@ -1,17 +1,11 @@
-import { ListView } from "std-widgets.slint";
 import { Backend, PageData, Session, Tr } from "../viewmodels.slint";
 import { Palette, Shape, Spacing, Type } from "../m3/tokens.slint";
 import { Badge, Chip, EmptyState, FloatingButton, GroupedRow, IconButton, Label, LevelBar, WeekDay } from "../m3/components.slint";
 import { Field } from "./forms.slint";
 
-export component Records inherits SwipeGestureHandler {
+export component Records inherits VerticalLayout {
     property <bool> compose-available: Session.destination == "messages" && Session.can-send;
     property <bool> has-summary: PageData.summary != "";
-    handle-swipe-down: Session.scroll-offset <= 1;
-    swiped => {
-        if self.current-position.y - self.pressed-position.y > 55px { Backend.refresh(); }
-    }
-    VerticalLayout {
     padding: Spacing.l;
     padding-top: 6px;
     padding-bottom: 0px;
@@ -63,7 +57,7 @@ export component Records inherits SwipeGestureHandler {
         }
     }
     if PageData.days.length > 0: HorizontalLayout {
-        height: 56px;
+        height: 60px;
         spacing: 4px;
         for day[index] in PageData.days: WeekDay {
             label: day.label; number: day.number; today: day.today;
@@ -73,13 +67,21 @@ export component Records inherits SwipeGestureHandler {
     }
     Rectangle {
         vertical-stretch: 1;
-        if PageData.rows.length > 0 || root.has-summary: ListView {
-            vertical-scrollbar-policy: always-off;
-            content-y: -min(Session.scroll-offset * 1px, max(0px, self.content-height - self.height));
-            scrolled => { Backend.scroll(-self.content-y / 1px); }
-            for index in (root.has-summary ? 1 : 0) + max(1, PageData.rows.length) + (root.compose-available ? 1 : 0): VerticalLayout {
-                property <int> row-index: index - (root.has-summary ? 1 : 0);
-                if root.has-summary && index == 0: VerticalLayout {
+        if PageData.rows.length > 0 || root.has-summary: records-scroll := Flickable {
+            width: 100%;
+            height: 100%;
+            mouse-drag-pan-enabled: true;
+            content-width: self.width;
+            content-height: max(self.height, rows-layout.preferred-height);
+            changed content-y => { Backend.scroll(-self.content-y / 1px); }
+            rows-layout := VerticalLayout {
+                x: 0px;
+                y: 0px;
+                width: records-scroll.width;
+                height: self.preferred-height;
+                padding-bottom: root.compose-available ? 88px : 16px;
+                spacing: 0px;
+                if root.has-summary: VerticalLayout {
                     padding-bottom: 10px;
                     Rectangle {
                         vertical-stretch: 0;
@@ -90,15 +92,15 @@ export component Records inherits SwipeGestureHandler {
                             padding: 16px; spacing: 8px;
                             VerticalLayout {
                                 horizontal-stretch: 1;
+                                min-width: 0px;
                                 alignment: center; spacing: 4px;
-                                Label { text: PageData.summary; color: Palette.on-surface; font-size: Type.title-small; font-weight: 600; wrap: word-wrap; overflow: clip; }
-                                if PageData.summary-value != "": Label { text: PageData.summary-value; color: Palette.primary; font-size: Type.headline-large; font-weight: 700; }
+                                Label { min-width: 0px; text: PageData.summary; color: Palette.on-surface; font-size: Type.title-small; font-weight: 600; wrap: word-wrap; overflow: clip; }
+                                if PageData.summary-value != "": Label { min-width: 0px; text: PageData.summary-value; color: Palette.primary; font-size: Type.headline-large; font-weight: 700; }
                                 if PageData.levels.length > 0: LevelBar { levels: PageData.levels; }
                                 if PageData.progress >= 0: Rectangle {
                                     height: 5px;
                                     border-radius: Shape.full;
                                     background: Palette.surface-container-highest;
-                                    clip: true;
                                     Rectangle {
                                         x: 0px;
                                         y: 0px;
@@ -108,26 +110,25 @@ export component Records inherits SwipeGestureHandler {
                                         background: Palette.primary;
                                     }
                                 }
-                                if PageData.summary-meta != "": Label { text: PageData.summary-meta; color: Palette.on-surface-variant; font-size: Type.body-small; wrap: word-wrap; }
+                                if PageData.summary-meta != "": Label { min-width: 0px; text: PageData.summary-meta; color: Palette.on-surface-variant; font-size: Type.body-small; wrap: word-wrap; }
                             }
                             if PageData.summary-tag != "": VerticalLayout { alignment: center; Badge { label: PageData.summary-tag; } }
                         }
                     }
                 }
-                if PageData.rows.length == 0 && row-index == 0: EmptyState {
+                if PageData.rows.length == 0: EmptyState {
                     title: Tr.text("empty-title");
                     description: PageData.empty-description;
                     glyph: PageData.empty-icon;
                     action-label: PageData.can-reset ? Tr.text("reset-filter") : "";
                     activated => { Backend.action("reset-filter", ""); }
                 }
-                if PageData.rows.length > 0 && row-index >= 0 && row-index < PageData.rows.length: GroupedRow {
-                    item: PageData.rows[row-index];
+                for item in PageData.rows: GroupedRow {
+                    item: item;
                     checkable: Session.destination == "homework" && Session.can-mark-homework;
                     opened(id) => { Backend.action("row", id); }
                     toggled(id) => { Backend.action("toggle-homework", id); }
                 }
-                if row-index == max(1, PageData.rows.length): Rectangle { height: 80px; }
             }
         }
         if PageData.rows.length == 0 && !root.has-summary: EmptyState {
@@ -138,13 +139,11 @@ export component Records inherits SwipeGestureHandler {
             activated => { Backend.action("reset-filter", ""); }
         }
         if root.compose-available: FloatingButton {
-            // 16 from the edges, as Material 3 places a floating button.
             x: parent.width - self.width - Spacing.l;
             y: max(0px, parent.height - self.height - Spacing.l);
             glyph: @image-url("../icons/edit.svg");
             description: Tr.text("new-message");
             activated => { Backend.action("compose", ""); }
         }
-    }
     }
 }

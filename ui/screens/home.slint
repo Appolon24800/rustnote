@@ -1,186 +1,182 @@
-import { ListView } from "std-widgets.slint";
 import { Backend, Entry, HomeData, Session, Tr } from "../viewmodels.slint";
 import { Palette, Shape, Spacing, Type } from "../m3/tokens.slint";
-import { ActionArea, Badge, Button, ButtonStyle, Heading, IconButton, Label, LessonCard, RecordRow, Symbol } from "../m3/components.slint";
+import { ActionArea, Badge, Heading, Label, LessonCard, RecordRow, Symbol } from "../m3/components.slint";
 
-export component Home inherits SwipeGestureHandler {
-    handle-swipe-down: contents.content-y >= 0px;
-    swiped => {
-        if self.current-position.y - self.pressed-position.y > 55px { Backend.refresh(); }
-    }
-    contents := ListView {
-        vertical-scrollbar-policy: always-off;
-        content-y: -min(Session.scroll-offset * 1px, max(0px, self.content-height - self.height));
-        scrolled => { Backend.scroll(-self.content-y / 1px); }
-        for row in HomeData.lessons.length + 3: VerticalLayout {
-            padding-left: Spacing.l; padding-right: Spacing.l;
-            if row == 0: VerticalLayout {
-                padding-top: Spacing.s; padding-bottom: 10px;
-                spacing: 12px;
-                VerticalLayout {
-                    spacing: 2px;
-                    Label {
-                        text: HomeData.date;
-                        color: Palette.on-surface-variant;
-                        font-size: Type.label-small;
-                        font-weight: 600;
-                        letter-spacing: 0.6px;
-                    }
-                    Label {
-                        text: HomeData.greeting;
-                        color: Palette.on-surface;
-                        font-size: Type.headline-medium;
-                        font-weight: 700;
-                        wrap: word-wrap;
-                    }
-                    if Session.establishment != "" || Session.class-name != "": Label {
-                        text: Session.establishment != "" && Session.class-name != "" ? Session.class-name + " · " + Session.establishment : Session.establishment + Session.class-name;
-                        color: Palette.on-surface-variant;
-                        font-size: Type.body-small;
-                        wrap: word-wrap;
-                    }
+export component Home inherits Flickable {
+    mouse-drag-pan-enabled: true;
+    content-width: self.width;
+    content-height: max(self.height, page.preferred-height);
+    changed content-y => { Backend.scroll(-self.content-y / 1px); }
+    page := VerticalLayout {
+        x: 0px;
+        y: 0px;
+        width: root.width;
+        height: self.preferred-height;
+        padding-left: Spacing.l;
+        padding-right: Spacing.l;
+        padding-top: Spacing.s;
+        padding-bottom: Spacing.xl;
+        spacing: 8px;
+        VerticalLayout {
+            padding-bottom: 4px;
+            spacing: 12px;
+            VerticalLayout {
+                spacing: 2px;
+                Label {
+                    text: HomeData.date;
+                    color: Palette.on-surface-variant;
+                    font-size: Type.label-small;
+                    font-weight: 600;
+                    letter-spacing: 0.6px;
                 }
-                if HomeData.spotlight-title != "": ActionArea {
-                    captures-origin: true;
-                    min-height: spotlight-body.min-height;
-                    border-radius: Shape.large;
-                    background: HomeData.spotlight-id != "" ? Palette.primary-container : Palette.surface-container;
-                    ink: HomeData.spotlight-id != "" ? Palette.on-primary-container : Palette.on-surface;
-                    interactive: HomeData.spotlight-id != "";
-                    description: HomeData.spotlight-kicker + " · " + HomeData.spotlight-title + " · " + HomeData.spotlight-meta;
-                    activated => {
-                        if HomeData.spotlight-id != "" { Backend.action("lesson", HomeData.spotlight-id); }
-                    }
-                    spotlight-body := HorizontalLayout {
-                        padding: 14px;
-                        spacing: 12px;
-                        if HomeData.spotlight-tint.alpha > 0: Rectangle {
-                            width: 4px;
-                            Rectangle {
-                                x: 0px; y: 2px; width: 4px; height: max(24px, parent.height - 4px);
-                                border-radius: Shape.full;
-                                background: HomeData.spotlight-tint;
-                            }
-                        }
-                        VerticalLayout {
-                            horizontal-stretch: 1;
-                            spacing: 2px;
-                            min-width: 0px;
-                            HorizontalLayout {
-                                spacing: 6px;
-                                Label {
-                                    min-width: 0px;
-                                    text: HomeData.spotlight-kicker;
-                                    color: HomeData.spotlight-id != "" ? Palette.on-primary-container.with-alpha(0.8) : Palette.on-surface-variant;
-                                    font-size: Type.label-small;
-                                    font-weight: 700;
-                                    letter-spacing: 0.4px;
-                                }
-                                if HomeData.spotlight-countdown != "": Label {
-                                    min-width: 0px;
-                                    text: "· " + HomeData.spotlight-countdown;
-                                    color: HomeData.spotlight-id != "" ? Palette.on-primary-container : Palette.primary;
-                                    font-size: Type.label-small;
-                                    font-weight: 700;
-                                    horizontal-stretch: 1;
-                                }
-                            }
-                            Label {
-                                text: HomeData.spotlight-title;
-                                color: HomeData.spotlight-id != "" ? Palette.on-primary-container : Palette.on-surface;
-                                font-size: Type.title-medium;
-                                font-weight: 700;
-                                wrap: word-wrap;
-                            }
-                            if HomeData.spotlight-meta != "": Label {
-                                text: HomeData.spotlight-meta;
-                                color: HomeData.spotlight-id != "" ? Palette.on-primary-container.with-alpha(0.85) : Palette.on-surface-variant;
-                                font-size: Type.body-small;
-                                wrap: word-wrap;
-                            }
-                        }
-                        if HomeData.spotlight-id != "": Rectangle {
-                            width: 18px;
-                            Symbol { width: 18px; height: 18px; y: (parent.height - self.height) / 2; glyph: @image-url("../icons/right.svg"); ink: Palette.on-primary-container; }
-                        }
-                    }
+                Label {
+                    text: HomeData.greeting;
+                    color: Palette.on-surface;
+                    font-size: Type.headline-medium;
+                    font-weight: 700;
+                    wrap: word-wrap;
+                }
+                if Session.establishment != "" || Session.class-name != "": Label {
+                    text: Session.establishment != "" && Session.class-name != "" ? Session.class-name + " · " + Session.establishment : Session.establishment + Session.class-name;
+                    color: Palette.on-surface-variant;
+                    font-size: Type.body-small;
+                    wrap: word-wrap;
                 }
             }
-            if row == 1: VerticalLayout {
-                if HomeData.show-timetable: Heading { title: Tr.text("today-lessons"); action-label: Tr.text("see-all"); activated => { Backend.navigate("timetable"); } }
-                if HomeData.show-timetable && HomeData.lessons.length == 0: Label {
-                    text: HomeData.lessons-hint; wrap: word-wrap; color: Palette.on-surface-variant;
+            if HomeData.spotlight-title != "": ActionArea {
+                captures-origin: true;
+                min-height: spotlight-body.min-height;
+                border-radius: Shape.large;
+                background: HomeData.spotlight-id != "" ? Palette.primary-container : Palette.surface-container;
+                ink: HomeData.spotlight-id != "" ? Palette.on-primary-container : Palette.on-surface;
+                interactive: HomeData.spotlight-id != "";
+                description: HomeData.spotlight-kicker + " · " + HomeData.spotlight-title + " · " + HomeData.spotlight-meta;
+                activated => {
+                    if HomeData.spotlight-id != "" { Backend.action("lesson", HomeData.spotlight-id); }
                 }
-            }
-            if row >= 2 && row < HomeData.lessons.length + 2: VerticalLayout {
-                padding-bottom: 6px;
-                LessonCard {
-                    item: HomeData.lessons[row - 2];
-                    opened(id) => { Backend.action("lesson", id); }
-                }
-            }
-            if row == HomeData.lessons.length + 2: VerticalLayout {
-                spacing: 8px; padding-top: 10px; padding-bottom: Spacing.xl;
-                if HomeData.lunch-title != "": ActionArea {
-                    min-height: lunch-card.min-height;
-                    border-radius: Shape.medium;
-                    background: Palette.surface-container-low;
-                    border-width: 1px;
-                    border-color: Palette.outline-variant.with-alpha(0.35);
-                    ink: Palette.on-surface;
-                    description: Tr.text("today-lunch") + " · " + HomeData.lunch-title;
-                    activated => { Backend.navigate("menus"); }
-                    lunch-card := HorizontalLayout {
-                        padding: 12px;
-                        spacing: 12px;
+                spotlight-body := HorizontalLayout {
+                    padding: 14px;
+                    spacing: 12px;
+                    if HomeData.spotlight-tint.alpha > 0: Rectangle {
+                        width: 4px;
                         Rectangle {
-                            width: 36px;
-                            Rectangle {
-                                width: 36px; height: 36px; y: (parent.height - self.height) / 2;
-                                border-radius: Shape.full;
-                                background: Palette.surface-container-high;
-                                Symbol { width: 18px; height: 18px; x: 9px; y: 9px; glyph: @image-url("../icons/food.svg"); ink: Palette.on-surface-variant; }
-                            }
-                        }
-                        VerticalLayout {
-                            horizontal-stretch: 1;
-                            alignment: center;
-                            spacing: 2px;
-                            min-width: 0px;
-                            Label { text: Tr.text("today-lunch"); color: Palette.on-surface-variant; font-size: Type.label-small; font-weight: 600; }
-                            Label { text: HomeData.lunch-title; color: Palette.on-surface; font-size: Type.body-medium; font-weight: 600; wrap: word-wrap; }
-                            if HomeData.lunch-meta != "": Label { text: HomeData.lunch-meta; color: Palette.on-surface-variant; font-size: Type.body-small; wrap: word-wrap; }
-                        }
-                        if HomeData.lunch-tag != "": VerticalLayout {
-                            alignment: center;
-                            Badge { label: HomeData.lunch-tag; }
+                            x: 0px; y: 2px; width: 4px; height: max(24px, parent.height - 4px);
+                            border-radius: Shape.full;
+                            background: HomeData.spotlight-tint;
                         }
                     }
-                }
-                if HomeData.show-homework: Heading { title: Tr.text("next-homework"); action-label: Tr.text("see-all"); activated => { Backend.navigate("homework"); } }
-                if HomeData.show-homework && HomeData.homework.length == 0: Label {
-                    text: HomeData.homework-hint; wrap: word-wrap; color: Palette.on-surface-variant;
-                }
-                for item in HomeData.homework: RecordRow {
-                    item: item;
-                    checkable: Session.can-mark-homework;
-                    opened(id) => { Backend.action("homework", id); }
-                    toggled(id) => { Backend.action("toggle-homework", id); }
-                }
-                if HomeData.show-grades: Heading { title: Tr.text("latest-grades"); action-label: Tr.text("see-all"); activated => { Backend.navigate("grades"); } }
-                if HomeData.show-grades && HomeData.grades.length == 0: Label {
-                    text: HomeData.grades-hint; wrap: word-wrap; color: Palette.on-surface-variant;
-                }
-                for item in HomeData.grades: RecordRow {
-                    item: item;
-                    opened(id) => { Backend.action("grade", id); }
-                }
-                if HomeData.updates.length > 0: Heading { title: Tr.text("school-updates"); }
-                for item in HomeData.updates: RecordRow {
-                    item: item;
-                    opened(id) => { Backend.navigate(id); }
+                    VerticalLayout {
+                        horizontal-stretch: 1;
+                        spacing: 2px;
+                        min-width: 0px;
+                        HorizontalLayout {
+                            spacing: 6px;
+                            Label {
+                                min-width: 0px;
+                                text: HomeData.spotlight-kicker;
+                                color: HomeData.spotlight-id != "" ? Palette.on-primary-container.with-alpha(0.8) : Palette.on-surface-variant;
+                                font-size: Type.label-small;
+                                font-weight: 700;
+                                letter-spacing: 0.4px;
+                            }
+                            if HomeData.spotlight-countdown != "": Label {
+                                min-width: 0px;
+                                text: "· " + HomeData.spotlight-countdown;
+                                color: HomeData.spotlight-id != "" ? Palette.on-primary-container : Palette.primary;
+                                font-size: Type.label-small;
+                                font-weight: 700;
+                                horizontal-stretch: 1;
+                            }
+                        }
+                        Label {
+                            min-width: 0px;
+                            text: HomeData.spotlight-title;
+                            color: HomeData.spotlight-id != "" ? Palette.on-primary-container : Palette.on-surface;
+                            font-size: Type.title-medium;
+                            font-weight: 700;
+                            wrap: word-wrap;
+                        }
+                        if HomeData.spotlight-meta != "": Label {
+                            min-width: 0px;
+                            text: HomeData.spotlight-meta;
+                            color: HomeData.spotlight-id != "" ? Palette.on-primary-container.with-alpha(0.85) : Palette.on-surface-variant;
+                            font-size: Type.body-small;
+                            wrap: word-wrap;
+                        }
+                    }
+                    if HomeData.spotlight-id != "": Rectangle {
+                        width: 18px;
+                        Symbol { width: 18px; height: 18px; y: (parent.height - self.height) / 2; glyph: @image-url("../icons/right.svg"); ink: Palette.on-primary-container; }
+                    }
                 }
             }
+        }
+        if HomeData.show-timetable: Heading { title: Tr.text("today-lessons"); action-label: Tr.text("see-all"); activated => { Backend.navigate("timetable"); } }
+        if HomeData.show-timetable && HomeData.lessons.length == 0: Label {
+            text: HomeData.lessons-hint; wrap: word-wrap; color: Palette.on-surface-variant;
+        }
+        for item in HomeData.lessons: LessonCard {
+            item: item;
+            opened(id) => { Backend.action("lesson", id); }
+        }
+        if HomeData.lunch-title != "": ActionArea {
+            min-height: lunch-card.min-height;
+            border-radius: Shape.medium;
+            background: Palette.surface-container-low;
+            border-width: 1px;
+            border-color: Palette.outline-variant.with-alpha(0.35);
+            ink: Palette.on-surface;
+            description: Tr.text("today-lunch") + " · " + HomeData.lunch-title;
+            activated => { Backend.navigate("menus"); }
+            lunch-card := HorizontalLayout {
+                padding: 12px;
+                spacing: 12px;
+                Rectangle {
+                    width: 36px;
+                    Rectangle {
+                        width: 36px; height: 36px; y: (parent.height - self.height) / 2;
+                        border-radius: Shape.full;
+                        background: Palette.surface-container-high;
+                        Symbol { width: 18px; height: 18px; x: 9px; y: 9px; glyph: @image-url("../icons/food.svg"); ink: Palette.on-surface-variant; }
+                    }
+                }
+                VerticalLayout {
+                    horizontal-stretch: 1;
+                    alignment: center;
+                    spacing: 2px;
+                    min-width: 0px;
+                    Label { min-width: 0px; text: Tr.text("today-lunch"); color: Palette.on-surface-variant; font-size: Type.label-small; font-weight: 600; }
+                    Label { min-width: 0px; text: HomeData.lunch-title; color: Palette.on-surface; font-size: Type.body-medium; font-weight: 600; wrap: word-wrap; }
+                    if HomeData.lunch-meta != "": Label { min-width: 0px; text: HomeData.lunch-meta; color: Palette.on-surface-variant; font-size: Type.body-small; wrap: word-wrap; }
+                }
+                if HomeData.lunch-tag != "": VerticalLayout {
+                    alignment: center;
+                    Badge { label: HomeData.lunch-tag; }
+                }
+            }
+        }
+        if HomeData.show-homework: Heading { title: Tr.text("next-homework"); action-label: Tr.text("see-all"); activated => { Backend.navigate("homework"); } }
+        if HomeData.show-homework && HomeData.homework.length == 0: Label {
+            text: HomeData.homework-hint; wrap: word-wrap; color: Palette.on-surface-variant;
+        }
+        for item in HomeData.homework: RecordRow {
+            item: item;
+            checkable: Session.can-mark-homework;
+            opened(id) => { Backend.action("homework", id); }
+            toggled(id) => { Backend.action("toggle-homework", id); }
+        }
+        if HomeData.show-grades: Heading { title: Tr.text("latest-grades"); action-label: Tr.text("see-all"); activated => { Backend.navigate("grades"); } }
+        if HomeData.show-grades && HomeData.grades.length == 0: Label {
+            text: HomeData.grades-hint; wrap: word-wrap; color: Palette.on-surface-variant;
+        }
+        for item in HomeData.grades: RecordRow {
+            item: item;
+            opened(id) => { Backend.action("grade", id); }
+        }
+        if HomeData.updates.length > 0: Heading { title: Tr.text("school-updates"); }
+        for item in HomeData.updates: RecordRow {
+            item: item;
+            opened(id) => { Backend.navigate(id); }
         }
     }
 }
