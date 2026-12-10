@@ -419,3 +419,7 @@ cancelled-count = { $plural ->
     [one] { $count } annullata
    *[other] { $count } annullate
     }
+tomorrow-lessons = Lezioni di domani
+next-lessons-on = Prossime lezioni · { $date }
+tomorrow-lunch = Menu di domani
+next-lunch = Prossimo menu

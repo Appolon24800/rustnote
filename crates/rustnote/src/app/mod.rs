@@ -441,9 +441,19 @@ impl State {
         };
         let mut keys = match self.destination.as_str() {
             "home" if self.provider.reads_home() => {
-                // The home page carries a few attendance events, not the
-                // record. The line that counts them on Home takes the record.
+                // The home page carries a few attendance events and only today's
+                // lessons. Fetch the attendance record and the current (or next,
+                // on weekends) week's timetable so Home can switch to the next
+                // school day once today's last class finishes.
                 let mut keys = vec![ReadKey::Home];
+                if self.allowed("timetable") {
+                    let week_offset = if self.today().weekday().num_days_from_monday() >= 5 {
+                        1
+                    } else {
+                        0
+                    };
+                    keys.push(self.week_key(week_offset));
+                }
                 if self.allowed("attendance") {
                     keys.push(ReadKey::Attendance);
                 }
@@ -658,8 +668,28 @@ impl State {
                     .get(&ReadKey::Attendance)
                     .is_some_and(|status| status.freshness.is_some())
                     .then(|| std::mem::take(&mut data.attendance));
+                let existing_future: Vec<Lesson> = data
+                    .timetable
+                    .lessons
+                    .iter()
+                    .filter(|lesson| {
+                        value
+                            .home_date
+                            .is_none_or(|home_day| lesson.starts.date() != home_day)
+                    })
+                    .cloned()
+                    .collect();
+                let existing_slots = std::mem::take(&mut data.timetable.slots);
                 data.home_date = value.home_date;
                 data.timetable = value.timetable;
+                if data.timetable.slots.is_empty() {
+                    data.timetable.slots = existing_slots;
+                }
+                for lesson in existing_future {
+                    if !data.timetable.lessons.iter().any(|row| row.id == lesson.id) {
+                        data.timetable.lessons.push(lesson);
+                    }
+                }
                 data.homework = value.homework;
                 data.discussions = value.discussions;
                 data.information = value.information;
@@ -673,7 +703,26 @@ impl State {
                 }
             }
             (ReadKey::Identity, SchoolResource::Identity(value)) => data.identity = value,
-            (ReadKey::Timetable { .. }, SchoolResource::Timetable(value)) => data.timetable = value,
+            (ReadKey::Timetable { .. }, SchoolResource::Timetable(mut value)) => {
+                if self.destination == "home" {
+                    if let Some(home_day) = data.home_date {
+                        let existing_today: Vec<Lesson> = data
+                            .timetable
+                            .lessons
+                            .iter()
+                            .filter(|lesson| lesson.starts.date() == home_day)
+                            .cloned()
+                            .collect();
+                        if !existing_today.is_empty() {
+                            value
+                                .lessons
+                                .retain(|lesson| lesson.starts.date() != home_day);
+                            value.lessons.extend(existing_today);
+                        }
+                    }
+                }
+                data.timetable = value;
+            }
             (ReadKey::Homework { .. }, SchoolResource::Homework(value)) => data.homework = value,
             (ReadKey::Periods(tab), SchoolResource::Periods(value)) => match tab {
                 PeriodTab::Grades => data.grade_periods = value,

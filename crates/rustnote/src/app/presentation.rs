@@ -219,6 +219,17 @@ fn format_duration_minutes(total_minutes: i64) -> SharedString {
     }
 }
 
+/// Returns the earliest date strictly after `after` that has at least one
+/// non-cancelled lesson in `timetable`.
+pub(super) fn next_school_day(timetable: &Timetable, after: NaiveDate) -> Option<NaiveDate> {
+    timetable
+        .lessons
+        .iter()
+        .filter(|lesson| lesson.status != LessonStatus::Cancelled && lesson.starts.date() > after)
+        .map(|lesson| lesson.starts.date())
+        .min()
+}
+
 pub fn home(ui: &App, state: &State, data: &SchoolData) {
     let home = ui.global::<HomeData>();
     let name = state
@@ -229,26 +240,53 @@ pub fn home(ui: &App, state: &State, data: &SchoolData) {
     let now = state.now();
     let today = data.home_date.unwrap_or_else(|| now.date());
     home.set_date(full_date(today).to_uppercase().into());
-    let mut lessons = data
+    let mut today_lessons = data
         .timetable
         .lessons
         .iter()
         .filter(|lesson| lesson.starts.date() == today)
         .collect::<Vec<_>>();
-    lessons.sort_by_key(|lesson| lesson.starts);
+    today_lessons.sort_by_key(|lesson| lesson.starts);
 
-    // Live "Now / Next Up" spotlight inside the Home hero card.
-    let active_lesson = lessons.iter().copied().find(|lesson| {
+    let active_lesson = today_lessons.iter().copied().find(|lesson| {
         lesson.status != LessonStatus::Cancelled
             && lesson.starts <= now
             && timetable::lesson_end(lesson, &data.timetable).is_some_and(|end| now < end)
     });
-    let next_lesson = lessons
+    let next_today = today_lessons
         .iter()
         .copied()
         .find(|lesson| lesson.status != LessonStatus::Cancelled && lesson.starts > now);
 
-    let pending_homework_count = data.homework.iter().filter(|item| !item.done).count();
+    let mut upcoming: Vec<_> = data.homework.iter().filter(|item| !item.done).collect();
+    upcoming.sort_by_key(|item| item.due);
+    let pending_homework_count = upcoming.len();
+
+    let day_done = today == now.date() && active_lesson.is_none() && next_today.is_none();
+    let next_day = if day_done {
+        next_school_day(&data.timetable, today)
+    } else {
+        None
+    };
+
+    let (display_day, display_lessons, lessons_heading) = if let Some(day) = next_day {
+        let mut next_lessons = data
+            .timetable
+            .lessons
+            .iter()
+            .filter(|lesson| lesson.starts.date() == day)
+            .collect::<Vec<_>>();
+        next_lessons.sort_by_key(|lesson| lesson.starts);
+        let heading = if day == today + Days::new(1) {
+            t("tomorrow-lessons")
+        } else {
+            args("next-lessons-on", &[("date", &full_date(day))])
+        };
+        (day, next_lessons, heading)
+    } else {
+        (today, today_lessons, t("today-lessons"))
+    };
+
     if let Some(lesson) = active_lesson {
         let mins_left = timetable::lesson_end(lesson, &data.timetable)
             .map_or(0, |end| (end - now).num_minutes().max(1));
@@ -265,7 +303,7 @@ pub fn home(ui: &App, state: &State, data: &SchoolData) {
             &[("duration", &format_duration_minutes(mins_left))],
         ));
         home.set_spotlight_tint(theme::subject_tint(lesson.subject.color));
-    } else if let Some(lesson) = next_lesson {
+    } else if let Some(lesson) = next_today {
         let mins_until = (lesson.starts - now).num_minutes().max(1);
         home.set_spotlight_id(lesson.id.as_str().into());
         home.set_spotlight_kicker(t("next-up").to_uppercase().into());
@@ -280,10 +318,39 @@ pub fn home(ui: &App, state: &State, data: &SchoolData) {
             &[("duration", &format_duration_minutes(mins_until))],
         ));
         home.set_spotlight_tint(theme::subject_tint(lesson.subject.color));
+    } else if let Some(day) = next_day {
+        if let Some(first) = display_lessons
+            .iter()
+            .copied()
+            .find(|lesson| lesson.status != LessonStatus::Cancelled)
+        {
+            let kicker = if day == today + Days::new(1) {
+                t("tomorrow").to_uppercase()
+            } else {
+                full_date(day).to_uppercase()
+            };
+            home.set_spotlight_id(first.id.as_str().into());
+            home.set_spotlight_kicker(kicker.into());
+            home.set_spotlight_title(first.subject.name.as_str().into());
+            home.set_spotlight_meta(joined([
+                first.room.as_str().into(),
+                first.teacher.as_str().into(),
+                times(first, &data.timetable),
+            ]));
+            home.set_spotlight_countdown(day_schedule_summary(&display_lessons, &data.timetable));
+            home.set_spotlight_tint(theme::subject_tint(first.subject.color));
+        } else {
+            home.set_spotlight_id(SharedString::default());
+            home.set_spotlight_kicker(SharedString::default());
+            home.set_spotlight_title(SharedString::default());
+            home.set_spotlight_meta(SharedString::default());
+            home.set_spotlight_countdown(SharedString::default());
+            home.set_spotlight_tint(Color::default());
+        }
     } else if state.allowed("timetable") {
         home.set_spotlight_id(SharedString::default());
         home.set_spotlight_kicker(t("today").to_uppercase().into());
-        home.set_spotlight_title(t(if lessons.is_empty() {
+        home.set_spotlight_title(t(if display_lessons.is_empty() {
             "no-lessons"
         } else {
             "day-finished"
@@ -304,16 +371,36 @@ pub fn home(ui: &App, state: &State, data: &SchoolData) {
         home.set_spotlight_tint(Color::default());
     }
 
-    home.set_lessons(list(lesson_rows(&lessons, &data.timetable, now)));
-    if let Some(menu) = state
+    home.set_lessons_heading(lessons_heading);
+    home.set_homework_first(day_done && !upcoming.is_empty());
+    home.set_lessons(list(lesson_rows(&display_lessons, &data.timetable, now)));
+
+    let show_today_lunch = display_day == today
+        && chrono::NaiveTime::from_hms_opt(14, 30, 0).is_some_and(|cutoff| now.time() < cutoff);
+    let lunch_day = if display_day > today || show_today_lunch {
+        Some(display_day)
+    } else {
+        None
+    };
+    if let Some((day, menu)) = state
         .allowed("menus")
         .then(|| {
-            data.menus
-                .iter()
-                .find(|item| item.date == today && !item.main.is_empty())
+            lunch_day.and_then(|d| {
+                data.menus
+                    .iter()
+                    .find(|item| item.date == d && !item.main.is_empty())
+                    .map(|m| (d, m))
+            })
         })
         .flatten()
     {
+        home.set_lunch_heading(if day == today {
+            t("today-lunch")
+        } else if day == today + Days::new(1) {
+            t("tomorrow-lunch")
+        } else {
+            t("next-lunch")
+        });
         home.set_lunch_title(menu.main.as_str().into());
         home.set_lunch_meta(joined([
             menu.starter.as_str().into(),
@@ -325,12 +412,11 @@ pub fn home(ui: &App, state: &State, data: &SchoolData) {
             SharedString::default()
         });
     } else {
+        home.set_lunch_heading(SharedString::default());
         home.set_lunch_title(SharedString::default());
         home.set_lunch_meta(SharedString::default());
         home.set_lunch_tag(SharedString::default());
     }
-    let mut upcoming: Vec<_> = data.homework.iter().filter(|item| !item.done).collect();
-    upcoming.sort_by_key(|item| item.due);
     home.set_homework(list(upcoming.into_iter().take(4).map(|item| {
         let mut row = homework_row(
             item,

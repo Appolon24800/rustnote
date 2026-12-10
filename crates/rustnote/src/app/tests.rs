@@ -1373,6 +1373,32 @@ fn day_schedule_summary_excludes_cancelled_lessons_from_effective_span() {
 }
 
 #[test]
+fn next_school_day_skips_today_and_cancelled_only_days() {
+    let scope = Scope {
+        account: "student".into(),
+        child: "lea".into(),
+    };
+    let mut school = mock::snapshot(&scope);
+    let today = mock::today();
+    let tomorrow = today + Days::new(1);
+    assert_eq!(
+        view::next_school_day(&school.timetable, today),
+        Some(tomorrow)
+    );
+
+    // If all of tomorrow's lessons are cancelled, it skips to the next active day (Monday).
+    for lesson in &mut school.timetable.lessons {
+        if lesson.starts.date() == tomorrow {
+            lesson.status = LessonStatus::Cancelled;
+        }
+    }
+    assert_eq!(
+        view::next_school_day(&school.timetable, today),
+        Some(today + Days::new(4))
+    );
+}
+
+#[test]
 fn credentials_do_not_format_secrets() {
     let value = Credentials {
         password: "my-secret".into(),
