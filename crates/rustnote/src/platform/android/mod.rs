@@ -48,8 +48,10 @@ const NEW_TASK: jint = 0x1000_0000;
 const GRANT_READ: jint = 0x1;
 /// Cache file, under the app's private files directory next to the secrets.
 const CACHE_FILE: &str = "rustnote/cache.sqlite3";
-/// The rate the interface draws at, in frames a second.
-const FRAME_RATE: f32 = 60.0;
+/// The rate the interface asks the display for, in frames a second.
+/// With `FRAME_RATE_DEFAULT`, Android selects 120 Hz on 120 Hz displays and
+/// the native refresh rate on 60/90 Hz panels.
+const FRAME_RATE: f32 = 120.0;
 /// `ANATIVEWINDOW_FRAME_RATE_COMPATIBILITY_DEFAULT`.
 const FRAME_RATE_DEFAULT: i8 = 0;
 /// Frames the interface draws before the splash of the system goes. The

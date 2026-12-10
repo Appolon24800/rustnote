@@ -4293,7 +4293,7 @@ checksum = "3d595e54a326bc53c1c197b32d295e14b169e3cfeaa8dc82b529f947fba6bcf5"
 
 [[package]]
 name = "pronote-cli"
-version = "0.1.3"
+version = "0.1.4"
 dependencies = [
  "anyhow",
  "async-trait",
@@ -4312,7 +4312,7 @@ dependencies = [
 
 [[package]]
 name = "pronote-core"
-version = "0.1.3"
+version = "0.1.4"
 dependencies = [
  "async-trait",
  "chrono",
@@ -4330,7 +4330,7 @@ dependencies = [
 
 [[package]]
 name = "pronote-i18n"
-version = "0.1.3"
+version = "0.1.4"
 dependencies = [
  "fluent-bundle",
  "fluent-syntax",
@@ -4340,7 +4340,7 @@ dependencies = [
 
 [[package]]
 name = "pronote-protocol"
-version = "0.1.3"
+version = "0.1.4"
 dependencies = [
  "aes",
  "async-trait",
@@ -4365,7 +4365,7 @@ dependencies = [
 
 [[package]]
 name = "pronote-store"
-version = "0.1.3"
+version = "0.1.4"
 dependencies = [
  "log",
  "rusqlite",
@@ -4901,7 +4901,7 @@ dependencies = [
 
 [[package]]
 name = "rustnote"
-version = "0.1.3"
+version = "0.1.4"
 dependencies = [
  "android_logger",
  "anyhow",

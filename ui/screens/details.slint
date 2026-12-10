@@ -9,11 +9,12 @@ export component Details inherits Rectangle {
     in property <Detail> info;
     in property <bool> in-modal;
     in property <bool> interactive: true;
+    in property <length> safe-bottom: 0px;
     private property <bool> pinned-action: root.info.action != "" && (root.info.kind == DetailKind.thread || root.info.kind == DetailKind.homework);
     // The height of everything shown. A sheet that shows it takes that
     // height. The rows are all there, not only the visible ones, for that:
     // a page of a record is short.
-    out property <length> natural-height: rows.preferred-height + (root.pinned-action ? 72px : 0px);
+    out property <length> natural-height: rows.preferred-height + (root.pinned-action ? 72px + root.safe-bottom : root.safe-bottom);
     private property <int> file-heading: 1 + info.rows.length;
     private property <int> first-file: file-heading + (info.attachments.length > 0 ? 1 : 0);
     private property <int> footer: first-file + info.attachments.length;
@@ -21,13 +22,13 @@ export component Details inherits Rectangle {
         x: 0px;
         y: 0px;
         width: root.width;
-        height: max(0px, root.height - (root.pinned-action ? 72px : 0px));
+        height: max(0px, root.height - (root.pinned-action ? 72px + root.safe-bottom : 0px));
         content-width: self.width;
         content-height: max(self.height, rows.preferred-height);
         rows := VerticalLayout {
             x: 0; y: 0; width: root.width; height: self.preferred-height;
     for row in footer + 1: VerticalLayout {
-        padding-left: 16px; padding-right: 16px; padding-bottom: row == root.footer ? 18px : 6px;
+        padding-left: 16px; padding-right: 16px; padding-bottom: row == root.footer ? (root.pinned-action ? 18px : 18px + root.safe-bottom) : 6px;
         if row == 0: VerticalLayout {
             spacing: 10px; padding-top: 6px; padding-bottom: 8px;
             if info.kind != DetailKind.account && info.kind != DetailKind.picker && info.kind != DetailKind.grade: Rectangle {
@@ -243,14 +244,14 @@ export component Details inherits Rectangle {
         x: 0px;
         y: root.height - self.height;
         width: root.width;
-        height: 72px;
+        height: 72px + root.safe-bottom;
         background: root.in-modal ? Palette.surface-container-high : Palette.surface;
         Rectangle { y: 0px; height: 1px; background: Palette.outline-variant.with-alpha(0.45); }
         HorizontalLayout {
             padding-left: 16px;
             padding-right: 16px;
             padding-top: 12px;
-            padding-bottom: 12px;
+            padding-bottom: 12px + root.safe-bottom;
             Button {
                 horizontal-stretch: 1;
                 in-modal: root.in-modal;

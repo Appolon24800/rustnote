@@ -1787,52 +1787,30 @@ pub fn page(ui: &App, state: &State, data: &SchoolData) {
                     grades
                         .subjects
                         .iter()
-                        .map(|item| {
-                            let scale = item
+                        .map(|item| Entry {
+                            value: item
                                 .average
-                                .scale
-                                .filter(|s| s.is_finite() && *s > 0.0)
-                                .unwrap_or(20.0);
-                            let (has_bar, bar, bar_marker) =
-                                match item.average.student.filter(|s| s.is_finite()) {
-                                    Some(student) => (
-                                        true,
-                                        (student / scale).clamp(0.0, 1.0),
-                                        item.average
-                                            .class
-                                            .filter(|c| c.is_finite())
-                                            .map_or(0.0, |c| (c / scale).clamp(0.0, 1.0)),
-                                    ),
-                                    None => (false, 0.0, 0.0),
-                                };
-                            Entry {
-                                value: item
-                                    .average
-                                    .student
-                                    .map_or_else(SharedString::default, average_number),
-                                tag: item
-                                    .average
-                                    .change
-                                    .map_or_else(|| vs_class(&item.average), delta),
-                                accent_only: true,
-                                has_bar,
-                                bar,
-                                bar_marker,
-                                tint: theme::subject_tint(item.subject.color),
-                                ..entry(
-                                    &format!("{period}/{}", item.subject.id),
-                                    "grades",
-                                    &item.subject.name,
-                                    joined([
-                                        class_mark(item.average.class, item.average.scale),
-                                        if !item.grades.is_empty() {
-                                            count("grade-count", item.grades.len())
-                                        } else {
-                                            SharedString::default()
-                                        },
-                                    ]),
-                                )
-                            }
+                                .student
+                                .map_or_else(SharedString::default, average_number),
+                            tag: item
+                                .average
+                                .change
+                                .map_or_else(|| vs_class(&item.average), delta),
+                            accent_only: true,
+                            tint: theme::subject_tint(item.subject.color),
+                            ..entry(
+                                &format!("{period}/{}", item.subject.id),
+                                "grades",
+                                &item.subject.name,
+                                joined([
+                                    class_mark(item.average.class, item.average.scale),
+                                    if !item.grades.is_empty() {
+                                        count("grade-count", item.grades.len())
+                                    } else {
+                                        SharedString::default()
+                                    },
+                                ]),
+                            )
                         })
                         .collect()
                 }

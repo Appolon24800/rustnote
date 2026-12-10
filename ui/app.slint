@@ -29,7 +29,8 @@ component Skeleton inherits VerticalLayout {
 }
 
 component NavBar inherits Rectangle {
-    height: Spacing.nav-bar-height;
+    in property <length> safe-bottom: 0px;
+    height: Spacing.nav-bar-height + root.safe-bottom;
     background: Palette.surface-container;
     accessible-role: tab-list;
     property <length> item-width: self.width / max(1, Session.tabs.length);
@@ -41,12 +42,13 @@ component NavBar inherits Rectangle {
         opacity: Session.active-tab < 0 ? 0 : 1;
         border-radius: Shape.full;
         background: Palette.secondary-container;
-        animate x, opacity { duration: Motion.reduced ? 0ms : Motion.medium-2; easing: cubic-bezier(0.2,0,0,1); }
+        animate x { duration: Motion.reduced ? 0ms : Motion.short-4; easing: Easing.standard; }
     }
     for tab[i] in Session.tabs: ActionArea {
-        height: parent.height;
+        height: Spacing.nav-bar-height;
         width: root.item-width;
         x: root.item-width * i;
+        y: 0px;
         description: tab.label;
         selected: i == Session.active-tab;
         accessible-role: AccessibleRole.tab;
@@ -76,7 +78,7 @@ component NavBar inherits Rectangle {
             }
         }
         Label {
-            text: tab.label; x: 3px; width: parent.width - 6px; height: parent.height - 44px; y: 42px;
+            text: tab.label; x: 3px; width: parent.width - 6px; height: Spacing.nav-bar-height - 44px; y: 42px;
             horizontal-alignment: center; font-size: Type.label-medium; wrap: word-wrap;
             font-weight: i == Session.active-tab ? 700 : 500;
             color: i == Session.active-tab ? Palette.on-surface : Palette.on-surface-variant;
@@ -122,16 +124,6 @@ export component App inherits Window {
     clipboard-field := TextInput {
         x: 0px; y: 0px; width: 0px; height: 0px; opacity: 0; read-only: true;
     }
-    // The tone of the navigation bar continues under the gesture area, where
-    // the window shows behind the system bar. A modal scrim dims it as it
-    // dims the bar.
-    Rectangle {
-        y: parent.height - root.safe-bottom;
-        width: parent.width; height: root.safe-bottom;
-        background: Session.setup == "" && Session.detail-page == DetailKind.none
-            ? Palette.surface-container.mix(Palette.scrim, Session.modal-open ? 44% : 0%)
-            : Palette.surface;
-    }
     keys := FocusScope {
         capture-key-pressed(event) => {
             if ((event.text == Key.Escape || event.text == Key.Back) && Backend.back()) { return accept; }
@@ -142,7 +134,7 @@ export component App inherits Window {
         width: min(parent.width, 660px);
         x: (parent.width - self.width) / 2;
         y: root.safe-top;
-        height: parent.height - root.safe-top - root.safe-bottom;
+        height: parent.height - root.safe-top;
         background: Palette.surface;
         clip: true;
         VerticalLayout {
@@ -283,24 +275,18 @@ export component App inherits Window {
                 if Session.setup == "" && !Session.loading && Session.error == "" && !Session.child-required: Rectangle {
                     property <bool> show-detail: Session.detail-page != DetailKind.none;
                     Rectangle {
-                        // A page gives way to a detail page by moving aside.
-                        // A top-level page takes the place of another at once:
-                        // the first frame of a page is slower than a fade,
-                        // which then showed a page frozen at half its opacity.
-                        x: parent.show-detail ? -32px : 0px;
-                        opacity: parent.show-detail ? 0 : 1;
-                        animate x { duration: Motion.reduced ? 0ms : Motion.medium-2; easing: Easing.standard; }
-                        animate opacity { duration: Motion.reduced ? 0ms : Motion.short-3; easing: Easing.exit; }
+                        x: parent.show-detail ? -24px : 0px;
+                        visible: !parent.show-detail;
                         if Session.destination == "home": Home {}
                         if Session.destination == "timetable": Timetable {}
                         if Session.destination != "home" && Session.destination != "timetable": Records {}
                     }
                     Rectangle {
                         x: parent.show-detail ? 0px : parent.width;
-                        opacity: parent.show-detail ? 1 : 0;
-                        animate x, opacity { duration: Motion.reduced ? 0ms : Motion.medium-2; easing: Easing.standard; }
+                        visible: parent.show-detail || self.x < parent.width;
+                        animate x { duration: Motion.reduced ? 0ms : Motion.short-4; easing: Easing.standard; }
                         if Session.retained-detail-page == DetailKind.compose: Compose {}
-                        if Session.retained-detail-page != DetailKind.none && Session.retained-detail-page != DetailKind.compose: Details { info: Session.detail; interactive: Session.detail-page != DetailKind.none; }
+                        if Session.retained-detail-page != DetailKind.none && Session.retained-detail-page != DetailKind.compose: Details { info: Session.detail; safe-bottom: root.safe-bottom; interactive: Session.detail-page != DetailKind.none; }
                     }
                     // The line of a refresh in progress, over the top of the content.
                     if Session.refreshing && !Session.loading: Rectangle {
@@ -309,7 +295,7 @@ export component App inherits Window {
                     }
                 }
             }
-            if Session.setup == "" && Session.detail-page == DetailKind.none: NavBar {}
+            if Session.setup == "" && Session.detail-page == DetailKind.none: NavBar { safe-bottom: root.safe-bottom; }
         }
         ActionArea {
             in-modal: true; tab-stop: false;
@@ -329,18 +315,15 @@ export component App inherits Window {
             border-bottom-right-radius: Shape.extra-large;
             background: Palette.surface-container-high;
             visible: Session.drawer || self.x > -self.width;
-            drop-shadow-color: Palette.scrim.with-alpha(0.28);
-            drop-shadow-blur: 16px;
-            drop-shadow-offset-x: 4px;
             animate x {
-                duration: Motion.reduced ? 0ms : Session.drawer ? Motion.medium-2 : Motion.medium-1;
+                duration: Motion.reduced ? 0ms : Motion.short-4;
                 easing: Session.drawer ? Easing.enter : Easing.exit;
             }
             drawer-focus := FocusScope {
                 width: 0px; height: 0px; focus-on-click: false; focus-on-tab-navigation: false;
             }
             VerticalLayout {
-                padding: 14px; spacing: 8px;
+                padding: 14px; padding-bottom: 14px + root.safe-bottom; spacing: 8px;
                 HorizontalLayout {
                     padding-left: 10px; spacing: 8px;
                     Symbol { glyph: @image-url("icons/school.svg"); ink: Palette.primary; y: 12px; }
@@ -397,23 +380,20 @@ export component App inherits Window {
         }
         sheet := Rectangle {
             // A sheet is as tall as what it shows, at most four fifths of the
-            // window. The scanner shows the camera and takes that maximum.
-            out property <length> expanded-height: min(parent.height * 0.80, 650px,
+            // window. Only `y` animates so there is zero per-frame relayout.
+            out property <length> expanded-height: min(parent.height * 0.82, 660px + root.safe-bottom,
                 Session.sheet.kind == DetailKind.scanner ? parent.height : 48px + sheet-details.natural-height);
-            property <bool> has-source: Session.sheet-origin.width > 0px;
-            property <length> source-x: Session.sheet-origin.x - shell.x;
-            y: Session.sheet-open ? parent.height - expanded-height : has-source ? Session.sheet-origin.y : parent.height;
-            height: Session.sheet-open || !has-source ? expanded-height : Session.sheet-origin.height;
-            x: Session.sheet-open ? 0px : has-source ? source-x : 16px;
-            width: Session.sheet-open ? parent.width : has-source ? Session.sheet-origin.width : parent.width - 32px;
-            border-top-left-radius: Session.sheet-open || !has-source ? Shape.extra-large : Session.sheet-origin.radius;
-            border-top-right-radius: self.border-top-left-radius;
+            x: 0px;
+            width: parent.width;
+            height: expanded-height;
+            y: Session.sheet-open ? parent.height - expanded-height : parent.height;
+            border-top-left-radius: Shape.extra-large;
+            border-top-right-radius: Shape.extra-large;
             background: Palette.surface-container-high;
             clip: true;
-            opacity: Session.sheet-open ? 1 : 0;
-            visible: Session.sheet-open || self.opacity > 0;
-            animate x, y, width, height, opacity, border-top-left-radius, border-top-right-radius {
-                duration: Motion.reduced ? 0ms : Session.sheet-open ? Motion.medium-2 : Motion.medium-1;
+            visible: Session.sheet-open || self.y < parent.height;
+            animate y {
+                duration: Motion.reduced ? 0ms : Motion.short-4;
                 easing: Session.sheet-open ? Easing.enter : Easing.exit;
             }
             sheet-focus := FocusScope {
@@ -476,7 +456,7 @@ export component App inherits Window {
                 }
                 sheet-details := Details {
                     visible: Session.sheet.kind != DetailKind.scanner;
-                    in-modal: true; interactive: Session.sheet-open; info: Session.sheet; vertical-stretch: 1;
+                    in-modal: true; safe-bottom: root.safe-bottom; interactive: Session.sheet-open; info: Session.sheet; vertical-stretch: 1;
                 }
             }
         }
@@ -484,14 +464,10 @@ export component App inherits Window {
             accessible-role: text;
             accessible-live-region: polite;
             accessible-label: Session.snackbar;
-            // The message rises from the bar and sinks back into it. The
-            // properties pass through `animate` in place of the position and
-            // the opacity, which an element animates from their defaults at
-            // its creation.
             property <length> lift: Session.snackbar-shown ? 0px : 24px;
             property <float> alpha: Session.snackbar-shown ? 1 : 0;
-            animate lift, alpha { duration: Motion.reduced ? 0ms : Motion.short-4; easing: Easing.standard; }
-            x: 16px; y: parent.height - self.height - (Session.setup == "" && Session.detail-page == DetailKind.none ? Spacing.nav-bar-height + 16px : 16px) + self.lift;
+            animate lift, alpha { duration: Motion.reduced ? 0ms : Motion.short-3; easing: Easing.standard; }
+            x: 16px; y: parent.height - self.height - root.safe-bottom - (Session.setup == "" && Session.detail-page == DetailKind.none ? Spacing.nav-bar-height + 16px : 16px) + self.lift;
             opacity: self.alpha;
             width: parent.width - 32px; height: max(52px, snack-label.min-height + 12px);
             border-radius: Shape.medium;

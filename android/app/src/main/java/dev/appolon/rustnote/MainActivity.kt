@@ -21,6 +21,7 @@ import androidx.annotation.RequiresApi
 import androidx.core.app.ActivityCompat
 import androidx.core.content.ContextCompat
 import androidx.core.view.ViewCompat
+import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import com.journeyapps.barcodescanner.ScanIntentResult
 import com.journeyapps.barcodescanner.ScanOptions
@@ -204,6 +205,10 @@ class MainActivity : NativeActivity() {
      * gets the keyboard.
      */
     private fun reportInsets() {
+        WindowCompat.setDecorFitsSystemWindows(window, false)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            window.isNavigationBarContrastEnforced = false
+        }
         val content = findViewById<View>(android.R.id.content) ?: return
         ViewCompat.setOnApplyWindowInsetsListener(content) { _, insets ->
             val covered = WindowInsetsCompat.Type.displayCutout()
@@ -213,6 +218,7 @@ class MainActivity : NativeActivity() {
             NativeBridge.onSafeAreaChanged(top, bottom)
             insets
         }
+        ViewCompat.requestApplyInsets(content)
     }
 
     /**
