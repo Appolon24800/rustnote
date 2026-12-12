@@ -392,7 +392,7 @@ grade-count = { $plural ->
    *[other] { $count } grades
     }
 simulate-grade = Simulate a grade
-simulate-hint = See how a new grade changes your average.
+simulate-hint = Estimate based on published grades. It excludes optional and bonus work and assumes equal weights where none are given.
 sim-score = Score
 sim-out-of = Out of
 sim-weight = Weight
@@ -420,3 +420,17 @@ tomorrow-lessons = Tomorrow's lessons
 next-lessons-on = Next lessons · { $date }
 tomorrow-lunch = Tomorrow's lunch
 next-lunch = Next lunch
+
+school-restricted-hours = Your school limits access at this time. Some updates may appear later.
+school-links = School links and contacts
+documents-to-sign = { $plural ->
+    [one] One document needs your signature in PRONOTE.
+   *[other] { $count } documents need your signature in PRONOTE.
+}
+grade-assessment = Assessment
+grade-class = Class average
+grade-lowest = Lowest grade
+grade-highest = Highest grade
+grade-coefficient = Weight
+grade-optional = Optional
+grade-bonus = Bonus

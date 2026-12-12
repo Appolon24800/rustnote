@@ -32,7 +32,7 @@ impl State {
         let destination = match name {
             "timetable-day" | "timetable-empty" | "lesson-sheet" => "timetable",
             "homework-sheet" => "homework",
-            "grade-detail" => "grades",
+            "grade-detail" | "grades-narrow" | "assessment" => "grades",
             "skill-sheet" => "skills",
             "report-detail" => "reports",
             "attendance-sheet" => "attendance",
@@ -87,6 +87,25 @@ impl State {
             }
             "homework-sheet" => {
                 self.open_record(ui, "homework", "h1", false);
+            }
+            "home-notices" => {
+                if let Some(data) = self.data.as_mut() {
+                    data.outside_connection_hours = true;
+                    data.documents_to_sign = 2;
+                }
+            }
+            "assessment" => {
+                self.open_record(ui, "grade", "p1/s0", false);
+                self.open_record(ui, "assessment", "assessment/p1/s0/g1-0-0", false);
+            }
+            "grades-narrow" => {
+                self.filter = 1;
+                if let Some(data) = self.data.as_mut() {
+                    let subjects = &mut data.grades[1].subjects;
+                    subjects[0].grades[0].mark = GradeMark::NotReturnedZero;
+                    subjects[1].grades[3].mark = GradeMark::Congratulations;
+                    subjects[2].grades[2].mark = GradeMark::Absent;
+                }
             }
             "grade-detail" => {
                 self.open_record(ui, "grade", "p1/s0", false);
@@ -143,6 +162,7 @@ pub fn preview_pages() -> Vec<Shot> {
     [
         "home",
         "home-dark",
+        "home-notices",
         "home-en",
         "home-es-narrow",
         "home-safe-area",
@@ -155,7 +175,9 @@ pub fn preview_pages() -> Vec<Shot> {
         "homework",
         "homework-sheet",
         "grades",
+        "grades-narrow",
         "grade-detail",
+        "assessment",
         "skills",
         "skill-sheet",
         "reports",
@@ -193,7 +215,7 @@ pub fn preview_pages() -> Vec<Shot> {
     .into_iter()
     .map(|name| {
         let mut shot = Shot::new(name);
-        if name == "home-es-narrow" {
+        if matches!(name, "home-es-narrow" | "grades-narrow") {
             shot.width = 320;
             shot.height = 640;
         }

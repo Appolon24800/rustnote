@@ -395,7 +395,7 @@ grade-count = { $plural ->
    *[other] { $count } voti
     }
 simulate-grade = Simula un voto
-simulate-hint = Scopri come un nuovo voto cambia la tua media.
+simulate-hint = Stima basata sui voti pubblicati. Esclude prove facoltative e bonus e usa un peso di 1 se non indicato.
 sim-score = Voto
 sim-out-of = Su
 sim-weight = Peso
@@ -423,3 +423,17 @@ tomorrow-lessons = Lezioni di domani
 next-lessons-on = Prossime lezioni · { $date }
 tomorrow-lunch = Menu di domani
 next-lunch = Prossimo menu
+
+school-restricted-hours = La scuola limita l'accesso in questa fascia oraria. Alcuni aggiornamenti potrebbero apparire più tardi.
+school-links = Link e contatti utili
+documents-to-sign = { $plural ->
+    [one] Un documento richiede la tua firma in PRONOTE.
+   *[other] { $count } documenti richiedono la tua firma in PRONOTE.
+}
+grade-assessment = Verifica
+grade-class = Media della classe
+grade-lowest = Voto più basso
+grade-highest = Voto più alto
+grade-coefficient = Peso
+grade-optional = Facoltativo
+grade-bonus = Bonus

@@ -165,6 +165,9 @@ impl State {
         } else if self.detail.is_some() {
             self.close_detail(ui, true);
             self.persist(ui);
+        } else if self.search_open {
+            self.action(ui, "toggle-search", "");
+            return true;
         } else if let Some(destination) = self.history.pop() {
             self.navigate(ui, &destination, false);
         } else if self.destination != "home" && self.scope.is_some() {
@@ -179,6 +182,7 @@ impl State {
 
     pub(super) fn select(&mut self, ui: &App, index: i32) {
         let index = index.max(0) as usize;
+        let previous = (self.day, self.menu_day, self.filter);
         match self.destination.as_str() {
             "timetable" => self.day = index.min(6),
             "menus" => {
@@ -193,8 +197,22 @@ impl State {
             "grades" => self.filter = index.min(1),
             _ => {}
         }
+        if previous == (self.day, self.menu_day, self.filter) {
+            return;
+        }
+        self.restore_scroll(ui, 0.0);
         self.render(ui);
         self.persist(ui);
+    }
+
+    fn select_date(&mut self, date: NaiveDate) {
+        let today = self.today();
+        let days = date.signed_duration_since(today).num_days();
+        if days.unsigned_abs() <= 130 * 7 {
+            self.week =
+                ((timetable::monday(date) - timetable::monday(today)).num_days() / 7) as i32;
+            self.day = date.weekday().num_days_from_monday() as usize;
+        }
     }
 
     pub(super) fn step(&mut self, ui: &App, offset: i32) {
@@ -325,13 +343,7 @@ impl State {
             date: Some(date), ..
         } = route
         {
-            let today = self.today();
-            let days = date.signed_duration_since(today).num_days();
-            if days.unsigned_abs() <= 130 * 7 {
-                self.week =
-                    ((timetable::monday(*date) - timetable::monday(today)).num_days() / 7) as i32;
-                self.day = date.weekday().num_days_from_monday() as usize;
-            }
+            self.select_date(*date);
         }
         let period_tab = match page.as_str() {
             "grades" => Some(PeriodTab::Grades),
@@ -433,6 +445,7 @@ impl State {
                 let can_write = self.can_write(WriteKind::Homework);
                 view::homework_detail(row, pending.copied(), can_write)
             }),
+            "assessment" => view::assessment_detail(data, id),
             "grade" => id.split_once('/').and_then(|(period, subject)| {
                 let period_grades = data.grades.iter().find(|row| row.period_id == period)?;
                 let subject_grades = period_grades
@@ -1522,6 +1535,7 @@ impl State {
                     "messages" | "homework" | "lesson-log" | "documents"
                 ) =>
             {
+                self.restore_scroll(ui, 0.0);
                 self.query = value.into();
                 session.set_query(value.into());
                 if let Some(data) = &self.data {
@@ -1593,6 +1607,15 @@ impl State {
     }
 
     fn detail_row(&mut self, ui: &App, id: &str) {
+        if id.starts_with("assessment/")
+            && self
+                .detail
+                .as_ref()
+                .is_some_and(|route| route.kind == "grade")
+        {
+            self.open_record(ui, "assessment", id, false);
+            return;
+        }
         if id.starts_with("https://") || id.starts_with("attachment/") {
             self.open_link(ui, id);
             return;
@@ -1837,7 +1860,10 @@ impl State {
     pub(super) fn action(&mut self, ui: &App, action: &str, id: &str) {
         let session = ui.global::<Session>();
         match action {
-            "drawer" => session.set_drawer(true),
+            "drawer" => {
+                session.set_drawer(true);
+                return;
+            }
             "account" => {
                 self.account_management = false;
                 session.set_drawer(false);
@@ -1922,8 +1948,19 @@ impl State {
             }
             "submit-qr" => self.connect_qr(ui),
             "connect" => self.connect(ui),
-            "week-mode" => self.day_list = !self.day_list,
+            "show-day" if self.destination == "home" && self.allowed("timetable") => {
+                if let Ok(date) = id.parse::<NaiveDate>() {
+                    self.select_date(date);
+                    self.transition(ui, "timetable");
+                }
+                return;
+            }
+            "week-mode" => {
+                self.restore_scroll(ui, 0.0);
+                self.day_list = !self.day_list;
+            }
             "week-today" => {
+                self.restore_scroll(ui, 0.0);
                 self.reset_calendar();
                 self.activate_reads(ui);
             }
@@ -1949,6 +1986,7 @@ impl State {
             "toggle-search" => {
                 self.search_open = !self.search_open;
                 if !self.search_open {
+                    self.restore_scroll(ui, 0.0);
                     self.query.clear();
                     session.set_query(SharedString::default());
                 }
@@ -1970,6 +2008,7 @@ impl State {
                 }
             }
             "reset-filter" => {
+                self.restore_scroll(ui, 0.0);
                 self.filter = 0;
                 self.query.clear();
             }
@@ -1978,6 +2017,7 @@ impl State {
                     .period_tab()
                     .filter(|tab| self.period_options(*tab).iter().any(|row| row.id == id))
                 {
+                    self.restore_scroll(ui, 0.0);
                     self.periods.insert(tab, id.into());
                     self.activate_reads(ui);
                 }
@@ -1988,6 +2028,13 @@ impl State {
             }
             "homework" => {
                 self.open_record(ui, "homework", id, true);
+                return;
+            }
+            "grade" | "row"
+                if id.starts_with("assessment/")
+                    && matches!(self.destination.as_str(), "grades" | "home") =>
+            {
+                self.open_record(ui, "assessment", id, false);
                 return;
             }
             "grade" => {
@@ -2150,12 +2197,12 @@ pub(super) fn route_target(route: &SchoolRoute) -> (&'static str, &'static str, 
 fn record_destination(kind: &str) -> &str {
     match kind {
         "lesson" => "timetable",
-        "grade" => "grades",
+        "grade" | "assessment" => "grades",
         other => other,
     }
 }
 
-fn safe_https(input: &str) -> Option<Url> {
+pub(super) fn safe_https(input: &str) -> Option<Url> {
     let url = Url::parse(input.trim()).ok()?;
     (url.scheme() == "https"
         && url.has_host()

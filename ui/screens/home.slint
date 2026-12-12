@@ -1,12 +1,10 @@
 import { Backend, Entry, HomeData, Session, Tr } from "../viewmodels.slint";
 import { Palette, Shape, Spacing, Type } from "../m3/tokens.slint";
-import { ActionArea, Badge, Heading, Label, LessonCard, RecordRow, Symbol } from "../m3/components.slint";
+import { PageScroll, ActionArea, Badge, Heading, Label, LessonCard, RecordRow, Symbol } from "../m3/components.slint";
 
-export component Home inherits Flickable {
-    mouse-drag-pan-enabled: true;
+export component Home inherits PageScroll {
     content-width: self.width;
     content-height: max(self.height, page.preferred-height);
-    changed content-y => { Backend.scroll(-self.content-y / 1px); }
     page := VerticalLayout {
         x: 0px;
         y: 0px;
@@ -17,6 +15,25 @@ export component Home inherits Flickable {
         padding-top: Spacing.s;
         padding-bottom: Spacing.xl;
         spacing: 8px;
+        for notice in HomeData.notices: Rectangle {
+            min-height: notice-body.min-height;
+            vertical-stretch: 0;
+            border-radius: Shape.medium;
+            background: Palette.secondary-container;
+            notice-body := HorizontalLayout {
+                padding: 12px;
+                spacing: 10px;
+                Symbol { width: 20px; height: 20px; glyph: @image-url("../icons/info.svg"); ink: Palette.on-secondary-container; }
+                Label {
+                    min-width: 0px;
+                    horizontal-stretch: 1;
+                    text: notice;
+                    wrap: word-wrap;
+                    overflow: clip;
+                    color: Palette.on-secondary-container;
+                }
+            }
+        }
         if HomeData.spotlight-title != "": ActionArea {
             captures-origin: true;
             min-height: spotlight-body.min-height;
@@ -92,6 +109,7 @@ export component Home inherits Flickable {
             spacing: 8px;
             for item in HomeData.homework: RecordRow {
                 item: item;
+                wrap-meta: true;
                 checkable: Session.can-mark-homework;
                 opened(id) => { Backend.action("homework", id); }
                 toggled(id) => { Backend.action("toggle-homework", id); }
@@ -100,7 +118,7 @@ export component Home inherits Flickable {
         if HomeData.show-timetable: Heading {
             title: HomeData.lessons-heading != "" ? HomeData.lessons-heading : Tr.text("today-lessons");
             action-label: Tr.text("see-all");
-            activated => { Backend.navigate("timetable"); }
+            activated => { Backend.action("show-day", HomeData.lessons-date); }
         }
         if HomeData.show-timetable && HomeData.lessons.length == 0: Label {
             text: HomeData.lessons-hint; wrap: word-wrap; color: Palette.on-surface-variant;
@@ -153,6 +171,7 @@ export component Home inherits Flickable {
             spacing: 8px;
             for item in HomeData.homework: RecordRow {
                 item: item;
+                wrap-meta: true;
                 checkable: Session.can-mark-homework;
                 opened(id) => { Backend.action("homework", id); }
                 toggled(id) => { Backend.action("toggle-homework", id); }
@@ -170,6 +189,13 @@ export component Home inherits Flickable {
         for item in HomeData.updates: RecordRow {
             item: item;
             opened(id) => { Backend.navigate(id); }
+        }
+        if HomeData.school-links.length > 0: Heading { title: Tr.text("school-links"); }
+        for item in HomeData.school-links: RecordRow {
+            item: item;
+            wrap-meta: true;
+            interactive: item.id != "";
+            opened(id) => { Backend.action("open-link", id); }
         }
     }
 }

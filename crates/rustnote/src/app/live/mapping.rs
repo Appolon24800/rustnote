@@ -225,21 +225,66 @@ fn average(row: &core::Averages) -> Average {
     }
 }
 
+pub(super) fn school_links(links: Vec<core::UsefulLink>) -> Vec<SchoolLink> {
+    links
+        .into_iter()
+        .filter_map(|row| {
+            let url = row
+                .url
+                .as_deref()
+                .and_then(super::super::actions::safe_https);
+            let label = row.label.trim();
+            let comment = row.comment.plain_text();
+            let label = if label.is_empty() {
+                url.as_ref()
+                    .and_then(url::Url::host_str)
+                    .unwrap_or_default()
+            } else {
+                label
+            };
+            if label.is_empty() && comment.is_empty() {
+                return None;
+            }
+            Some(SchoolLink {
+                label: label.to_owned(),
+                url: url.map(String::from).unwrap_or_default(),
+                comment,
+            })
+        })
+        .collect()
+}
+
 pub(super) fn grades(data: core::Grades, period_id: String) -> Grades {
-    fn add_subject(rows: &mut Vec<SubjectGrades>, row: core::SubjectAverage) {
+    use std::collections::HashMap;
+    // The same subject can have separate grading services. Join by the
+    // service reference within this response, even when the names match.
+    fn add_subject(
+        rows: &mut Vec<SubjectGrades>,
+        services: &mut HashMap<String, usize>,
+        row: core::SubjectAverage,
+    ) {
+        let mut subject = subject(Some(&row.subject), "", None);
+        let reference = row.subject.reference.id;
+        if !reference.is_empty() {
+            services.insert(reference.clone(), rows.len());
+        }
+        if rows.iter().any(|r| r.subject.id == subject.id) {
+            subject.id = record_id((&subject.name, &reference, rows.len()));
+        }
         rows.push(SubjectGrades {
-            subject: subject(Some(&row.subject), "", None),
+            subject,
             average: average(&row.averages),
             coefficient: None,
             grades: Vec::new(),
         });
         for service in row.services {
-            add_subject(rows, service);
+            add_subject(rows, services, service);
         }
     }
     let mut subjects = Vec::new();
+    let mut services = HashMap::new();
     for row in data.subjects {
-        add_subject(&mut subjects, row);
+        add_subject(&mut subjects, &mut services, row);
     }
     for row in data.assignments {
         let subject = subject(row.subject.as_ref(), "", None);
@@ -248,6 +293,7 @@ pub(super) fn grades(data: core::Grades, period_id: String) -> Grades {
             row.date,
             &row.reference.label,
             row.coefficient,
+            &row.reference.id,
         ));
         let mark = match row.mark.as_ref().map(|mark| &mark.value) {
             Some(core::GradeMark::Number(value)) => GradeMark::Score(*value as f32),
@@ -262,9 +308,11 @@ pub(super) fn grades(data: core::Grades, period_id: String) -> Grades {
             Some(core::GradeMark::Code(_) | core::GradeMark::Other) => GradeMark::Ungraded,
             Some(core::GradeMark::Empty) | None => GradeMark::Missing,
         };
-        let index = subjects
-            .iter()
-            .position(|row| row.subject.id == subject.id)
+        let index = row
+            .service
+            .as_ref()
+            .and_then(|service| services.get(&service.id).copied())
+            .or_else(|| subjects.iter().position(|row| row.subject.id == subject.id))
             .unwrap_or_else(|| {
                 subjects.push(SubjectGrades {
                     subject,
@@ -281,6 +329,10 @@ pub(super) fn grades(data: core::Grades, period_id: String) -> Grades {
             mark,
             out_of: number(row.scale.as_ref().or(row.default_scale.as_ref())),
             class_average: number(row.class_average.as_ref()),
+            minimum: number(row.minimum.as_ref()),
+            maximum: number(row.maximum.as_ref()),
+            optional: row.optional,
+            bonus: row.bonus,
             coefficient: row.coefficient.map(|value| value as f32),
             comment: row.comment.plain_text(),
         });

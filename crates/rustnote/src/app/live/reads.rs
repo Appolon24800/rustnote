@@ -230,7 +230,14 @@ impl LiveProvider {
                     home_date: home.date,
                     timetable: mapping::timetable("home", home.timetable),
                     homework: mapping::homework(home.homework),
-                    grades: vec![mapping::grades(home.grades, String::new())],
+                    home_grades: Some(mapping::grades(home.grades, String::new())),
+                    outside_connection_hours: home.outside_connection_hours,
+                    documents_to_sign: home
+                        .documents_to_sign
+                        .and_then(|n| n.try_into().ok())
+                        .unwrap_or_default(),
+                    school_links: mapping::school_links(home.useful_links),
+                    home_menus: mapping::menus(home.menus),
                     discussions: home
                         .discussions
                         .into_iter()

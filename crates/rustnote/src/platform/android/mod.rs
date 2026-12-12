@@ -48,9 +48,7 @@ const NEW_TASK: jint = 0x1000_0000;
 const GRANT_READ: jint = 0x1;
 /// Cache file, under the app's private files directory next to the secrets.
 const CACHE_FILE: &str = "rustnote/cache.sqlite3";
-/// The rate the interface asks the display for, in frames a second.
-/// With `FRAME_RATE_DEFAULT`, Android selects 120 Hz on 120 Hz displays and
-/// the native refresh rate on 60/90 Hz panels.
+/// Android chooses the actual refresh rate based on display and power policy.
 const FRAME_RATE: f32 = 120.0;
 /// `ANATIVEWINDOW_FRAME_RATE_COMPATIBILITY_DEFAULT`.
 const FRAME_RATE_DEFAULT: i8 = 0;
@@ -405,22 +403,9 @@ fn cache() -> Result<Arc<dyn Cache>, StoreError> {
         .map_err(|error| StoreError::Unavailable(error.to_string()))
 }
 
-/// Asks the surface for [`FRAME_RATE`] frames a second.
-///
-/// Slint draws a frame at each vsync of the display. A frame of this
-/// interface needs more than the 8 ms that a display of 120 Hz leaves, so on
-/// such a display each frame lands one or two vsync late and the motion
-/// stutters. At sixty the same frame is on time.
-///
-/// `ANativeWindow_setFrameRate` lives in the window library of the NDK, from
-/// Android 11. A reference to it bound where this library loads would stop
-/// this library from loading: the app does not link that one, and before
-/// Android 11 the function is missing. So the window library is opened and
-/// the function looked up at each call. Before Android 11 nothing is found,
-/// and no display runs faster than sixty. The request is made each time the
-/// renderer is set up: the surface changes when the app returns from the
-/// background.
-fn cap_frame_rate() {
+/// Request the target rate on each new surface, including after resume.
+/// Resolve the Android 11 API at runtime so older devices can load the app.
+fn request_frame_rate() {
     use std::ffi::{c_char, c_int, c_void, CStr};
     #[link(name = "dl")]
     extern "C" {
@@ -497,7 +482,7 @@ impl Services for AndroidServices {
             slint::RenderingState::RenderingSetup => {
                 DRAWN_FRAMES_COUNT.store(0, Ordering::SeqCst);
                 RENDERER_SURFACE.store(java::surface_ptr(), Ordering::SeqCst);
-                cap_frame_rate();
+                request_frame_rate();
             }
             slint::RenderingState::AfterRendering => {
                 // Nothing on the screen changes by itself after the first

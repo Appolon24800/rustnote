@@ -129,10 +129,14 @@ export global Session {
     // can share it.
     in-out property <bool> file-shareable;
     in-out property <float> scroll-offset;
+    in-out property <int> scroll-request;
+    in-out property <int> return-to-top;
     in-out property <bool> scrolled;
     in-out property <[Entry]> establishments;
 }
 export global HomeData {
+    in-out property <[string]> notices;
+    in-out property <[Entry]> school-links;
     in-out property <string> greeting;
     in-out property <string> date;
     in-out property <string> spotlight-id;
@@ -142,6 +146,7 @@ export global HomeData {
     in-out property <string> spotlight-countdown;
     in-out property <color> spotlight-tint;
     in-out property <string> lessons-heading;
+    in-out property <string> lessons-date;
     in-out property <bool> homework-first;
     in-out property <string> lunch-heading;
     in-out property <string> lunch-title;

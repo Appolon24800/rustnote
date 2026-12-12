@@ -1,6 +1,6 @@
 import { Backend, LessonDisplayStatus, Session, Tr, WeekData } from "../viewmodels.slint";
 import { Palette, Shape, Spacing, Type } from "../m3/tokens.slint";
-import { ActionArea, Chip, EmptyState, IconButton, Label, LessonCard, WeekDay } from "../m3/components.slint";
+import { PageScroll, ActionArea, Chip, EmptyState, IconButton, Label, LessonCard, WeekDay } from "../m3/components.slint";
 
 export component Timetable inherits VerticalLayout {
     private property <bool> can-show-grid: WeekData.grid-available && self.height >= 500px && self.width >= 345px && Type.scale <= 1.2;
@@ -55,12 +55,10 @@ export component Timetable inherits VerticalLayout {
             wrap: word-wrap;
         }
     }
-    if day-view && WeekData.lessons.length > 0: day-scroll := Flickable {
+    if day-view && WeekData.lessons.length > 0: day-scroll := PageScroll {
         vertical-stretch: 1;
-        mouse-drag-pan-enabled: true;
         content-width: self.width;
         content-height: max(self.height, day-lessons.preferred-height);
-        changed content-y => { Backend.scroll(-self.content-y / 1px); }
         day-lessons := VerticalLayout {
             x: 0px;
             y: 0px;
@@ -112,8 +110,7 @@ export component Timetable inherits VerticalLayout {
             height: max(1px, slot.duration * parent.grid-height - 2px);
             border-radius: Shape.small;
             background: slot.status == LessonDisplayStatus.cancelled ? Palette.error-container.with-alpha(0.45) :
-                Palette.surface-container-low.mix(slot.tint, 18%);
-            opacity: slot.status == LessonDisplayStatus.cancelled ? 0.72 : 1;
+                slot.tint.mix(Palette.surface-container-low, 14%);
             description: slot.label;
             activated => { Backend.action("lesson", slot.id); }
             Rectangle {
@@ -123,9 +120,12 @@ export component Timetable inherits VerticalLayout {
             }
             VerticalLayout {
                 padding-left: 5px; padding-right: 2px; padding-top: 2px; alignment: start; spacing: 1px;
-                Label { text: slot.title; font-size: Type.label-small; font-weight: 700; }
-                if parent.height >= 27px: Label { text: slot.room; color: Palette.on-surface-variant; font-size: Type.label-small; }
-                if slot.status != LessonDisplayStatus.scheduled && parent.height >= 43px: Label {
+                if parent.height >= 16px * Type.scale: Label { min-width: 0px; text: slot.title; font-size: Type.label-small; font-weight: 700; }
+                if slot.room != "" && parent.height >= (slot.status == LessonDisplayStatus.scheduled ? 30px : 45px) * Type.scale: Label {
+                    min-width: 0px; text: slot.room; color: Palette.on-surface; font-size: Type.label-small;
+                }
+                if slot.status != LessonDisplayStatus.scheduled && parent.height >= 30px * Type.scale: Label {
+                    min-width: 0px;
                     text: Tr.text(slot.status == LessonDisplayStatus.cancelled ? "cancelled-short" : "modified-short");
                     color: slot.status == LessonDisplayStatus.cancelled ? Palette.error : Palette.primary;
                     font-size: Type.label-small; font-weight: 700;

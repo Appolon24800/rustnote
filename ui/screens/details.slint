@@ -39,7 +39,19 @@ export component Details inherits Rectangle {
                     Symbol { x: 12px; y: 12px; width: 24px; height: 24px; glyph: root.info.symbol; ink: Palette.on-surface; }
                 }
             }
-            Intro { kicker: root.info.subtitle; title: root.in-modal ? root.info.title : ""; description: root.info.summary; }
+            Intro {
+                kicker: root.info.subtitle;
+                title: root.in-modal ? root.info.title : "";
+                description: root.in-modal && root.info.kind == DetailKind.grade ? "" : root.info.summary;
+            }
+            if root.in-modal && root.info.kind == DetailKind.grade: Label {
+                text: root.info.summary;
+                font-size: Type.headline-small;
+                font-weight: 700;
+                color: Palette.primary;
+                wrap: word-wrap;
+                overflow: clip;
+            }
             if root.info.loading: Label {
                 accessible-role: progress-indicator;
                 accessible-label: self.text;
@@ -92,11 +104,11 @@ export component Details inherits Rectangle {
                         LineTo { x: i + 1 < root.info.points.length ? root.info.points[i+1].x : p.x;
                             y: i + 1 < root.info.points.length ? root.info.points[i+1].y : p.y; }
                     }
-                    for p in root.info.points: Rectangle {
+                    for p[i] in root.info.points: Rectangle {
                         x: parent.width * p.x / 100 - self.width/2;
                         y: parent.height * p.y / 100 - self.height/2;
                         width: 6px; height: 6px; border-radius: Shape.full; background: Palette.primary;
-                        Label { width: 34px; height: 14px; x: -14px; y: -16px; horizontal-alignment: center; text: p.label; font-size: Type.label-small; color: Palette.on-surface-variant; }
+                        if i == 0 || i == root.info.points.length - 1 || parent.width / max(1, root.info.points.length - 1) >= 44px * Type.scale: Label { width: 34px; height: 14px; x: -14px; y: -16px; horizontal-alignment: center; text: p.label; font-size: Type.label-small; color: Palette.on-surface-variant; }
                     }
                 }
             }
@@ -135,6 +147,7 @@ export component Details inherits Rectangle {
                             activated => { Backend.action("toggle-sim", ""); }
                         }
                     }
+                    Label { text: Tr.text("simulate-hint"); color: Palette.on-surface-variant; font-size: Type.body-small; wrap: word-wrap; overflow: clip; }
                     sim-presets := Flickable {
                         height: 48px;
                         mouse-drag-pan-enabled: true;

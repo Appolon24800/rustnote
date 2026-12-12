@@ -117,6 +117,14 @@ pub struct LessonLogEntry {
     pub attachments: Vec<Attachment>,
 }
 
+/// A link or contact note published on the school dashboard.
+#[derive(Clone, Debug)]
+pub struct SchoolLink {
+    pub label: String,
+    pub url: String,
+    pub comment: String,
+}
+
 /// A published document with a durable record ID and an authenticated file or link.
 #[derive(Clone, Debug)]
 pub struct SchoolDocument {
@@ -197,6 +205,14 @@ pub struct Grade {
     pub mark: GradeMark,
     pub out_of: Option<f32>,
     pub class_average: Option<f32>,
+    #[serde(default)]
+    pub minimum: Option<f32>,
+    #[serde(default)]
+    pub maximum: Option<f32>,
+    #[serde(default)]
+    pub optional: bool,
+    #[serde(default)]
+    pub bonus: bool,
     pub coefficient: Option<f32>,
     pub comment: String,
 }
@@ -425,6 +441,11 @@ impl std::fmt::Debug for Credentials {
 #[derive(Clone, Debug, Default)]
 pub struct SchoolData {
     pub home_date: Option<NaiveDate>,
+    pub outside_connection_hours: bool,
+    pub documents_to_sign: usize,
+    pub school_links: Vec<SchoolLink>,
+    pub home_menus: Vec<Menu>,
+    pub home_grades: Option<Grades>,
     pub identity: Identity,
     pub timetable: Timetable,
     pub homework: Vec<Homework>,

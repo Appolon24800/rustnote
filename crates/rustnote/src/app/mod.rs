@@ -588,6 +588,7 @@ impl State {
             self.clear_resource(&key);
         }
         for key in keys {
+            self.discard_previous_selection(&key);
             // A key that was not read yet is read from the storage first.
             // Its entry may exist from a read that landed on another page.
             // An entry with an error was read: reading it again here, at
@@ -598,6 +599,35 @@ impl State {
             if unread {
                 self.start_read(ui, key, ReadMode::CacheOnly);
             }
+        }
+    }
+
+    // SchoolData stores one range per page. When that slot changes, an
+    // earlier range's freshness would suppress its next read on the way back.
+    fn discard_previous_selection(&mut self, key: &ReadKey) {
+        if !matches!(
+            key,
+            ReadKey::Timetable { .. }
+                | ReadKey::Homework { .. }
+                | ReadKey::Grades(_)
+                | ReadKey::Skills(_)
+                | ReadKey::Reports(_)
+                | ReadKey::Menus(_)
+                | ReadKey::Agenda { .. }
+                | ReadKey::LessonLog { .. }
+        ) {
+            return;
+        }
+        let previous = self
+            .reads
+            .keys()
+            .find(|other| {
+                *other != key && std::mem::discriminant(*other) == std::mem::discriminant(key)
+            })
+            .cloned();
+        if let Some(previous) = previous {
+            self.reads.remove(&previous);
+            self.clear_resource(&previous);
         }
     }
 
@@ -694,10 +724,11 @@ impl State {
                 data.discussions = value.discussions;
                 data.information = value.information;
                 data.attendance = value.attendance;
-                // The latest grades replace the latest grades. The grades by
-                // period come from the reads of that page and stay.
-                data.grades.retain(|grades| !grades.period_id.is_empty());
-                data.grades.extend(value.grades);
+                data.home_grades = value.home_grades;
+                data.home_menus = value.home_menus;
+                data.outside_connection_hours = value.outside_connection_hours;
+                data.documents_to_sign = value.documents_to_sign;
+                data.school_links = value.school_links;
                 if let Some(record) = record {
                     data.attendance = record;
                 }
@@ -978,6 +1009,8 @@ impl State {
         self.day_list = false;
         self.filter = 0;
         self.query.clear();
+        self.search_open = false;
+        ui.global::<Session>().set_search_open(false);
         self.credentials.password = String::new();
         self.school_query.clear();
         self.snackbar.stop();
@@ -991,6 +1024,8 @@ impl State {
         home.set_lessons(Default::default());
         home.set_homework(Default::default());
         home.set_grades(Default::default());
+        home.set_notices(Default::default());
+        home.set_school_links(Default::default());
         home.set_updates(Default::default());
         let week = ui.global::<WeekData>();
         week.set_slots(Default::default());
@@ -1401,6 +1436,7 @@ impl State {
         };
         let session = ui.global::<Session>();
         session.set_scroll_offset(self.scroll_offset);
+        session.set_scroll_request(session.get_scroll_request().wrapping_add(1));
         session.set_scrolled(self.scroll_offset > 0.0);
     }
 
@@ -1414,9 +1450,16 @@ impl State {
         {
             return;
         }
+        let was_scrolled = self.scroll_offset > 0.0;
         self.scroll_offset = offset.clamp(0.0, 100_000.0);
-        ui.global::<Session>()
-            .set_scrolled(self.scroll_offset > 0.0);
+        if was_scrolled != (self.scroll_offset > 0.0) {
+            ui.global::<Session>().set_scrolled(!was_scrolled);
+        }
+        // Reuse the callback for the rest of the gesture.
+        if self.scroll_save.running() {
+            self.scroll_save.restart();
+            return;
+        }
         let weak = ui.as_weak();
         self.scroll_save.start(
             TimerMode::SingleShot,

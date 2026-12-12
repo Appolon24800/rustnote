@@ -177,7 +177,7 @@ impl Services for RecordingServices {
     }
 
     fn is_dark_mode(&self) -> bool {
-        false
+        std::env::var("RUSTNOTE_DARK").is_ok_and(|value| value != "0")
     }
 
     fn system_locale(&self) -> String {
@@ -1392,6 +1392,14 @@ pub(in crate::app) fn production_boot_replays_scoped_demo_records(headless: &Hea
         });
         let home = ui.global::<HomeData>();
         assert!(home.get_greeting().contains("Fixture"));
+        assert!(home
+            .get_notices()
+            .iter()
+            .any(|notice| notice == text("school-restricted-hours").as_str()));
+        assert!(home
+            .get_school_links()
+            .iter()
+            .any(|row| row.id == "https://example.invalid/fixture"));
         let first_rows: Vec<_> = home
             .get_lessons()
             .iter()
@@ -4032,4 +4040,57 @@ fn a_sign_in_to_a_saved_account_keeps_that_account() {
         .id;
     assert_ne!(first, temporary);
     assert_eq!(stores.accounts.list().unwrap().len(), 2);
+}
+
+#[test]
+fn same_name_grading_services_keep_their_own_assignments() {
+    // All the subject names in the sanitised capture are identical.
+    let parsed = parse::grades(&captured("DernieresNotes_student"));
+    let expected = parsed.assignments.len();
+    let grades = mapping::grades(parsed, "term".into());
+    let distinct = grades
+        .subjects
+        .iter()
+        .map(|row| &row.subject.id)
+        .collect::<HashSet<_>>();
+    assert_eq!(distinct.len(), grades.subjects.len());
+    assert!(
+        grades
+            .subjects
+            .iter()
+            .filter(|row| !row.grades.is_empty())
+            .count()
+            > 1
+    );
+    let marks = grades
+        .subjects
+        .iter()
+        .flat_map(|row| &row.grades)
+        .collect::<Vec<_>>();
+    assert_eq!(marks.len(), expected);
+    assert!(marks
+        .iter()
+        .any(|row| row.minimum == Some(3.0) && row.maximum == Some(19.0)));
+}
+
+#[test]
+fn dashboard_links_keep_contact_notes_and_only_open_https() {
+    let links = mapping::school_links(
+        [
+            "https://school.example/help",
+            "javascript:void(0)",
+            "https://name@school.example",
+            "",
+        ]
+        .into_iter()
+        .map(|url| core::UsefulLink {
+            label: "Office".into(),
+            url: Some(url.into()),
+            ..Default::default()
+        })
+        .collect(),
+    );
+    assert_eq!(links.len(), 4);
+    assert_eq!(links[0].url, "https://school.example/help");
+    assert!(links[1..].iter().all(|row| row.url.is_empty()));
 }

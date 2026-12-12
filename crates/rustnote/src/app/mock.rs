@@ -347,6 +347,10 @@ fn grades() -> Vec<Grades> {
                                 mark: GradeMark::Score(score + delta),
                                 out_of: Some(20.0),
                                 class_average: Some(score - 1.6),
+                                minimum: Some(score - 7.0),
+                                maximum: Some(19.5),
+                                optional: false,
+                                bonus: false,
                                 coefficient: Some(if i == 0 { 2.0 } else { 1.25 }),
                                 comment: comments[s].into(),
                             })
@@ -741,6 +745,11 @@ pub fn roster() -> Vec<ClientInfo> {
 pub fn snapshot(scope: &Scope) -> SchoolData {
     let data = SchoolData {
         home_date: None,
+        outside_connection_hours: false,
+        documents_to_sign: 0,
+        school_links: Vec::new(),
+        home_grades: None,
+        home_menus: Vec::new(),
         identity: Identity::default(),
         timetable: timetable(),
         homework: homework(),

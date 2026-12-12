@@ -392,7 +392,7 @@ grade-count = { $plural ->
    *[other] { $count } notas
     }
 simulate-grade = Simular una nota
-simulate-hint = Comprueba cómo cambia tu media con una nota.
+simulate-hint = Estimación basada en las notas publicadas. Excluye trabajos opcionales y bonificaciones. Si falta un coeficiente, se usa 1.
 sim-score = Nota
 sim-out-of = Sobre
 sim-weight = Peso
@@ -420,3 +420,17 @@ tomorrow-lessons = Clases de mañana
 next-lessons-on = Próximas clases · { $date }
 tomorrow-lunch = Menú de mañana
 next-lunch = Próximo menú
+
+school-restricted-hours = El centro limita el acceso a esta hora. Algunas novedades pueden aparecer más tarde.
+school-links = Enlaces y contactos útiles
+documents-to-sign = { $plural ->
+    [one] Un documento requiere tu firma en PRONOTE.
+   *[other] { $count } documentos requieren tu firma en PRONOTE.
+}
+grade-assessment = Evaluación
+grade-class = Media de la clase
+grade-lowest = Nota más baja
+grade-highest = Nota más alta
+grade-coefficient = Coeficiente
+grade-optional = Opcional
+grade-bonus = Bonificación

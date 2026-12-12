@@ -328,6 +328,8 @@ fn write_png(path: &Path, rgb: &[u8], width: u32, height: u32) -> anyhow::Result
     Ok(())
 }
 
+const CLIP_FPS: u64 = 120;
+
 struct ClipRecorder {
     child: Child,
     path: std::path::PathBuf,
@@ -346,7 +348,7 @@ impl ClipRecorder {
                 "-video_size",
                 &size,
                 "-framerate",
-                "60",
+                &CLIP_FPS.to_string(),
                 "-i",
                 "-",
                 "-vf",
@@ -373,16 +375,15 @@ impl ClipRecorder {
     }
 
     fn record_ms(&mut self, headless: &Headless, ms: u64) -> anyhow::Result<()> {
-        let steps = (ms / 16).max(1);
+        let steps = ((ms * CLIP_FPS + 500) / 1000).max(1);
+        let frame_time = Duration::from_secs_f64(1.0 / CLIP_FPS as f64);
         let stdin = self
             .child
             .stdin
             .as_mut()
             .context("ffmpeg stdin unavailable")?;
         for _ in 0..steps {
-            headless
-                .now
-                .set(headless.now.get() + Duration::from_millis(16));
+            headless.now.set(headless.now.get() + frame_time);
             slint::platform::update_timers_and_animations();
             headless.flush_events();
             let (_, rgb) = headless.render_now();
@@ -405,7 +406,7 @@ impl ClipRecorder {
     }
 }
 
-/// Records deterministic 60 fps MP4 clips of key UI animations and student flows.
+/// Records deterministic 120 fps MP4 clips of key UI animations and student flows.
 pub fn record_clips(dir: &Path) -> anyhow::Result<()> {
     std::fs::create_dir_all(dir)?;
     let scale: f32 = std::env::var("RUSTNOTE_PREVIEW_SCALE")
@@ -487,7 +488,66 @@ pub fn record_clips(dir: &Path) -> anyhow::Result<()> {
     rec.record_ms(&headless, 900)?;
     backend.invoke_action("sim-reset".into(), "".into());
     rec.record_ms(&headless, 700)?;
+    let _ = backend.invoke_back();
+    rec.record_ms(&headless, 650)?;
     rec.finish()?;
 
     Ok(())
+}
+
+#[cfg(test)]
+#[test]
+#[ignore = "manual frame timing on the desktop software renderer"]
+fn long_grade_list_frame_times() {
+    use crate::ui::PageData;
+    use slint::{LogicalPosition, Model, ModelRc};
+
+    let preview = Headless::new(1.0).unwrap();
+    preview.resize(412, 915);
+    crate::app::prepare_preview(preview.ui(), "grades");
+    preview.advance(400);
+    let page = preview.ui().global::<PageData>();
+    let rows = page.get_rows();
+    assert!(rows.row_count() > 0);
+    let many = (0..500)
+        .map(|i| rows.row_data(i % rows.row_count()).unwrap())
+        .collect::<Vec<_>>();
+    let mut buffer = vec![Rgb565Pixel::from_rgb(0, 0, 0); 412 * 915];
+    let mut draw = || {
+        preview.window.request_redraw();
+        preview.window.draw_if_needed(|renderer| {
+            renderer.render(&mut buffer, 412);
+        });
+    };
+    let start = Instant::now();
+    page.set_rows(ModelRc::from(many.as_slice()));
+    draw();
+    let first = start.elapsed();
+    let mut times = Vec::new();
+    for _ in 0..240 {
+        let start = Instant::now();
+        preview
+            .now
+            .set(preview.now.get() + Duration::from_secs_f64(1.0 / 120.0));
+        slint::platform::update_timers_and_animations();
+        preview.window.dispatch_event(WindowEvent::PointerScrolled {
+            position: LogicalPosition::new(200.0, 500.0),
+            delta_x: 0.0,
+            delta_y: -12.0,
+        });
+        draw();
+        times.push(start.elapsed());
+    }
+    assert!(preview.ui().global::<Session>().get_scrolled());
+    times.sort_unstable();
+    eprintln!(
+        "First frame {first:?}, median {:?}, p95 {:?}, worst {:?}, {} over budget",
+        times[120],
+        times[227],
+        times[239],
+        times
+            .iter()
+            .filter(|t| t.as_secs_f64() > 1.0 / 120.0)
+            .count()
+    );
 }

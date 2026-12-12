@@ -29,6 +29,7 @@ component Skeleton inherits VerticalLayout {
 
 component NavBar inherits Rectangle {
     in property <length> safe-bottom: 0px;
+    in property <float> position;
     height: Spacing.nav-bar-height + root.safe-bottom;
     background: Palette.surface-container;
     accessible-role: tab-list;
@@ -36,12 +37,11 @@ component NavBar inherits Rectangle {
     Rectangle { y: 0px; height: 1px; background: Palette.outline-variant.with-alpha(0.45); }
     Rectangle {
         y: 10px; height: 32px;
-        x: max(0, Session.active-tab) * root.item-width + (root.item-width - self.width)/2;
-        width: 64px;
+        x: (root.position + 0.5) * root.item-width - self.width / 2;
+        width: min(64px, root.item-width - 8px);
         opacity: Session.active-tab < 0 ? 0 : 1;
         border-radius: Shape.full;
         background: Palette.secondary-container;
-        animate x { duration: Motion.reduced ? 0ms : Motion.short-4; easing: Easing.standard; }
     }
     for tab[i] in Session.tabs: ActionArea {
         height: Spacing.nav-bar-height;
@@ -82,7 +82,10 @@ component NavBar inherits Rectangle {
             font-weight: i == Session.active-tab ? 700 : 500;
             color: i == Session.active-tab ? Palette.on-surface : Palette.on-surface-variant;
         }
-        activated => { Backend.navigate(tab.key); }
+        activated => {
+            if self.selected { Session.return-to-top += 1; }
+            else { Backend.navigate(tab.key); }
+        }
     }
 }
 
@@ -101,6 +104,27 @@ export component App inherits Window {
     private property <float> font-scale: 1rem / root.platform-font-base;
     private property <int> modal-layer: Session.sheet-open ? 2 : Session.drawer ? 1 : 0;
     private property <bool> in-setup: Session.setup != "";
+    // Animate fractions so resizing or opening the keyboard never starts a slide.
+    private property <float> detail-progress: Session.detail-page == DetailKind.none ? 0 : 1;
+    animate detail-progress {
+        duration: Motion.reduced || Session.retained-detail-page == DetailKind.none ? 0ms :
+            Session.detail-page == DetailKind.none ? Motion.short-4 : Motion.medium-2;
+        easing: Easing.standard;
+    }
+    private property <float> tab-position: max(0, Session.active-tab);
+    animate tab-position { duration: Motion.reduced ? 0ms : Motion.medium-1; easing: Easing.standard; }
+    private property <float> drawer-progress: Session.drawer ? 1 : 0;
+    animate drawer-progress {
+        duration: Motion.reduced ? 0ms : Session.drawer ? Motion.medium-2 : Motion.short-4;
+        easing: Easing.standard;
+    }
+    private property <float> sheet-progress: !Session.sheet-open ? 0 :
+        sheet-handle.pressed && !Motion.reduced ? 1 - clamp(sheet-handle.distance / max(1px, sheet.expanded-height), 0, 1) : 1;
+    animate sheet-progress {
+        duration: Motion.reduced || sheet-handle.pressed || Session.sheet.kind == DetailKind.none ? 0ms :
+            Session.sheet-open ? Motion.medium-2 : Motion.short-4;
+        easing: Easing.standard;
+    }
     init => { Type.scale = root.font-scale; }
     changed font-scale => { Type.scale = root.font-scale; }
     changed in-setup => { keys.focus(); }
@@ -173,7 +197,7 @@ export component App inherits Window {
                         IconButton {
                             glyph: Session.search-open ? @image-url("icons/close.svg") : @image-url("icons/search.svg");
                             tonal: Session.search-open;
-                            description: PageData.search-hint;
+                            description: Session.search-open ? Tr.text("close") : PageData.search-hint;
                             activated => { Backend.action("toggle-search", ""); }
                         }
                     }
@@ -256,68 +280,80 @@ export component App inherits Window {
                     }
                 }
             }
+            // Keep the list and navigation bar at their settled size beneath a detail page.
             Rectangle {
                 vertical-stretch: 1;
                 clip: true;
-                if Session.setup != "": Setup {}
-                if Session.setup == "" && Session.loading: Skeleton {}
-                if Session.setup == "" && !Session.loading && Session.error != "": EmptyState {
-                    title: Tr.text("load-error"); description: Session.error;
-                    action-label: Session.can-retry ? Tr.text("retry") : ""; glyph: @image-url("icons/alert.svg");
-                    activated => { Backend.retry(); }
-                }
-                if Session.setup == "" && !Session.loading && Session.error == "" && Session.child-required: EmptyState {
-                    title: Tr.text("select-child");
-                    action-label: Tr.text("switch-account");
-                    activated => { Backend.action("account", ""); }
-                }
-                if Session.setup == "" && !Session.loading && Session.error == "" && !Session.child-required: Rectangle {
-                    property <bool> show-detail: Session.detail-page != DetailKind.none;
+                VerticalLayout {
+                    x: -parent.width * 0.1 * root.detail-progress;
+                    y: 0px; width: parent.width; height: parent.height;
+                    visible: root.detail-progress < 1;
                     Rectangle {
-                        x: parent.show-detail ? -24px : 0px;
-                        visible: !parent.show-detail;
-                        if Session.destination == "home": Home {}
-                        if Session.destination == "timetable": Timetable {}
-                        if Session.destination != "home" && Session.destination != "timetable": Records {}
+                        vertical-stretch: 1;
+                        clip: true;
+                        if Session.setup != "": Setup {}
+                        if Session.setup == "" && Session.loading: Skeleton {}
+                        if Session.setup == "" && !Session.loading && Session.error != "": EmptyState {
+                            title: Tr.text("load-error"); description: Session.error;
+                            action-label: Session.can-retry ? Tr.text("retry") : ""; glyph: @image-url("icons/alert.svg");
+                            activated => { Backend.retry(); }
+                        }
+                        if Session.setup == "" && !Session.loading && Session.error == "" && Session.child-required: EmptyState {
+                            title: Tr.text("select-child");
+                            action-label: Tr.text("switch-account");
+                            activated => { Backend.action("account", ""); }
+                        }
+                        if Session.setup == "" && !Session.loading && Session.error == "" && !Session.child-required: Rectangle {
+                            // The incoming page and the indicator share one clock.
+                            x: Session.active-tab < 0 ? 0px : (Session.active-tab - root.tab-position) * 6px;
+                            if Session.destination == "home": Home {}
+                            if Session.destination == "timetable": Timetable {}
+                            if Session.destination != "home" && Session.destination != "timetable": Records {}
+                        }
+                        if Session.refreshing && !Session.loading && Session.setup == "": Rectangle {
+                            y: 0px; width: parent.width; height: 3px;
+                            background: Palette.primary;
+                        }
                     }
-                    Rectangle {
-                        x: parent.show-detail ? 0px : parent.width;
-                        visible: parent.show-detail || self.x < parent.width;
-                        animate x { duration: Motion.reduced ? 0ms : Motion.short-4; easing: Easing.standard; }
-                        if Session.retained-detail-page == DetailKind.compose: Compose {}
-                        if Session.retained-detail-page != DetailKind.none && Session.retained-detail-page != DetailKind.compose: Details { info: Session.detail; safe-bottom: root.safe-bottom; interactive: Session.detail-page != DetailKind.none; }
-                    }
-                    // The line of a refresh in progress, over the top of the content.
-                    if Session.refreshing && !Session.loading: Rectangle {
-                        y: 0px; width: parent.width; height: 3px;
-                        background: Palette.primary;
+                    if Session.setup == "": NavBar { safe-bottom: root.safe-bottom; position: root.tab-position; }
+                }
+                if root.detail-progress > 0 && root.detail-progress < 1: Rectangle {
+                    background: Palette.scrim.with-alpha(0.12 * root.detail-progress);
+                    TouchArea {}
+                }
+                Rectangle {
+                    x: parent.width * (1 - root.detail-progress);
+                    visible: Session.retained-detail-page != DetailKind.none;
+                    background: Palette.surface;
+                    if Session.retained-detail-page == DetailKind.compose: Compose {}
+                    if Session.retained-detail-page != DetailKind.none && Session.retained-detail-page != DetailKind.compose: Details {
+                        info: Session.detail;
+                        safe-bottom: root.safe-bottom;
+                        interactive: Session.detail-page != DetailKind.none;
                     }
                 }
             }
-            if Session.setup == "" && Session.detail-page == DetailKind.none: NavBar { safe-bottom: root.safe-bottom; }
         }
         ActionArea {
             in-modal: true; tab-stop: false;
             interactive: Session.modal-open;
-            description: Tr.text("close"); background: Palette.scrim.with-alpha(0.44);
-            ink: Palette.scrim;
-            opacity: Session.modal-open ? 1 : 0;
-            visible: Session.modal-open || self.opacity > 0;
-            animate opacity { duration: Motion.reduced ? 0ms : Motion.short-4; easing: Easing.standard; }
+            description: Tr.text("close");
+            show-state-layer: false;
+            property <float> coverage: max(root.drawer-progress, root.sheet-progress);
+            background: Palette.scrim.with-alpha(0.44 * self.coverage);
+            visible: Session.modal-open || self.coverage > 0;
             activated => { Backend.back(); }
         }
+        // Consume taps until the closing modal has cleared the page.
+        if !Session.modal-open && (root.drawer-progress > 0 || root.sheet-progress > 0): TouchArea {}
         drawer := Rectangle {
-            x: Session.drawer ? 0px : -self.width;
+            x: (root.drawer-progress - 1) * self.width;
             width: min(332px, parent.width - 36px);
             height: parent.height;
             border-top-right-radius: Shape.extra-large;
             border-bottom-right-radius: Shape.extra-large;
             background: Palette.surface-container-high;
             visible: Session.drawer || self.x > -self.width;
-            animate x {
-                duration: Motion.reduced ? 0ms : Motion.short-4;
-                easing: Session.drawer ? Easing.enter : Easing.exit;
-            }
             drawer-focus := FocusScope {
                 width: 0px; height: 0px; focus-on-click: false; focus-on-tab-navigation: false;
             }
@@ -387,67 +423,56 @@ export component App inherits Window {
             }
         }
         sheet := Rectangle {
-            // A sheet is as tall as what it shows, at most four fifths of the
-            // window. Only `y` animates so there is zero per-frame relayout.
+            // Opening, dragging and closing move the whole sheet. Only a
+            // content change inside an open sheet animates its height.
             out property <length> expanded-height: min(parent.height * 0.82, 660px + root.safe-bottom,
                 Session.sheet.kind == DetailKind.scanner ? parent.height : 48px + sheet-details.natural-height);
             x: 0px;
             width: parent.width;
             height: expanded-height;
-            y: Session.sheet-open ? parent.height - expanded-height : parent.height;
+            animate height {
+                duration: !Motion.reduced && Session.sheet-open && root.sheet-progress == 1 ? Motion.short-4 : 0ms;
+                easing: Easing.standard;
+            }
+            y: parent.height - self.height * root.sheet-progress;
             border-top-left-radius: Shape.extra-large;
             border-top-right-radius: Shape.extra-large;
             background: Palette.surface-container-high;
             clip: true;
             visible: Session.sheet-open || self.y < parent.height;
-            animate y {
-                duration: Motion.reduced ? 0ms : Motion.short-4;
-                easing: Session.sheet-open ? Easing.enter : Easing.exit;
-            }
             sheet-focus := FocusScope {
                 width: 0px; height: 0px; focus-on-click: false; focus-on-tab-navigation: false;
             }
-            // The content is laid out once, at the size of the open sheet. It
-            // does not follow the frame while the sheet grows or shrinks: that
-            // laid it out again at each frame of the motion. It stays in place
-            // when no sheet is open: its height is what a sheet takes.
             sheet-content := VerticalLayout {
                 visible: Session.sheet.kind != DetailKind.none;
                 spacing: 0px;
                 x: 0px; y: 0px;
                 width: parent.width;
-                height: parent.expanded-height;
-                SwipeGestureHandler {
+                height: parent.height;
+                Rectangle {
                     height: 48px;
-                    handle-swipe-down: Session.sheet-open;
-                    swiped => {
-                        if self.current-position.y - self.pressed-position.y > 28px { Backend.back(); }
-                    }
+                    // Standard M3 bottom-sheet drag handle.
                     Rectangle {
-                        width: 100%; height: 100%;
-                        // Standard M3 bottom-sheet drag handle.
-                        Rectangle {
-                            x: (parent.width - self.width) / 2;
-                            y: 12px;
-                            width: 32px;
-                            height: 4px;
-                            border-radius: Shape.full;
-                            background: Palette.outline-variant;
-                        }
-                        // The file the user opened from this sheet, when the
-                        // platform can share it, beside the control that closes.
-                        if Session.file-shareable: IconButton {
-                            in-modal: true;
-                            interactive: Session.sheet-open;
-                            x: parent.width - 112px; y: 0px; glyph: @image-url("icons/share.svg");
-                            description: Tr.text("share-file"); activated => { Backend.action("share-file", ""); }
-                        }
-                        sheet-close := IconButton {
-                            in-modal: true;
-                            interactive: Session.sheet-open;
-                            x: parent.width - 56px; y: 0px; glyph: @image-url("icons/close.svg");
-                            description: Tr.text(Session.sheet.kind == DetailKind.remove-account ? "cancel-action" : "close"); activated => { Backend.back(); }
-                        }
+                        x: (parent.width - self.width) / 2;
+                        y: 12px;
+                        width: 32px;
+                        height: 4px;
+                        border-radius: Shape.full;
+                        background: Palette.outline-variant;
+                    }
+                    // The file the user opened from this sheet, when the
+                    // platform can share it, beside the control that closes.
+                    if Session.file-shareable: IconButton {
+                        in-modal: true;
+                        interactive: Session.sheet-open;
+                        x: parent.width - 112px; y: 0px; glyph: @image-url("icons/share.svg");
+                        description: Tr.text("share-file"); activated => { Backend.action("share-file", ""); }
+                    }
+                    sheet-close := IconButton {
+                        in-modal: true;
+                        interactive: Session.sheet-open;
+                        x: parent.width - 56px; y: 0px; glyph: @image-url("icons/close.svg");
+                        description: Tr.text(Session.sheet.kind == DetailKind.remove-account ? "cancel-action" : "close"); activated => { Backend.back(); }
                     }
                 }
                 if Session.sheet.kind == DetailKind.scanner: scanner-scroll := Flickable {
@@ -466,6 +491,20 @@ export component App inherits Window {
                     visible: Session.sheet.kind != DetailKind.scanner;
                     in-modal: true; safe-bottom: root.safe-bottom; interactive: Session.sheet-open; info: Session.sheet; vertical-stretch: 1;
                 }
+            }
+        }
+        // Measure the drag in shell coordinates. A moving handle would subtract
+        // its own movement from the next pointer event.
+        sheet-handle := TouchArea {
+            x: 0px; y: parent.height - sheet.height;
+            height: 48px;
+            width: parent.width - (Session.file-shareable ? 112px : 56px);
+            enabled: Session.sheet-open && (root.sheet-progress == 1 || self.pressed);
+            mouse-cursor: grab;
+            property <length> distance: max(0px, self.mouse-y - self.pressed-y);
+            pointer-event(event) => {
+                if event.kind == PointerEventKind.up && event.button == PointerEventButton.left
+                    && self.distance >= min(88px, sheet.height * 0.25) { Backend.back(); }
             }
         }
         if Session.snackbar != "": Rectangle {

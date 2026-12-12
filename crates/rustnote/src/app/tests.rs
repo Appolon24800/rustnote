@@ -11,7 +11,9 @@ use std::{
 
 use slint::{
     platform::{Key, PointerEventButton, WindowEvent, WindowEventDispatchResult},
-    private_unstable_api::re_exports::{ItemRc, TextInput, WindowInner},
+    private_unstable_api::re_exports::{
+        BuiltInMouseCursor, ItemRc, MouseCursorInner, TextInput, TouchArea, WindowInner,
+    },
     LogicalPosition, LogicalSize, Model, Window,
 };
 use tokio::sync::Notify;
@@ -195,23 +197,43 @@ fn until(headless: &Headless, condition: impl Fn() -> bool) {
     assert!(condition(), "UI condition did not settle");
 }
 
-fn message_input_position(window: &Window) -> LogicalPosition {
-    // The compose body is the only multiline editor in the current screen.
-    fn find(item: ItemRc) -> Option<ItemRc> {
-        if item
-            .downcast::<TextInput>()
-            .is_some_and(|input| !input.as_pin_ref().single_line())
-            && item.is_visible()
-        {
+fn visible_item_position(window: &Window, matches: fn(&ItemRc) -> bool) -> LogicalPosition {
+    fn find(item: ItemRc, matches: fn(&ItemRc) -> bool) -> Option<ItemRc> {
+        if matches(&item) && item.is_visible() {
             return Some(item);
         }
-        std::iter::successors(item.first_child(), ItemRc::next_sibling).find_map(find)
+        std::iter::successors(item.first_child(), ItemRc::next_sibling)
+            .find_map(|child| find(child, matches))
     }
-
     let root = ItemRc::new_root(WindowInner::from_pub(window).component());
-    let input = find(root).expect("the compose message editor to be visible");
-    let point = input.map_to_window(input.geometry().center());
+    let item = find(root, matches).expect("the control should be visible");
+    let point = item.map_to_window(item.geometry().center());
     LogicalPosition::new(point.x, point.y)
+}
+
+fn drag_sheet(headless: &Headless, distance: f32) {
+    let window = headless.ui().window();
+    let mut position = visible_item_position(window, |item| {
+        item.downcast::<TouchArea>().is_some_and(|area| {
+            matches!(
+                area.as_pin_ref().mouse_cursor(),
+                MouseCursorInner::BuiltIn(BuiltInMouseCursor::Grab)
+            )
+        })
+    });
+    window.dispatch_event(WindowEvent::PointerPressed {
+        position,
+        button: PointerEventButton::Left,
+    });
+    for _ in 0..4 {
+        position.y += distance / 4.0;
+        window.dispatch_event(WindowEvent::PointerMoved { position });
+        headless.advance(16);
+    }
+    window.dispatch_event(WindowEvent::PointerReleased {
+        position,
+        button: PointerEventButton::Left,
+    });
 }
 
 fn loopback() -> (String, std::thread::JoinHandle<()>) {
@@ -379,7 +401,7 @@ impl Services for PlatformServices {
     }
 
     fn is_dark_mode(&self) -> bool {
-        false
+        std::env::var("RUSTNOTE_DARK").is_ok_and(|value| value != "0")
     }
 
     fn system_locale(&self) -> String {
@@ -556,6 +578,10 @@ fn injected_controller_keeps_school_scopes_and_terminal_outcomes_separate() {
             && provider.http_completed.load(Ordering::SeqCst)
     });
     assert_eq!(session.get_name(), "Léa Martin");
+    assert_eq!(
+        ui.global::<crate::ui::Scheme>().get_dark(),
+        platform.is_dark_mode()
+    );
     server.join().unwrap();
 
     backend.invoke_navigate("homework".into());
@@ -564,6 +590,52 @@ fn injected_controller_keeps_school_scopes_and_terminal_outcomes_separate() {
         homework_title().unwrap(),
         "Exercices sur les fonctions affines"
     );
+    // Count which rows Slint reads, independent of the test machine's speed.
+    {
+        use slint::{ModelExt, ModelRc};
+        use std::{cell::Cell, rc::Rc};
+
+        let original = page.get_rows();
+        let sample = original.row_data(0).unwrap();
+        let furthest = Rc::new(Cell::new(-1));
+        let seen = furthest.clone();
+        page.set_rows(ModelRc::new(500usize.map(move |index| {
+            seen.set(seen.get().max(index));
+            sample.clone()
+        })));
+        headless.advance(32);
+        assert!(
+            (0..50).contains(&furthest.get()),
+            "last row read was {}",
+            furthest.get()
+        );
+        ui.window().dispatch_event(WindowEvent::PointerScrolled {
+            position: LogicalPosition::new(200.0, 500.0),
+            delta_x: 0.0,
+            delta_y: -180.0,
+        });
+        headless.advance(160);
+        assert!(session.get_scrolled());
+        session.set_return_to_top(session.get_return_to_top() + 1);
+        headless.advance(48);
+        assert!(!session.get_scrolled());
+        page.set_rows(original);
+        headless.advance(32);
+    }
+    act("toggle-search", "");
+    headless.advance(32);
+    ui.window()
+        .dispatch_event(WindowEvent::KeyPressed { text: "x".into() });
+    assert_eq!(session.get_query(), "x");
+    assert!(backend.invoke_back());
+    assert_eq!(session.get_destination(), "homework");
+    assert!(!session.get_search_open() && session.get_query().is_empty());
+    act("row", "h1");
+    headless.advance(48);
+    drag_sheet(&headless, 24.0);
+    assert!(session.get_sheet_open());
+    drag_sheet(&headless, 112.0);
+    assert!(!session.get_sheet_open());
     act("row", "h1");
     assert!(!session.get_sheet().checked);
     let rows = page.get_rows();
@@ -716,7 +788,10 @@ fn injected_controller_keeps_school_scopes_and_terminal_outcomes_separate() {
     act("detail-primary", "thread");
     assert_eq!(session.get_detail_page(), DetailKind::Compose);
     headless.advance(32);
-    let position = message_input_position(ui.window());
+    let position = visible_item_position(ui.window(), |item| {
+        item.downcast::<TextInput>()
+            .is_some_and(|input| !input.as_pin_ref().single_line())
+    });
     ui.window().dispatch_event(WindowEvent::PointerPressed {
         position,
         button: PointerEventButton::Left,
@@ -747,6 +822,7 @@ fn injected_controller_keeps_school_scopes_and_terminal_outcomes_separate() {
     assert!(backend.invoke_back());
     assert!(backend.invoke_back());
     assert_eq!(session.get_destination(), "home");
+    assert!(page.get_search_hint().is_empty());
     let root_back = ui
         .window()
         .dispatch_event_with_result(WindowEvent::KeyPressed {
@@ -823,6 +899,47 @@ fn injected_controller_keeps_school_scopes_and_terminal_outcomes_separate() {
         provider.details_ended.load(Ordering::SeqCst) == 3
     });
     assert!(!session.get_sheet_open());
+
+    backend.invoke_navigate("grades".into());
+    until(&headless, || {
+        loaded() && page.get_periods().row_count() == 3 && page.get_rows().row_count() > 0
+    });
+    for term in ["p0", "p1", "p0"] {
+        act("period", term);
+        until(&headless, || {
+            loaded()
+                && page
+                    .get_rows()
+                    .iter()
+                    .any(|row| row.id == format!("{term}/s0"))
+        });
+    }
+    act("row", "p0/s0");
+    let mark = session.get_detail().rows.row_data(0).unwrap();
+    act("detail-row", &mark.id);
+    assert_eq!(session.get_sheet().title, mark.title);
+    assert_eq!(session.get_sheet().summary, mark.value);
+    assert!(backend.invoke_back());
+    assert_eq!(session.get_detail_page(), DetailKind::Grade);
+    assert!(backend.invoke_back());
+    backend.invoke_select(1);
+    let recent = page.get_rows().row_data(0).unwrap();
+    act("row", &recent.id);
+    assert_eq!(session.get_sheet().title, recent.title);
+    assert_eq!(session.get_detail_page(), DetailKind::None);
+    assert!(backend.invoke_back());
+
+    backend.invoke_navigate("home".into());
+    until(&headless, loaded);
+    let tomorrow = mock::today() + Days::new(1);
+    act("show-day", &tomorrow.to_string());
+    until(&headless, || {
+        loaded() && session.get_destination() == "timetable"
+    });
+    assert_eq!(
+        ui.global::<WeekData>().get_selected_date(),
+        strings::full_date(tomorrow)
+    );
 
     // Reuse Slint's process-wide event proxy for the production controller.
     live::tests::production_boot_replays_scoped_demo_records(&headless);
@@ -1294,6 +1411,27 @@ fn grade_simulator_computes_weighted_subject_and_overall_averages() {
     assert!(!detail.chart_min.is_empty());
     assert!(!detail.sim_subject.is_empty());
 
+    let mut mixed = subject.clone();
+    mixed.grades.truncate(4);
+    mixed.grades[0].mark = GradeMark::Score(8.0);
+    mixed.grades[0].out_of = Some(10.0);
+    mixed.grades[0].coefficient = Some(1.0);
+    mixed.grades[1].mark = GradeMark::AbsentZero;
+    mixed.grades[1].coefficient = Some(1.0);
+    mixed.grades[2].coefficient = Some(0.0);
+    mixed.grades[3].optional = true;
+    let (simulated, _) = view::simulate_grades(&mixed, period, "20", "20", "1");
+    assert!(simulated.contains("12.00 / 20"), "{simulated}");
+    assert!(view::simulate_grades(&mixed, period, "20", "0", "1")
+        .0
+        .is_empty());
+    assert!(view::simulate_grades(&mixed, period, "20", "20", "-1")
+        .0
+        .is_empty());
+    let detail = view::grade_detail(&mixed, period, false, "", "20", "1");
+    assert!(detail.points.iter().any(|point| point.label == "16"));
+    assert!(detail.rows.iter().any(|row| row.value == "8 / 10"));
+
     assert!(pronote_i18n::set_locale(original));
 }
 
@@ -1575,4 +1713,33 @@ fn homework_rows_name_the_assignment_under_its_subject() {
     assert_eq!(rows[0].subtitle, "Lire le document 2");
 
     assert!(pronote_i18n::set_locale(original));
+}
+
+#[test]
+fn free_period_ends_at_the_next_active_lesson() {
+    let school = mock::snapshot(&Scope {
+        account: "student".into(),
+        child: "lea".into(),
+    });
+    let grid = &school.timetable;
+    let lesson = |hour, status| {
+        let mut item = grid.lessons[0].clone();
+        item.starts = mock::today().and_hms_opt(hour, 0, 0).unwrap();
+        item.ends = Some(item.starts + chrono::Duration::hours(1));
+        item.status = status;
+        item
+    };
+    let first = lesson(8, LessonStatus::Scheduled);
+    let cancelled = lesson(10, LessonStatus::Cancelled);
+    let last = lesson(11, LessonStatus::Scheduled);
+    let rows = view::lesson_rows(&[&first, &cancelled, &last], grid, first.starts);
+    assert!(rows[1].critical && rows[1].gap_label.is_empty());
+    assert!(!rows[2].gap_label.is_empty());
+
+    let mut unknown = cancelled;
+    unknown.status = LessonStatus::Scheduled;
+    unknown.ends = None;
+    unknown.place = None;
+    let rows = view::lesson_rows(&[&first, &unknown, &last], grid, first.starts);
+    assert!(rows[2].gap_label.is_empty());
 }

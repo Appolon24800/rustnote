@@ -122,6 +122,13 @@ pub fn nav(ui: &App, state: &State) {
     let session = ui.global::<Session>();
     let selected = state.destination.as_str();
     session.set_destination(selected.into());
+    ui.global::<PageData>().set_search_hint(match selected {
+        "messages" => t("search-discussions"),
+        "homework" => t("search-homework"),
+        "lesson-log" => t("search-lesson-log"),
+        "documents" => t("search-documents"),
+        _ => SharedString::default(),
+    });
     session.set_title(title(selected));
     let today = state.today();
     let choices = DESTINATIONS
@@ -232,6 +239,22 @@ pub(super) fn next_school_day(timetable: &Timetable, after: NaiveDate) -> Option
 
 pub fn home(ui: &App, state: &State, data: &SchoolData) {
     let home = ui.global::<HomeData>();
+    let mut notices = Vec::new();
+    if data.outside_connection_hours {
+        notices.push(t("school-restricted-hours"));
+    }
+    if data.documents_to_sign > 0 {
+        notices.push(count("documents-to-sign", data.documents_to_sign));
+    }
+    home.set_notices(list(notices));
+    home.set_school_links(list(data.school_links.iter().map(|link| {
+        entry(
+            &link.url,
+            if link.url.is_empty() { "info" } else { "link" },
+            &link.label,
+            &link.comment,
+        )
+    })));
     let name = state
         .identity()
         .and_then(|(_, student)| given_name(&student.name))
@@ -371,6 +394,7 @@ pub fn home(ui: &App, state: &State, data: &SchoolData) {
         home.set_spotlight_tint(Color::default());
     }
 
+    home.set_lessons_date(display_day.to_string().into());
     home.set_lessons_heading(lessons_heading);
     home.set_homework_first(day_done && !upcoming.is_empty());
     home.set_lessons(list(lesson_rows(&display_lessons, &data.timetable, now)));
@@ -386,8 +410,9 @@ pub fn home(ui: &App, state: &State, data: &SchoolData) {
         .allowed("menus")
         .then(|| {
             lunch_day.and_then(|d| {
-                data.menus
+                data.home_menus
                     .iter()
+                    .chain(&data.menus)
                     .find(|item| item.date == d && !item.main.is_empty())
                     .map(|m| (d, m))
             })
@@ -426,8 +451,13 @@ pub fn home(ui: &App, state: &State, data: &SchoolData) {
         row.meta = joined([due(item, today), row.meta]);
         row
     })));
-    let mut latest: Vec<_> = data
-        .grades
+    // A dashboard can intentionally omit grades during restricted hours.
+    // Never fill that empty list with marks from a previously viewed term.
+    let latest_periods = data
+        .home_grades
+        .as_ref()
+        .map_or(data.grades.as_slice(), std::slice::from_ref);
+    let mut latest: Vec<_> = latest_periods
         .iter()
         .flat_map(|grades| {
             grades
@@ -454,10 +484,18 @@ pub fn home(ui: &App, state: &State, data: &SchoolData) {
                 class_mark(grade.class_average, grade.out_of),
             ]),
             ..entry(
-                &format!("{period}/{}", subject.subject.id),
+                &assessment_id(period, subject, grade),
                 "grades",
-                &grade.title,
-                &subject.subject.name,
+                if grade.title.trim().is_empty() {
+                    &subject.subject.name
+                } else {
+                    &grade.title
+                },
+                if grade.title.trim().is_empty() {
+                    ""
+                } else {
+                    &subject.subject.name
+                },
             )
         },
     )));
@@ -712,28 +750,28 @@ pub(super) fn day_schedule_summary(lessons: &[&Lesson], grid: &Timetable) -> Sha
     ])
 }
 
-fn lesson_rows(items: &[&Lesson], grid: &Timetable, now: NaiveDateTime) -> Vec<Entry> {
+pub(super) fn lesson_rows(items: &[&Lesson], grid: &Timetable, now: NaiveDateTime) -> Vec<Entry> {
     let mut prev_end: Option<NaiveDateTime> = None;
     let mut result = Vec::with_capacity(items.len());
     for item in items {
         let end = timetable::lesson_end(item, grid);
-        let gap_label = if let Some(prev) = prev_end {
-            let gap_mins = (item.starts - prev).num_minutes();
-            if gap_mins >= 45 {
-                args(
-                    "free-period",
-                    &[("duration", &format_duration_minutes(gap_mins))],
-                )
+        // A cancellation stays visible, but only the next active lesson ends the gap.
+        let gap_label =
+            if let Some(prev) = prev_end.filter(|_| item.status != LessonStatus::Cancelled) {
+                let gap_mins = (item.starts - prev).num_minutes();
+                if gap_mins >= 45 {
+                    args(
+                        "free-period",
+                        &[("duration", &format_duration_minutes(gap_mins))],
+                    )
+                } else {
+                    SharedString::default()
+                }
             } else {
                 SharedString::default()
-            }
-        } else {
-            SharedString::default()
-        };
+            };
         if item.status != LessonStatus::Cancelled {
-            if let Some(finish) = end {
-                prev_end = Some(prev_end.map_or(finish, |existing| existing.max(finish)));
-            }
+            prev_end = end.map(|finish| prev_end.map_or(finish, |existing| existing.max(finish)));
         }
         let current = item.starts <= now
             && end.is_some_and(|finish| now < finish)
@@ -1038,6 +1076,74 @@ fn average_mark(score: f32, scale: Option<f32>) -> SharedString {
         )
 }
 
+fn assessment_id(period: &str, subject: &SubjectGrades, grade: &Grade) -> String {
+    format!("assessment/{period}/{}/{}", subject.subject.id, grade.id)
+}
+
+fn assessment_title(grade: &Grade) -> SharedString {
+    if grade.title.trim().is_empty() {
+        t("grade-assessment")
+    } else {
+        grade.title.as_str().into()
+    }
+}
+
+/// Show the selected assessment on its original scale, including only
+/// statistics the school supplied.
+pub(super) fn assessment_detail(data: &SchoolData, id: &str) -> Option<Detail> {
+    let mut parts = id.strip_prefix("assessment/")?.splitn(3, '/');
+    let (period, subject, grade) = (parts.next()?, parts.next()?, parts.next()?);
+    let grades = data
+        .home_grades
+        .iter()
+        .chain(&data.grades)
+        .find(|row| row.period_id == period)?;
+    let subject = grades
+        .subjects
+        .iter()
+        .find(|row| row.subject.id == subject)?;
+    let grade = subject.grades.iter().find(|row| row.id == grade)?;
+    let mut rows = Vec::new();
+    for (key, value) in [
+        ("grade-class", grade.class_average),
+        ("grade-lowest", grade.minimum),
+        ("grade-highest", grade.maximum),
+        ("grade-coefficient", grade.coefficient),
+    ] {
+        if let Some(value) = value.filter(|v| v.is_finite()) {
+            rows.push(Entry {
+                title: t(key),
+                value: decimal(value),
+                ..Default::default()
+            });
+        }
+    }
+    Some(Detail {
+        subtitle: joined([
+            subject.subject.name.as_str().into(),
+            grade
+                .date
+                .map_or_else(SharedString::default, date_with_year),
+        ]),
+        summary: joined([
+            grade_mark(grade),
+            if grade.optional {
+                t("grade-optional")
+            } else {
+                SharedString::default()
+            },
+            if grade.bonus {
+                t("grade-bonus")
+            } else {
+                SharedString::default()
+            },
+        ]),
+        body: grade.comment.as_str().into(),
+        rows: list(rows),
+        ..detail(DetailKind::Grade, "grades", assessment_title(grade))
+    })
+}
+
 fn grade_mark(grade: &Grade) -> SharedString {
     match grade.mark {
         GradeMark::Score(score) if score.is_finite() => mark(score, grade.out_of),
@@ -1118,6 +1224,21 @@ fn parse_locale_decimal(input: &str) -> Option<f32> {
     value.is_finite().then_some(value)
 }
 
+fn weighted_mark(grade: &Grade, target_scale: f32) -> Option<(f32, f32)> {
+    let weight = grade.coefficient.unwrap_or(1.0);
+    if !weight.is_finite() || weight <= 0.0 || grade.optional || grade.bonus {
+        return None;
+    }
+    let score = match (grade.mark, grade.out_of) {
+        (GradeMark::Score(score), Some(scale)) if scale.is_finite() && scale > 0.0 => {
+            score / scale * target_scale
+        }
+        (GradeMark::AbsentZero | GradeMark::NotReturnedZero, _) => 0.0,
+        _ => return None,
+    };
+    score.is_finite().then_some((score * weight, weight))
+}
+
 /// Computes the simulated subject average and overall term average when adding
 /// a hypothetical grade (`score_str` out of `out_of_str` with `weight_str`).
 pub(super) fn simulate_grades(
@@ -1135,49 +1256,36 @@ pub(super) fn simulate_grades(
         .scale
         .filter(|s| s.is_finite() && *s > 0.0)
         .unwrap_or(20.0);
-    let out_of = parse_locale_decimal(out_of_str)
-        .filter(|v| *v > 0.0)
-        .unwrap_or(target_scale);
+    let (Some(out_of), Some(weight)) = (
+        parse_locale_decimal(out_of_str).filter(|v| *v > 0.0),
+        parse_locale_decimal(weight_str).filter(|v| *v > 0.0),
+    ) else {
+        return Default::default();
+    };
     if score > out_of * 2.0 {
-        return (SharedString::default(), SharedString::default());
+        return Default::default();
     }
-    let weight = parse_locale_decimal(weight_str)
-        .filter(|v| *v > 0.0)
-        .unwrap_or(1.0);
 
     let mut weighted_sum = 0.0f32;
     let mut total_weight = 0.0f32;
-    for grade in &item.grades {
-        if let (GradeMark::Score(s), Some(scale)) = (grade.mark, grade.out_of) {
-            if s.is_finite() && scale.is_finite() && scale > 0.0 {
-                let w = grade
-                    .coefficient
-                    .filter(|c| c.is_finite() && *c > 0.0)
-                    .unwrap_or(1.0);
-                weighted_sum += (s / scale) * target_scale * w;
-                total_weight += w;
-            }
-        }
-    }
-    if total_weight == 0.0 {
-        if let Some(existing) = item.average.student.filter(|v| v.is_finite()) {
-            weighted_sum = existing;
-            total_weight = 1.0;
-        }
+    for (points, weight) in item
+        .grades
+        .iter()
+        .filter_map(|grade| weighted_mark(grade, target_scale))
+    {
+        weighted_sum += points;
+        total_weight += weight;
     }
     let sim_normalized = (score / out_of) * target_scale;
     let new_subject_avg = (weighted_sum + sim_normalized * weight) / (total_weight + weight);
+    if !new_subject_avg.is_finite() || total_weight == 0.0 {
+        return Default::default();
+    }
     let old_subject_avg = item
         .average
         .student
         .filter(|v| v.is_finite())
-        .unwrap_or_else(|| {
-            if total_weight > 0.0 {
-                weighted_sum / total_weight
-            } else {
-                new_subject_avg
-            }
-        });
+        .unwrap_or(weighted_sum / total_weight);
     let subject_delta = new_subject_avg - old_subject_avg;
     let sim_subject = args(
         "sim-subject-result",
@@ -1197,10 +1305,10 @@ pub(super) fn simulate_grades(
     let mut new_overall_sum = 0.0f32;
     let mut new_overall_weight = 0.0f32;
     for subject in &period_grades.subjects {
-        let w = subject
-            .coefficient
-            .filter(|c| c.is_finite() && *c > 0.0)
-            .unwrap_or(1.0);
+        let w = subject.coefficient.unwrap_or(1.0);
+        if !w.is_finite() || w <= 0.0 {
+            continue;
+        }
         let s_scale = subject
             .average
             .scale
@@ -1258,10 +1366,9 @@ pub fn grade_detail(
         .iter()
         .filter(|grade| grade.date.is_some())
         .filter_map(|grade| match (grade.mark, grade.out_of) {
-            (GradeMark::Score(score), Some(scale))
-                if score.is_finite() && scale.is_finite() && scale > 0.0 =>
-            {
-                Some((score, scale))
+            (GradeMark::Score(score), Some(scale)) if scale.is_finite() && scale > 0.0 => {
+                let fraction = score / scale;
+                fraction.is_finite().then_some(fraction)
             }
             _ => None,
         })
@@ -1273,14 +1380,12 @@ pub fn grade_detail(
     // The line fills the height of the chart: the range of the grades,
     // widened to a third of the scale. On the whole scale, grades around
     // 16 out of 20 drew a line flat along the top.
-    let marks = chart
-        .iter()
-        .map(|(score, scale)| (score / scale).clamp(0.0, 1.0))
-        .collect::<Vec<_>>();
-    let low = marks.iter().cloned().fold(f32::INFINITY, f32::min);
-    let high = marks.iter().cloned().fold(f32::NEG_INFINITY, f32::max);
+    let low = chart.iter().copied().reduce(f32::min).unwrap_or_default();
+    let high = chart.iter().copied().reduce(f32::max).unwrap_or_default();
     let span = (high - low).max(0.3);
-    let base = ((low + high) / 2.0 - span / 2.0).clamp(0.0, 1.0 - span);
+    let base = ((low + high - span) / 2.0)
+        .min(high.max(1.0) - span)
+        .max(low.min(0.0));
     let chart_scale = item
         .average
         .scale
@@ -1299,19 +1404,15 @@ pub fn grade_detail(
             SharedString::default(),
         )
     };
-    let points = chart
-        .into_iter()
-        .enumerate()
-        .map(|(i, (score, scale))| Point {
-            x: 8.0 + 84.0 * i as f32 / count as f32,
-            y: 96.0 - 84.0 * ((score / scale).clamp(0.0, 1.0) - base) / span,
-            label: decimal(score),
-        });
-    let sim_enabled = item.average.student.is_some()
-        || item
-            .grades
-            .iter()
-            .any(|g| matches!(g.mark, GradeMark::Score(s) if s.is_finite()));
+    let points = chart.into_iter().enumerate().map(|(i, fraction)| Point {
+        x: 8.0 + 84.0 * i as f32 / count as f32,
+        y: 100.0 - 100.0 * (fraction - base) / span,
+        label: decimal(fraction * chart_scale),
+    });
+    let sim_enabled = item
+        .grades
+        .iter()
+        .any(|grade| weighted_mark(grade, chart_scale).is_some());
     let (sim_subject, sim_overall) = if sim_enabled {
         simulate_grades(item, period_grades, sim_score, sim_out_of, sim_weight)
     } else {
@@ -1326,6 +1427,8 @@ pub fn grade_detail(
                     average_mark(score, item.average.scale)
                 }),
             class_mark(item.average.class, item.average.scale),
+            statistic("mark-minimum", item.average.min),
+            statistic("mark-maximum", item.average.max),
         ]),
         points: list(points),
         chart_max,
@@ -1340,12 +1443,13 @@ pub fn grade_detail(
         sim_overall,
         // No icon on a grade: the page names the subject above.
         rows: list(grades.into_iter().map(|grade| Entry {
+            id: assessment_id(&period_grades.period_id, item, grade).into(),
             meta: joined([
                 grade.comment.as_str().into(),
                 statistic("grade-weight", grade.coefficient),
             ]),
             value: grade_mark(grade),
-            title: grade.title.as_str().into(),
+            title: assessment_title(grade),
             subtitle: joined([
                 grade.date.map_or_else(SharedString::default, date),
                 class_mark(grade.class_average, grade.out_of),
@@ -1675,13 +1779,6 @@ pub fn page(ui: &App, state: &State, data: &SchoolData) {
     } else {
         SharedString::default()
     });
-    scene.set_search_hint(match dest {
-        "messages" => t("search-discussions"),
-        "homework" => t("search-homework"),
-        "lesson-log" => t("search-lesson-log"),
-        "documents" => t("search-documents"),
-        _ => SharedString::default(),
-    });
     scene.set_week_range(if matches!(dest, "agenda" | "lesson-log") {
         let (first, last) = state.week_range(state.week);
         args(
@@ -1861,10 +1958,18 @@ pub fn page(ui: &App, state: &State, data: &SchoolData) {
                                 ]),
                                 tint: theme::subject_tint(subject.subject.color),
                                 ..entry(
-                                    &format!("{period}/{}", subject.subject.id),
+                                    &assessment_id(period, subject, grade),
                                     "grades",
-                                    &grade.title,
-                                    &subject.subject.name,
+                                    if grade.title.trim().is_empty() {
+                                        &subject.subject.name
+                                    } else {
+                                        &grade.title
+                                    },
+                                    if grade.title.trim().is_empty() {
+                                        ""
+                                    } else {
+                                        &subject.subject.name
+                                    },
                                 )
                             },
                         )

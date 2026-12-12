@@ -1,5 +1,18 @@
-import { Palette, Type, Shape, Motion, Spacing } from "tokens.slint";
-import { Entry, Choice, Session, Tr } from "../viewmodels.slint";
+import { Easing, Palette, Type, Shape, Motion, Spacing } from "tokens.slint";
+import { Backend, Entry, Choice, Session, Tr } from "../viewmodels.slint";
+
+// Move only on an explicit request. A binding on content-y fights drag and inertia.
+export component PageScroll inherits Flickable {
+    mouse-drag-pan-enabled: true;
+    private property <int> request: Session.scroll-request;
+    private property <int> reselect: Session.return-to-top;
+    changed request => { self.scroll-to({x: 0px, y: Session.scroll-offset * 1px}, ScrollBehavior.instant); }
+    changed reselect => { self.scroll-to({x: 0px, y: 0px}, Motion.reduced ? ScrollBehavior.instant : ScrollBehavior.smooth); }
+    changed content-y => { Backend.scroll(-self.content-y / 1px); }
+    init => {
+        if Session.scroll-offset > 0 { self.content-y = -Session.scroll-offset * 1px; }
+    }
+}
 
 export component Label inherits Text {
     font-family: Type.family;
@@ -58,6 +71,7 @@ export component ActionArea inherits Rectangle {
         background: root.ink;
         opacity: !root.available || !root.show-state-layer ? 0 : input.pressed ? Palette.pressed-opacity :
             focus.has-focus ? Palette.focus-opacity : input.has-hover ? Palette.hover-opacity : 0;
+        animate opacity { duration: Motion.reduced || input.pressed ? 0ms : Motion.short-3; easing: Easing.standard; }
     }
     focus := FocusScope {
         enabled: root.available;
@@ -366,7 +380,7 @@ export component RecordRow inherits Rectangle {
     callback opened(string);
     callback toggled(string);
     min-width: 0px;
-    min-height: max(item.meta == "" ? 64px : 78px, contents.min-height + 16px);
+    min-height: max(item.meta == "" ? 64px : 78px, row-layout.min-height + 16px);
     preferred-height: self.min-height;
     border-radius: Shape.medium;
     background: boxed ? (item.highlighted ? Palette.primary-container : Palette.surface-container-low) : transparent;
@@ -386,7 +400,7 @@ export component RecordRow inherits Rectangle {
         row-action := ActionArea {
             captures-origin: true;
             min-width: 0px;
-            description: root.item.title + (root.item.subtitle == "" ? "" : " · " + root.item.subtitle) + (root.item.tag == "" ? "" : " · " + root.item.tag);
+            description: root.item.title + (root.item.subtitle == "" ? "" : " · " + root.item.subtitle) + (root.item.value == "" ? "" : " · " + root.item.value) + (root.item.tag == "" ? "" : " · " + root.item.tag);
             interactive: root.interactive;
             in-modal: root.in-modal;
             horizontal-stretch: 1;
@@ -396,7 +410,8 @@ export component RecordRow inherits Rectangle {
             show-state-layer: !root.item.toggle;
             ink: root.boxed && root.item.highlighted ? Palette.on-primary-container : Palette.on-surface;
             activated => { root.opened(root.item.id); }
-            HorizontalLayout {
+            row-layout := HorizontalLayout {
+                x: 0px; y: 0px; width: parent.width; height: parent.height;
                 padding-left: 2px;
                 padding-right: 2px;
                 spacing: 12px;
@@ -459,11 +474,14 @@ export component RecordRow inherits Rectangle {
                     }
                 }
                 if root.item.value != "": VerticalLayout {
+                    // Text marks can be longer than a score in the same column.
+                    max-width: row-action.width * 0.45;
+                    min-width: 0px;
                     horizontal-stretch: 0;
                     alignment: center;
                     spacing: 3px;
-                    Label { min-width: self.preferred-width; text: root.item.value; color: Palette.primary; horizontal-alignment: right; font-size: Type.title-medium; font-weight: 700; }
-                    if root.item.tag != "": Label { min-width: self.preferred-width; text: root.item.tag; color: Palette.on-surface-variant; horizontal-alignment: right; font-size: Type.label-small; }
+                    Label { min-width: 0px; wrap: word-wrap; overflow: clip; text: root.item.value; color: Palette.primary; horizontal-alignment: right; font-size: Type.title-medium; font-weight: 700; }
+                    if root.item.tag != "": Label { min-width: 0px; wrap: word-wrap; overflow: clip; text: root.item.tag; color: Palette.on-surface-variant; horizontal-alignment: right; font-size: Type.label-small; }
                 }
                 if root.item.value == "" && root.item.tag != "": VerticalLayout {
                     alignment: center;
@@ -506,7 +524,8 @@ export component GroupedRow inherits VerticalLayout {
         item: root.item;
         interactive: root.item.id != "";
         checkable: root.checkable;
-        wrap-meta: root.item.levels.length > 0 || Type.scale > 1.15;
+        wrap-meta: Session.destination == "homework" || Session.destination == "grades"
+            || Session.destination == "menus" || root.item.levels.length > 0 || Type.scale > 1.15;
         opened(id) => { root.opened(id); }
         toggled(id) => { root.toggled(id); }
     }
@@ -535,14 +554,13 @@ export component LessonCard inherits VerticalLayout {
         min-height: card.min-height;
         border-radius: Shape.medium;
         background: root.item.highlighted ? Palette.primary-container : root.item.critical ? Palette.error-container.with-alpha(0.35) : Palette.surface-container-low;
-        opacity: root.item.dimmed ? 0.56 : 1;
         card := ActionArea {
             captures-origin: true;
             min-width: 0px;
             min-height: max(68px, body.min-height + 16px);
             border-radius: Shape.medium;
             ink: root.item.highlighted ? Palette.on-primary-container : Palette.on-surface;
-            description: root.item.title + " " + root.item.subtitle + " " + root.item.tag;
+            description: root.item.value + " " + root.item.secondary-value + " " + root.item.title + " " + root.item.subtitle + " " + root.item.tag;
             activated => { root.opened(root.item.id); }
             HorizontalLayout {
                 padding-left: 14px;
@@ -556,7 +574,7 @@ export component LessonCard inherits VerticalLayout {
                     spacing: 2px;
                     Label {
                         text: root.item.value;
-                        color: root.item.highlighted ? Palette.on-primary-container : root.item.critical ? Palette.error : Palette.on-surface;
+                        color: root.item.highlighted ? Palette.on-primary-container : root.item.critical ? Palette.error : root.item.dimmed ? Palette.on-surface-variant : Palette.on-surface;
                         font-size: Type.label-large;
                         font-weight: 700;
                     }
@@ -575,6 +593,7 @@ export component LessonCard inherits VerticalLayout {
                         height: max(24px, parent.height - 4px);
                         border-radius: Shape.full;
                         background: root.item.critical ? Palette.error : root.item.tint.alpha > 0 ? root.item.tint : Palette.primary;
+                        opacity: root.item.dimmed ? 0.65 : 1;
                     }
                 }
                 body := VerticalLayout {
@@ -585,19 +604,19 @@ export component LessonCard inherits VerticalLayout {
                     Label {
                         min-width: 0px;
                         text: root.item.title;
-                        color: root.item.highlighted ? Palette.on-primary-container : root.item.critical ? Palette.on-surface-variant : Palette.on-surface;
+                        color: root.item.highlighted ? Palette.on-primary-container : root.item.critical || root.item.dimmed ? Palette.on-surface-variant : Palette.on-surface;
                         font-size: Type.body-large;
                         font-weight: 600;
-                        wrap: no-wrap;
-                        overflow: elide;
+                        wrap: word-wrap;
+                        overflow: clip;
                     }
                     if root.item.subtitle != "": Label {
                         min-width: 0px;
                         text: root.item.subtitle;
                         color: root.item.highlighted ? Palette.on-primary-container : root.item.critical ? Palette.error : Palette.on-surface-variant;
                         font-size: Type.body-medium;
-                        wrap: no-wrap;
-                        overflow: elide;
+                        wrap: word-wrap;
+                        overflow: clip;
                     }
                     if root.item.tag != "": Label {
                         min-width: 0px;
