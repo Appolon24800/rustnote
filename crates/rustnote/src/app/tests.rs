@@ -1136,7 +1136,7 @@ fn safe_area_heights_follow_the_scale_factor() {
 
 #[test]
 fn generated_text_color_pairs_meet_normal_text_contrast() {
-    use material_colors::{color::Rgb, theme::ThemeBuilder};
+    use material_colors::{color::Rgb, dynamic_color::Variant, theme::ThemeBuilder};
 
     fn luminance(color: Rgb) -> f64 {
         let channel = |value| {
@@ -1155,7 +1155,10 @@ fn generated_text_color_pairs_meet_normal_text_contrast() {
         .chain([0x000000, 0xFFFFFF, 0xFF0000, 0x00FF00])
     {
         let seed = Rgb::new((seed >> 16) as u8, (seed >> 8) as u8, seed as u8);
-        let schemes = ThemeBuilder::with_source(seed).build().schemes;
+        let schemes = ThemeBuilder::with_source(seed)
+            .variant(Variant::Vibrant)
+            .build()
+            .schemes;
         for roles in [schemes.light, schemes.dark] {
             for (background, foreground) in [
                 (roles.surface, roles.on_surface),

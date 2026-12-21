@@ -1,5 +1,8 @@
 // Display projections of the records in app/model.rs.
-export struct Choice { key: string, label: string, icon: image, badge: string, group: string }
+export struct Choice {
+    key: string, route: string, label: string, icon: image, badge: string, group: string,
+    section: bool, expanded: bool,
+}
 export struct Day { label: string, number: string, today: bool, has-events: bool, has-alert: bool }
 export struct Entry {
     id: string, group: string, title: string, subtitle: string, meta: string,

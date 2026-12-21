@@ -1415,6 +1415,21 @@ pub fn forum() -> Request {
     Request::new("ForumPedagogique", 275, json!({"type": "fpcr_Sujets"}))
 }
 
+/// `ForumPedagogique`: opens one subject forum and returns its posts.
+pub fn forum_posts(topic: Value) -> Request {
+    Request::new(
+        "ForumPedagogique",
+        275,
+        json!({
+            "type": "fpcr_Posts",
+            "sujet": topic,
+            "avecSujet": true,
+            "modeVisuMembre": true,
+            "uniquementModeration": false,
+        }),
+    )
+}
+
 /// `listeQCMCumuls`: the multiple-choice question exercises of the student.
 pub fn quizzes() -> Request {
     Request::general("listeQCMCumuls", json!({}))
@@ -2323,6 +2338,16 @@ mod tests {
         assert_eq!(
             evaluation_details(&params, &period, &[reference]).onglet,
             Some(100)
+        );
+        assert_eq!(
+            forum_posts(json!({"N": "topic", "G": 1})).data,
+            json!({
+                "type": "fpcr_Posts",
+                "sujet": {"N": "topic", "G": 1},
+                "avecSujet": true,
+                "modeVisuMembre": true,
+                "uniquementModeration": false
+            })
         );
     }
 }

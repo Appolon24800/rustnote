@@ -114,6 +114,7 @@ pub struct LessonLogEntry {
     pub subject: String,
     pub title: String,
     pub body: String,
+    pub forum: bool,
     pub attachments: Vec<Attachment>,
 }
 
@@ -125,13 +126,15 @@ pub struct SchoolLink {
     pub comment: String,
 }
 
-/// A published document with a durable record ID and an authenticated file or link.
+/// A published document with a durable record ID and zero or more files or links.
 #[derive(Clone, Debug)]
 pub struct SchoolDocument {
     pub id: String,
     pub published: Option<NaiveDate>,
     pub title: String,
     pub body: String,
+    pub unread: bool,
+    pub attachments: Vec<Attachment>,
     pub attachment: Attachment,
 }
 
@@ -462,5 +465,8 @@ pub struct SchoolData {
     pub teachers: Vec<TeachingStaff>,
     pub agenda: Vec<AgendaEvent>,
     pub lesson_log: Vec<LessonLogEntry>,
+    pub contents_resources: Vec<LessonLogEntry>,
     pub documents: Vec<SchoolDocument>,
+    pub digital_textbooks: Vec<SchoolDocument>,
+    pub pedagogical_forums: Vec<SchoolDocument>,
 }

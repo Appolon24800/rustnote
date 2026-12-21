@@ -1018,6 +1018,10 @@ fn access(
         ("teachers", 37),
         ("agenda", 9),
         ("lesson-log", 89),
+        ("contents-resources", 89),
+        ("documents", 148),
+        ("digital-textbooks", 250),
+        ("pedagogical-forums", 275),
     ]
     .into_iter()
     .filter(|(_, tab)| capabilities.allows(*tab))

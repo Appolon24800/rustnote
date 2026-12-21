@@ -160,7 +160,7 @@ pub(super) fn attachments(owner: &str, rows: &[core::Attachment]) -> Vec<Attachm
         .filter_map(|file| {
             let name = file.filename.as_deref().unwrap_or(&file.reference.label);
             let url = file.url.as_deref().unwrap_or_default();
-            if file.internal {
+            if file.internal || url.is_empty() {
                 return (super::ATTACHMENT_AVAILABLE && file.reference.kind == Some(1)).then(
                     || Attachment {
                         name: name.into(),
@@ -789,7 +789,55 @@ pub(super) fn message_id(thread: &str, row: &core::Message) -> String {
     ))
 }
 
-pub(super) fn lesson_log(rows: Vec<core::LessonContent>) -> Vec<LessonLogEntry> {
+pub(super) fn forum_topic_id(row: &core::ForumTopic) -> String {
+    record_id(("pedagogical-forum", &row.reference))
+}
+
+pub(super) fn forum_post_id(topic: &str, row: &core::ForumPost) -> String {
+    record_id((topic, &row.reference))
+}
+
+pub(super) fn forum_conversation(conversation: core::ForumConversation) -> Discussion {
+    let topic = conversation.topic;
+    let id = forum_topic_id(&topic);
+    Discussion {
+        id: id.clone(),
+        subject: topic.title.unwrap_or_default(),
+        correspondent: topic.author.unwrap_or_default(),
+        unread: topic.unread.unwrap_or_default(),
+        closed: matches!(topic.publication_state.as_deref(), Some("EP_Ferme")),
+        messages: conversation
+            .posts
+            .into_iter()
+            .map(|post| {
+                let post_id = forum_post_id(&id, &post);
+                let body = post.body.plain_text();
+                let body = match (post.source_author.as_deref(), post.source_body.as_deref()) {
+                    (Some(author), Some(source))
+                        if !author.trim().is_empty() || !source.trim().is_empty() =>
+                    {
+                        format!("> {}\n\n{body}", source.trim())
+                    }
+                    _ => body,
+                };
+                Message {
+                    id: post_id.clone(),
+                    author: post.author.unwrap_or_default(),
+                    sent_at: post.sent_at,
+                    date_label: post.date_label.unwrap_or_default(),
+                    body,
+                    outgoing: post.authored,
+                    attachments: attachments(
+                        &format!("pedagogical-forum/{}/{}", id, post_id),
+                        &post.attachments,
+                    ),
+                }
+            })
+            .collect(),
+    }
+}
+
+fn lesson_log_entries(rows: Vec<core::LessonContent>) -> Vec<LessonLogEntry> {
     rows.into_iter()
         .filter_map(|row| {
             let id = log_id(&row);
@@ -810,7 +858,247 @@ pub(super) fn lesson_log(rows: Vec<core::LessonContent>) -> Vec<LessonLogEntry> 
                     .iter()
                     .flat_map(|row| attachments(&owner, &row.attachments))
                     .collect(),
+                forum: false,
                 id,
+            })
+        })
+        .collect()
+}
+
+pub(super) fn lesson_log(log: core::LessonLog) -> Vec<LessonLogEntry> {
+    lesson_log_entries(log.entries)
+}
+
+pub(super) fn contents_resources(log: core::LessonLog) -> Vec<LessonLogEntry> {
+    let mut entries = lesson_log_entries(log.entries);
+    entries.extend(log.resources.into_iter().filter_map(|resource| {
+        let date = resource.date?.date();
+        let title = resource.reference.label.trim();
+        Some(LessonLogEntry {
+            id: record_id(("resource", &resource.reference)),
+            date,
+            subject: label(resource.subject.as_ref().map(|subject| &subject.reference)),
+            title: title.to_owned(),
+            body: labels(resource.themes.iter().map(|theme| &theme.reference)),
+            forum: resource.forum,
+            attachments: Vec::new(),
+        })
+    }));
+    entries
+}
+
+/// Projects the PRONOTE document inbox into the app's document list.
+///
+/// The instance may publish bound attachments with a Casier row. Those keep
+/// their source-scoped reference so the live provider can resolve them again
+/// before downloading.
+pub(super) fn document_id(source: &str, document: &core::InboxDocument) -> String {
+    record_id((source, &document.reference))
+}
+
+pub(super) fn document_request_id(source: &str, request: &core::DocumentRequest) -> String {
+    record_id((source, &request.reference))
+}
+
+pub(super) fn document_inbox(inbox: core::DocumentInbox) -> Vec<SchoolDocument> {
+    fn map_document(source: &str, document: &core::InboxDocument) -> SchoolDocument {
+        let title = document.reference.label.trim();
+        let title = if title.is_empty() { "Document" } else { title };
+        let mut metadata = Vec::new();
+        if let Some(period) = &document.period {
+            if !period.label.trim().is_empty() {
+                metadata.push(period.label.trim());
+            }
+        }
+        if let Some(class) = &document.class {
+            if !class.label.trim().is_empty() {
+                metadata.push(class.label.trim());
+            }
+        }
+        let id = document_id(source, document);
+        SchoolDocument {
+            id: id.clone(),
+            published: None,
+            title: title.to_owned(),
+            body: metadata.join(" · "),
+            unread: document.unread == Some(true),
+            attachments: attachments(&format!("document/{source}/{id}"), &document.attachments),
+            attachment: Attachment {
+                name: String::new(),
+                url: String::new(),
+                reference: None,
+            },
+        }
+    }
+
+    let mut documents = Vec::new();
+    documents.extend(
+        inbox
+            .reports
+            .iter()
+            .map(|document| map_document("reports", document)),
+    );
+    documents.extend(
+        inbox
+            .competencies
+            .iter()
+            .map(|document| map_document("competencies", document)),
+    );
+    if let Some(diploma) = inbox.diploma.as_ref() {
+        documents.push(map_document("diploma", diploma));
+    }
+    documents.extend(
+        inbox
+            .school
+            .iter()
+            .map(|document| map_document("school", document)),
+    );
+    documents.extend(
+        inbox
+            .member
+            .iter()
+            .map(|document| map_document("member", document)),
+    );
+    documents.extend(
+        inbox
+            .inbox
+            .iter()
+            .map(|document| map_document("inbox", document)),
+    );
+    documents.extend(
+        inbox
+            .deposited
+            .iter()
+            .map(|document| map_document("deposited", document)),
+    );
+    documents.extend(
+        inbox
+            .pending_signatures
+            .iter()
+            .map(|document| map_document("pending-signatures", document)),
+    );
+    documents.extend(inbox.requested.iter().map(|request| {
+        let id = document_request_id("requested", request);
+        let title = request.reference.label.trim();
+        SchoolDocument {
+            id: id.clone(),
+            published: None,
+            title: if title.is_empty() {
+                "Requested document".into()
+            } else {
+                title.into()
+            },
+            body: String::new(),
+            unread: false,
+            attachments: attachments(&format!("document/requested/{id}"), &request.attachments),
+            attachment: Attachment {
+                name: String::new(),
+                url: String::new(),
+                reference: None,
+            },
+        }
+    }));
+    documents
+}
+
+/// Projects the textbook catalogue into the app's document-shaped detail
+/// records. Kiosk entries currently publish descriptive metadata, without a
+/// session-bound file action.
+pub(super) fn digital_textbooks(rows: Vec<core::KioskResource>) -> Vec<SchoolDocument> {
+    rows.into_iter()
+        .filter_map(|row| {
+            let title = row
+                .title
+                .as_deref()
+                .map(str::trim)
+                .filter(|title| !title.is_empty())
+                .unwrap_or(row.reference.label.trim());
+            if title.is_empty() {
+                return None;
+            }
+            let publisher = row.publisher.as_deref().map(str::trim).unwrap_or_default();
+            let description = row.description.plain_text();
+            let body = [publisher, description.as_str()]
+                .into_iter()
+                .filter(|value| !value.is_empty())
+                .collect::<Vec<_>>()
+                .join("\n");
+            let link = row
+                .link
+                .as_deref()
+                .and_then(super::super::actions::safe_https)
+                .map(String::from)
+                .unwrap_or_default();
+            Some(SchoolDocument {
+                id: record_id(("digital-textbook", &row.reference)),
+                published: None,
+                title: title.to_owned(),
+                body,
+                unread: false,
+                attachments: Vec::new(),
+                attachment: Attachment {
+                    name: if link.is_empty() {
+                        String::new()
+                    } else {
+                        title.to_owned()
+                    },
+                    url: link,
+                    reference: None,
+                },
+            })
+        })
+        .collect()
+}
+
+/// Projects pedagogical forum topics into the common searchable record view.
+pub(super) fn forum_topics(rows: Vec<core::ForumTopic>) -> Vec<SchoolDocument> {
+    rows.into_iter()
+        .filter_map(|row| {
+            let title = row.title.as_deref().map(str::trim).unwrap_or_default();
+            if title.is_empty() {
+                return None;
+            }
+            let mut meta = Vec::new();
+            if let Some(author) = row
+                .author
+                .as_deref()
+                .map(str::trim)
+                .filter(|v| !v.is_empty())
+            {
+                meta.push(author.to_owned());
+            }
+            if let Some(subject) = row.subject.as_ref() {
+                if !subject.reference.label.trim().is_empty() {
+                    meta.push(subject.reference.label.trim().to_owned());
+                }
+            }
+            let themes = labels(row.themes.iter());
+            if !themes.is_empty() {
+                meta.push(themes);
+            }
+            if let Some(state) = row
+                .publication_state
+                .as_deref()
+                .map(str::trim)
+                .filter(|value| !value.is_empty())
+            {
+                meta.push(state.to_owned());
+            }
+            if let Some(members) = row.members {
+                meta.push(members.to_string());
+            }
+            Some(SchoolDocument {
+                id: record_id(("pedagogical-forum", &row.reference)),
+                published: row.sorted_at.map(|date| date.date()),
+                title: title.to_owned(),
+                body: meta.join(" · "),
+                unread: row.unread.unwrap_or_default() > 0,
+                attachments: Vec::new(),
+                attachment: Attachment {
+                    name: String::new(),
+                    url: String::new(),
+                    reference: None,
+                },
             })
         })
         .collect()

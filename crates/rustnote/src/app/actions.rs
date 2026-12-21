@@ -183,7 +183,7 @@ impl State {
     pub(super) fn select(&mut self, ui: &App, index: i32) {
         let index = index.max(0) as usize;
         let previous = (self.day, self.menu_day, self.filter);
-        match self.destination.as_str() {
+        match view::canonical_destination(self.destination.as_str()) {
             "timetable" => self.day = index.min(6),
             "menus" => {
                 self.menu_day = index.min(
@@ -217,7 +217,7 @@ impl State {
 
     pub(super) fn step(&mut self, ui: &App, offset: i32) {
         if !matches!(
-            self.destination.as_str(),
+            view::canonical_destination(self.destination.as_str()),
             "timetable" | "agenda" | "lesson-log"
         ) {
             return;
@@ -239,44 +239,58 @@ impl State {
                 None
             }
         });
-        Some(match (self.destination.as_str(), record) {
-            (_, Some(record)) if record.kind == "grade" => {
-                SchoolRoute::Grades(Some(record.id.clone()))
-            }
-            (_, Some(record)) if record.kind == "homework" => {
-                SchoolRoute::Homework(Some(record.id.clone()))
-            }
-            (_, Some(record)) if record.kind == "lesson" => SchoolRoute::Timetable {
-                lesson: Some(record.id.clone()),
-                date: self
-                    .data
-                    .as_ref()?
-                    .timetable
-                    .lessons
-                    .iter()
-                    .find(|row| row.id == record.id)
-                    .map(|row| row.starts.date()),
+        Some(
+            match (
+                view::canonical_destination(self.destination.as_str()),
+                record,
+            ) {
+                (_, Some(record)) if record.kind == "grade" => {
+                    SchoolRoute::Grades(Some(record.id.clone()))
+                }
+                (_, Some(record)) if record.kind == "homework" => {
+                    SchoolRoute::Homework(Some(record.id.clone()))
+                }
+                (_, Some(record)) if record.kind == "lesson" => SchoolRoute::Timetable {
+                    lesson: Some(record.id.clone()),
+                    date: self
+                        .data
+                        .as_ref()?
+                        .timetable
+                        .lessons
+                        .iter()
+                        .find(|row| row.id == record.id)
+                        .map(|row| row.starts.date()),
+                },
+                ("timetable", _) => SchoolRoute::Timetable {
+                    lesson: None,
+                    date: None,
+                },
+                ("homework", _) => SchoolRoute::Homework(None),
+                ("grades", _) => SchoolRoute::Grades(None),
+                ("skills", _) => SchoolRoute::Skills(record.map(|route| route.id.clone())),
+                ("reports", _) => SchoolRoute::Reports(record.map(|route| route.id.clone())),
+                ("attendance", _) => SchoolRoute::Attendance(record.map(|route| route.id.clone())),
+                ("messages", _) => SchoolRoute::Messages(record.map(|route| route.id.clone())),
+                ("news", _) => SchoolRoute::News(record.map(|route| route.id.clone())),
+                ("menus", _) => SchoolRoute::Menus,
+                ("teachers", _) => SchoolRoute::Teachers,
+                ("identity", _) => SchoolRoute::Identity,
+                ("settings", _) => SchoolRoute::Settings,
+                ("agenda", _) => SchoolRoute::Agenda(record.map(|route| route.id.clone())),
+                ("lesson-log", _) => SchoolRoute::LessonLog(record.map(|route| route.id.clone())),
+                ("documents", _) => SchoolRoute::Documents(record.map(|route| route.id.clone())),
+                ("digital-textbooks", _) => {
+                    SchoolRoute::DigitalTextbooks(record.map(|route| route.id.clone()))
+                }
+                ("contents-resources", _) => {
+                    SchoolRoute::ContentsResources(record.map(|route| route.id.clone()))
+                }
+                ("pedagogical-forums", _) => {
+                    SchoolRoute::PedagogicalForums(record.map(|route| route.id.clone()))
+                }
+                _ => SchoolRoute::Home,
             },
-            ("timetable", _) => SchoolRoute::Timetable {
-                lesson: None,
-                date: None,
-            },
-            ("homework", _) => SchoolRoute::Homework(None),
-            ("grades", _) => SchoolRoute::Grades(None),
-            ("skills", _) => SchoolRoute::Skills(record.map(|route| route.id.clone())),
-            ("reports", _) => SchoolRoute::Reports(record.map(|route| route.id.clone())),
-            ("attendance", _) => SchoolRoute::Attendance(record.map(|route| route.id.clone())),
-            ("messages", _) => SchoolRoute::Messages(record.map(|route| route.id.clone())),
-            ("news", _) => SchoolRoute::News(record.map(|route| route.id.clone())),
-            ("menus", _) => SchoolRoute::Menus,
-            ("teachers", _) => SchoolRoute::Teachers,
-            ("identity", _) => SchoolRoute::Identity,
-            ("settings", _) => SchoolRoute::Settings,
-            ("agenda", _) => SchoolRoute::Agenda(record.map(|route| route.id.clone())),
-            ("lesson-log", _) => SchoolRoute::LessonLog(record.map(|route| route.id.clone())),
-            ("documents", _) => SchoolRoute::Documents(record.map(|route| route.id.clone())),
-            _ => SchoolRoute::Home,
-        })
+        )
     }
 
     pub(super) fn receive_intent(&mut self, ui: &App, target: NotificationTarget) {
@@ -389,6 +403,7 @@ impl State {
         let key = match route.kind {
             "lesson" => DetailKey::Lesson(route.id.clone()),
             "messages" => DetailKey::Discussion(route.id.clone()),
+            "pedagogical-forums" => DetailKey::Forum(route.id.clone()),
             "reports" => DetailKey::Report(route.id.clone()),
             _ => return None,
         };
@@ -401,6 +416,11 @@ impl State {
     fn discussion(&self, id: &str) -> Option<&Discussion> {
         if let Some(SchoolResource::Discussion(thread)) =
             self.detail_resources.get(&DetailKey::Discussion(id.into()))
+        {
+            return Some(thread);
+        }
+        if let Some(SchoolResource::Discussion(thread)) =
+            self.detail_resources.get(&DetailKey::Forum(id.into()))
         {
             return Some(thread);
         }
@@ -510,11 +530,36 @@ impl State {
                 .iter()
                 .find(|row| row.id == id)
                 .map(view::lesson_log_detail),
+            "contents-resources" => data
+                .contents_resources
+                .iter()
+                .find(|row| row.id == id)
+                .map(view::lesson_log_detail),
             "documents" => data
                 .documents
                 .iter()
                 .find(|row| row.id == id)
                 .map(view::school_document),
+            "digital-textbooks" => data
+                .digital_textbooks
+                .iter()
+                .find(|row| row.id == id)
+                .map(view::school_document),
+            "pedagogical-forums" => {
+                data.pedagogical_forums
+                    .iter()
+                    .find(|row| row.id == id)
+                    .map(|row| {
+                        resource
+                            .and_then(|resource| match resource {
+                                SchoolResource::Discussion(thread) => {
+                                    Some(view::forum_detail(thread, self.files_allowed()))
+                                }
+                                _ => None,
+                            })
+                            .unwrap_or_else(|| view::school_document(row))
+                    })
+            }
             _ => None,
         }?;
         if let Some(state) = key.and_then(|key| self.reads.get(&ReadKey::Detail(key))) {
@@ -555,7 +600,10 @@ impl State {
             return false;
         };
         self.clear_file(ui);
-        if matches!(kind, "reports" | "messages" | "news" | "grade") {
+        if matches!(
+            kind,
+            "reports" | "messages" | "news" | "grade" | "pedagogical-forums"
+        ) {
             self.detail_exit.stop();
             self.draft = None;
             self.show_detail(ui, info);
@@ -1531,8 +1579,22 @@ impl State {
         match key {
             "query"
                 if matches!(
-                    self.destination.as_str(),
-                    "messages" | "homework" | "lesson-log" | "documents"
+                    view::canonical_destination(self.destination.as_str()),
+                    "messages"
+                        | "homework"
+                        | "lesson-log"
+                        | "documents"
+                        | "grades"
+                        | "skills"
+                        | "reports"
+                        | "attendance"
+                        | "news"
+                        | "menus"
+                        | "teachers"
+                        | "agenda"
+                        | "digital-textbooks"
+                        | "pedagogical-forums"
+                        | "contents-resources"
                 ) =>
             {
                 self.restore_scroll(ui, 0.0);
@@ -1607,6 +1669,27 @@ impl State {
     }
 
     fn detail_row(&mut self, ui: &App, id: &str) {
+        if let Some(value) = id.strip_prefix("copy-text:") {
+            ui.invoke_copy_link(value.into());
+            self.snack(ui, "copied");
+            return;
+        }
+        if let Some(destination) = id.strip_prefix("navigation/") {
+            let canonical = view::canonical_destination(destination);
+            if view::HIDEABLE_DESTINATIONS.contains(&destination)
+                && self
+                    .identity()
+                    .is_some_and(|(_, student)| student.access.tabs.contains(canonical))
+            {
+                if !self.hidden_destinations.remove(destination) {
+                    self.hidden_destinations.insert(destination.into());
+                }
+                self.persist(ui);
+                self.render(ui);
+                self.reproject_overlays(ui);
+            }
+            return;
+        }
         if id.starts_with("assessment/")
             && self
                 .detail
@@ -1864,6 +1947,14 @@ impl State {
                 session.set_drawer(true);
                 return;
             }
+            "toggle-drawer-group" => {
+                if let Some(group) = id.strip_prefix("group:") {
+                    let expanded = self.drawer_groups.get(group).copied().unwrap_or(true);
+                    self.drawer_groups.insert(group.into(), !expanded);
+                    view::nav(ui, self);
+                }
+                return;
+            }
             "account" => {
                 self.account_management = false;
                 session.set_drawer(false);
@@ -2032,7 +2123,10 @@ impl State {
             }
             "grade" | "row"
                 if id.starts_with("assessment/")
-                    && matches!(self.destination.as_str(), "grades" | "home") =>
+                    && matches!(
+                        view::canonical_destination(self.destination.as_str()),
+                        "grades" | "home"
+                    ) =>
             {
                 self.open_record(ui, "assessment", id, false);
                 return;
@@ -2045,7 +2139,7 @@ impl State {
                 self.toggle_homework(ui, id);
                 return;
             }
-            "row" => match self.destination.as_str() {
+            "row" => match view::canonical_destination(self.destination.as_str()) {
                 "grades" => {
                     self.open_record(ui, "grade", id, true);
                     return;
@@ -2061,6 +2155,12 @@ impl State {
                         self.snack(ui, "calendar-copied");
                     }
                 }
+                "identity" if id.starts_with("copy-text:") => {
+                    if let Some(value) = id.strip_prefix("copy-text:") {
+                        ui.invoke_copy_link(value.into());
+                        self.snack(ui, "copied");
+                    }
+                }
                 page => {
                     if let Some(kind) = [
                         "homework",
@@ -2072,6 +2172,9 @@ impl State {
                         "agenda",
                         "lesson-log",
                         "documents",
+                        "digital-textbooks",
+                        "pedagogical-forums",
+                        "contents-resources",
                     ]
                     .into_iter()
                     .find(|kind| *kind == page)
@@ -2191,6 +2294,15 @@ pub(super) fn route_target(route: &SchoolRoute) -> (&'static str, &'static str, 
         SchoolRoute::Agenda(id) => ("agenda", "agenda", id.as_deref()),
         SchoolRoute::LessonLog(id) => ("lesson-log", "lesson-log", id.as_deref()),
         SchoolRoute::Documents(id) => ("documents", "documents", id.as_deref()),
+        SchoolRoute::DigitalTextbooks(id) => {
+            ("digital-textbooks", "digital-textbooks", id.as_deref())
+        }
+        SchoolRoute::PedagogicalForums(id) => {
+            ("pedagogical-forums", "pedagogical-forums", id.as_deref())
+        }
+        SchoolRoute::ContentsResources(id) => {
+            ("contents-resources", "contents-resources", id.as_deref())
+        }
     }
 }
 

@@ -434,7 +434,15 @@ impl LiveProvider {
                 lesson_log,
                 refresh_lesson_log,
                 (*first, *last),
-                |log: core::LessonLog| SchoolResource::LessonLog(mapping::lesson_log(log.entries))
+                |log: core::LessonLog| SchoolResource::LessonLog(mapping::lesson_log(log))
+            ),
+            ReadKey::ContentsResources { first, last } => read!(
+                lesson_log,
+                refresh_lesson_log,
+                (*first, *last),
+                |log: core::LessonLog| {
+                    SchoolResource::ContentsResources(mapping::contents_resources(log))
+                }
             ),
             ReadKey::Detail(DetailKey::Discussion(id)) if mode != ReadMode::CacheOnly => {
                 let rows = repo
@@ -449,6 +457,14 @@ impl LiveProvider {
                     let mut discussion = mapping::discussion(row.clone());
                     discussion.messages = mapping::messages(id, messages.items);
                     SchoolResource::Discussion(discussion)
+                })
+            }
+            ReadKey::Detail(DetailKey::Forum(id)) if mode != ReadMode::CacheOnly => {
+                let topics = repo.refresh_forum_topics().await.map_err(map_error)?.data;
+                let topic = unique(&topics, |row| mapping::forum_topic_id(row) == *id)?;
+                let fetched = repo.forum_conversation(topic).await.map_err(map_error)?;
+                projected(fetched, mode, |conversation| {
+                    SchoolResource::Discussion(mapping::forum_conversation(conversation))
                 })
             }
             ReadKey::Detail(DetailKey::Lesson(id)) => {
@@ -488,7 +504,30 @@ impl LiveProvider {
             ReadKey::Detail(_) if mode == ReadMode::CacheOnly => {
                 return Err(ProviderError::CacheMiss)
             }
-            ReadKey::Detail(_) | ReadKey::Documents => return Err(ProviderError::Unsupported),
+            ReadKey::Documents => read!(
+                document_inbox,
+                refresh_document_inbox,
+                (),
+                |inbox: core::DocumentInbox| {
+                    SchoolResource::Documents(mapping::document_inbox(inbox))
+                }
+            ),
+            ReadKey::DigitalTextbooks => read!(
+                digital_textbooks,
+                refresh_digital_textbooks,
+                (),
+                |rows: Vec<core::KioskResource>| {
+                    SchoolResource::DigitalTextbooks(mapping::digital_textbooks(rows))
+                }
+            ),
+            ReadKey::PedagogicalForums => {
+                read!(forum_topics, refresh_forum_topics, (), |rows: Vec<
+                    core::ForumTopic,
+                >| {
+                    SchoolResource::PedagogicalForums(mapping::forum_topics(rows))
+                })
+            }
+            ReadKey::Detail(_) => return Err(ProviderError::Unsupported),
         };
         Ok(resource)
     }
@@ -728,6 +767,47 @@ impl LiveProvider {
                     .flat_map(|row| row.entries)
                     .flat_map(|row| row.attachments)
                     .collect())
+            }
+            ["document", source, id, _] => {
+                let inbox = repo.refresh_document_inbox().await.map_err(repo_error)?;
+                if *source == "requested" {
+                    return Ok(unique(&inbox.data.requested, |row| {
+                        mapping::document_request_id(source, row) == *id
+                    })?
+                    .attachments
+                    .clone());
+                }
+                let rows: Vec<_> = match *source {
+                    "reports" => inbox.data.reports,
+                    "competencies" => inbox.data.competencies,
+                    "diploma" => inbox.data.diploma.into_iter().collect(),
+                    "school" => inbox.data.school,
+                    "member" => inbox.data.member,
+                    "inbox" => inbox.data.inbox,
+                    "deposited" => inbox.data.deposited,
+                    "pending-signatures" => inbox.data.pending_signatures,
+                    _ => Vec::new(),
+                };
+                if rows.is_empty() && *source != "diploma" {
+                    return Err(ProviderError::Unavailable);
+                }
+                Ok(
+                    unique(&rows, |row| mapping::document_id(source, row) == *id)?
+                        .attachments
+                        .clone(),
+                )
+            }
+            ["pedagogical-forum", topic, post, _] => {
+                let topics = repo.refresh_forum_topics().await.map_err(repo_error)?.data;
+                let topic_row = unique(&topics, |row| mapping::forum_topic_id(row) == *topic)?;
+                let conversation = repo
+                    .forum_conversation(topic_row)
+                    .await
+                    .map_err(repo_error)?;
+                let post = unique(&conversation.data.posts, |row| {
+                    mapping::forum_post_id(topic, row) == *post
+                })?;
+                Ok(post.attachments.clone())
             }
             _ => Err(ProviderError::Unavailable),
         }

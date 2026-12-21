@@ -91,6 +91,19 @@ impl PronoteApi for Scripted {
                 ))
                 .unwrap())
             }
+            "ForumPedagogique" if request.data["type"] == "fpcr_Posts" => Ok(json!({
+                "sujet": {"N": request.data["sujet"]["N"], "L": "Forum topic"},
+                "listePosts": [{
+                    "N": "37#forum-post",
+                    "strAuteur": "Teacher",
+                    "contenu": "A forum reply",
+                    "strDate": "21/09/2026 09:05",
+                    "estAuteur": false,
+                    "listePJ": [{"N": "37#forum-file", "G": 1, "L": "forum.pdf"}]
+                }],
+                "before": false,
+                "after": false
+            })),
             "ListeRessourcesPourCommunication" => Ok(json!({"listeRessourcesPourCommunication": [
                 {"N": "allowed", "L": "Teacher", "G": 3, "avecDiscussion": true},
                 {"N": "denied", "L": "Other", "G": 3, "avecDiscussion": false}
@@ -126,6 +139,30 @@ impl PronoteApi for Scripted {
                 {
                     first["genreRendu"] = json!(0);
                 }
+                Ok(value)
+            }
+            "Casier" => {
+                let mut value = self.fixtures.call(request, member).await?;
+                value["listeBulletins"]["V"][0]["listePJ"] = json!({
+                    "_T": 24,
+                    "V": [{
+                        "N": "37#document-file",
+                        "G": 1,
+                        "L": "document.pdf",
+                        "nomFichier": "document.pdf",
+                        "estUnLienInterne": true
+                    }]
+                });
+                value["listeNaturesDocumentsAFournir"]["V"][0]["listePJ"] = json!({
+                    "_T": 24,
+                    "V": [{
+                        "N": "37#requested-file",
+                        "G": 1,
+                        "L": "requested.pdf",
+                        "nomFichier": "requested.pdf",
+                        "estUnLienInterne": true
+                    }]
+                });
                 Ok(value)
             }
             _ => self.fixtures.call(request, member).await,
@@ -637,6 +674,48 @@ async fn downloads_a_current_lesson_attachment_by_its_reference() {
         repo.download_attachment(file).await,
         Err(RepositoryError::StaleSelection)
     ));
+}
+
+#[tokio::test]
+async fn opens_a_forum_topic_with_authenticated_post_attachments() {
+    let (account, cache, api) = setup(Space::Student).await;
+    let repo = Repository::new(account, cache, api.clone()).unwrap();
+    let topics = repo.refresh_forum_topics().await.unwrap();
+    let conversation = repo.forum_conversation(&topics.data[0]).await.unwrap();
+    assert_eq!(conversation.data.posts.len(), 1);
+    assert_eq!(
+        conversation.data.posts[0].body.plain_text(),
+        "A forum reply"
+    );
+    let file = &conversation.data.posts[0].attachments[0];
+    assert_eq!(file.reference.id, "37#forum-file");
+    assert_eq!(repo.download_attachment(file).await.unwrap(), b"attachment");
+    let calls = api.calls.lock().unwrap();
+    let request = calls
+        .iter()
+        .find(|request| {
+            request.function == "ForumPedagogique" && request.data["type"] == "fpcr_Posts"
+        })
+        .unwrap();
+    assert_eq!(request.data["sujet"]["N"], topics.data[0].reference.id);
+    assert_eq!(request.data["avecSujet"], true);
+}
+
+#[tokio::test]
+async fn downloads_attachments_from_every_document_source() {
+    let (account, cache, api) = setup(Space::Student).await;
+    let repo = Repository::new(account, cache, api.clone()).unwrap();
+    let inbox = repo.refresh_document_inbox().await.unwrap();
+    let school_file = &inbox.data.reports[0].attachments[0];
+    let requested_file = &inbox.data.requested[0].attachments[0];
+    assert_eq!(
+        repo.download_attachment(school_file).await.unwrap(),
+        b"attachment"
+    );
+    assert_eq!(
+        repo.download_attachment(requested_file).await.unwrap(),
+        b"attachment"
+    );
 }
 
 #[tokio::test]

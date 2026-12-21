@@ -2059,6 +2059,8 @@ pub struct KioskResource {
     pub has_link: Option<bool>,
     /// Actions offered for the resource.
     pub supported_actions: Option<String>,
+    /// External launch link, when the publisher supplies one.
+    pub link: Option<String>,
 }
 
 /// Main display status of a lesson. Flags on the lesson preserve overlaps.

@@ -224,7 +224,10 @@ pub enum ReadKey {
     Teachers,
     Agenda { first: NaiveDate, last: NaiveDate },
     LessonLog { first: NaiveDate, last: NaiveDate },
+    ContentsResources { first: NaiveDate, last: NaiveDate },
     Documents,
+    DigitalTextbooks,
+    PedagogicalForums,
     Detail(DetailKey),
 }
 
@@ -233,6 +236,7 @@ pub enum ReadKey {
 pub enum DetailKey {
     Lesson(String),
     Discussion(String),
+    Forum(String),
     Report(String),
 }
 
@@ -241,6 +245,7 @@ pub enum DetailKey {
 pub enum DetailResource {
     Lesson,
     Discussion,
+    Forum,
     Report,
 }
 
@@ -250,6 +255,7 @@ impl DetailKey {
         match self {
             Self::Lesson(_) => DetailResource::Lesson,
             Self::Discussion(_) => DetailResource::Discussion,
+            Self::Forum(_) => DetailResource::Forum,
             Self::Report(_) => DetailResource::Report,
         }
     }
@@ -273,7 +279,10 @@ pub enum SchoolResource {
     Teachers(Vec<TeachingStaff>),
     Agenda(Vec<AgendaEvent>),
     LessonLog(Vec<LessonLogEntry>),
+    ContentsResources(Vec<LessonLogEntry>),
     Documents(Vec<SchoolDocument>),
+    DigitalTextbooks(Vec<SchoolDocument>),
+    PedagogicalForums(Vec<SchoolDocument>),
     LessonContent(LessonContent),
     Discussion(Discussion),
     Report(Report),
@@ -366,6 +375,8 @@ pub struct Startup {
     pub reduced_motion: bool,
     pub notification_categories: Option<std::collections::BTreeSet<String>>,
     pub sync_minutes: Option<u64>,
+    /// School destinations the user chose to hide from navigation.
+    pub hidden_destinations: std::collections::HashSet<String>,
     /// Vertical offset in logical pixels for the restored destination.
     pub scroll_offset: f32,
 }
@@ -399,7 +410,10 @@ pub enum SchoolRoute {
     Settings,
     Agenda(Option<String>),
     LessonLog(Option<String>),
+    ContentsResources(Option<String>),
     Documents(Option<String>),
+    DigitalTextbooks(Option<String>),
+    PedagogicalForums(Option<String>),
 }
 
 /// A cold or warm tap must be validated against the roster and permitted tab.

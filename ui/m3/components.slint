@@ -525,7 +525,8 @@ export component GroupedRow inherits VerticalLayout {
         interactive: root.item.id != "";
         checkable: root.checkable;
         wrap-meta: Session.destination == "homework" || Session.destination == "grades"
-            || Session.destination == "menus" || root.item.levels.length > 0 || Type.scale > 1.15;
+            || Session.destination == "menus" || Session.destination == "settings"
+            || root.item.levels.length > 0 || Type.scale > 1.15;
         opened(id) => { root.opened(id); }
         toggled(id) => { root.toggled(id); }
     }

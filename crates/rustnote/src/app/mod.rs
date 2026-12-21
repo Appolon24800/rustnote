@@ -152,6 +152,10 @@ struct State {
     plain_link: Option<SchoolRoute>,
     notifications: Option<std::collections::BTreeSet<String>>,
     sync_minutes: Option<u64>,
+    /// School destinations hidden by the user in the navigation settings.
+    hidden_destinations: HashSet<String>,
+    /// Expansion state of the drawer's grouped destinations.
+    drawer_groups: HashMap<String, bool>,
     /// The spaces of the address that take a PRONOTE password.
     spaces: Vec<bool>,
     /// The spaces of the address whose sign-in goes through the school
@@ -251,6 +255,8 @@ impl State {
             plain_link: None,
             notifications: None,
             sync_minutes: None,
+            hidden_destinations: HashSet::new(),
+            drawer_groups: HashMap::new(),
             spaces: vec![false, true],
             portal_spaces: Vec::new(),
             sign_ins: Vec::new(),
@@ -318,10 +324,19 @@ impl State {
     }
 
     fn allowed(&self, destination: &str) -> bool {
+        let destination = view::canonical_destination(destination);
         matches!(destination, "home" | "settings")
             || self
                 .identity()
                 .is_some_and(|(_, student)| student.access.tabs.contains(destination))
+    }
+
+    fn visible(&self, destination: &str) -> bool {
+        self.allowed(destination)
+            && !self.hidden_destinations.contains(destination)
+            && !self
+                .hidden_destinations
+                .contains(view::canonical_destination(destination))
     }
 
     fn can_write(&self, kind: WriteKind) -> bool {
@@ -374,7 +389,7 @@ impl State {
             }
             self.activate_reads(ui);
         }
-        match self.destination.as_str() {
+        match view::canonical_destination(self.destination.as_str()) {
             "home" => view::home(ui, self, self.data.as_ref().expect("active school data")),
             "timetable" => view::week(ui, self, self.data.as_ref().expect("active school data")),
             _ if day_changed => self.render(ui),
@@ -384,7 +399,7 @@ impl State {
     }
 
     fn period_tab(&self) -> Option<PeriodTab> {
-        match self.destination.as_str() {
+        match view::canonical_destination(self.destination.as_str()) {
             "grades" => Some(PeriodTab::Grades),
             "skills" => Some(PeriodTab::Skills),
             "reports" => Some(PeriodTab::Reports),
@@ -439,7 +454,7 @@ impl State {
         let homework = || ReadKey::Homework {
             today: self.today(),
         };
-        let mut keys = match self.destination.as_str() {
+        let mut keys = match view::canonical_destination(self.destination.as_str()) {
             "home" if self.provider.reads_home() => {
                 // The home page carries a few attendance events and only today's
                 // lessons. Fetch the attendance record and the current (or next,
@@ -499,13 +514,21 @@ impl State {
             "teachers" => vec![ReadKey::Teachers],
             "agenda" | "lesson-log" => {
                 let (first, last) = self.week_range(self.week);
-                vec![if self.destination == "agenda" {
-                    ReadKey::Agenda { first, last }
-                } else {
-                    ReadKey::LessonLog { first, last }
-                }]
+                vec![
+                    if view::canonical_destination(self.destination.as_str()) == "agenda" {
+                        ReadKey::Agenda { first, last }
+                    } else {
+                        ReadKey::LessonLog { first, last }
+                    },
+                ]
+            }
+            "contents-resources" => {
+                let (first, last) = self.week_range(self.week);
+                vec![ReadKey::ContentsResources { first, last }]
             }
             "documents" => vec![ReadKey::Documents],
+            "digital-textbooks" => vec![ReadKey::DigitalTextbooks],
+            "pedagogical-forums" => vec![ReadKey::PedagogicalForums],
             _ => Vec::new(),
         };
         if self.draft.is_some() && self.allowed("teachers") && !keys.contains(&ReadKey::Teachers) {
@@ -615,6 +638,7 @@ impl State {
                 | ReadKey::Menus(_)
                 | ReadKey::Agenda { .. }
                 | ReadKey::LessonLog { .. }
+                | ReadKey::ContentsResources { .. }
         ) {
             return;
         }
@@ -672,7 +696,10 @@ impl State {
             ReadKey::Teachers => SchoolResource::Teachers(Vec::new()),
             ReadKey::Agenda { .. } => SchoolResource::Agenda(Vec::new()),
             ReadKey::LessonLog { .. } => SchoolResource::LessonLog(Vec::new()),
+            ReadKey::ContentsResources { .. } => SchoolResource::ContentsResources(Vec::new()),
             ReadKey::Documents => SchoolResource::Documents(Vec::new()),
+            ReadKey::DigitalTextbooks => SchoolResource::DigitalTextbooks(Vec::new()),
+            ReadKey::PedagogicalForums => SchoolResource::PedagogicalForums(Vec::new()),
             ReadKey::Detail(key) => {
                 self.detail_resources.remove(key);
                 return;
@@ -772,7 +799,16 @@ impl State {
             (ReadKey::LessonLog { .. }, SchoolResource::LessonLog(value)) => {
                 data.lesson_log = value
             }
+            (ReadKey::ContentsResources { .. }, SchoolResource::ContentsResources(value)) => {
+                data.contents_resources = value
+            }
             (ReadKey::Documents, SchoolResource::Documents(value)) => data.documents = value,
+            (ReadKey::DigitalTextbooks, SchoolResource::DigitalTextbooks(value)) => {
+                data.digital_textbooks = value
+            }
+            (ReadKey::PedagogicalForums, SchoolResource::PedagogicalForums(value)) => {
+                data.pedagogical_forums = value
+            }
             (ReadKey::Detail(key), value) if detail_matches(key, &value) => {
                 self.detail_resources.insert(key.clone(), value);
             }
@@ -983,7 +1019,7 @@ impl State {
         view::nav(ui, self);
         let empty = SchoolData::default();
         let data = self.data.as_ref().unwrap_or(&empty);
-        match self.destination.as_str() {
+        match view::canonical_destination(self.destination.as_str()) {
             "home" => view::home(ui, self, data),
             "timetable" => view::week(ui, self, data),
             _ => view::page(ui, self, data),
@@ -1207,6 +1243,7 @@ impl State {
                 self.roster = roster;
                 self.notifications = startup.notification_categories;
                 self.sync_minutes = startup.sync_minutes;
+                self.hidden_destinations = startup.hidden_destinations;
                 self.appearance = Appearance {
                     mode: startup.theme_mode.min(2),
                     seed: startup.theme_seed.filter(|i| *i < theme::SEEDS.len()),
@@ -1410,6 +1447,7 @@ impl State {
             reduced_motion: self.appearance.reduced,
             notification_categories: self.notifications.clone(),
             sync_minutes: self.sync_minutes,
+            hidden_destinations: self.hidden_destinations.clone(),
             scroll_offset: if can_restore {
                 self.scroll_offset
             } else {
@@ -1554,6 +1592,12 @@ fn page_route(page: &str) -> Option<SchoolRoute> {
         "teachers" => SchoolRoute::Teachers,
         "identity" => SchoolRoute::Identity,
         "settings" => SchoolRoute::Settings,
+        "agenda" => SchoolRoute::Agenda(None),
+        "lesson-log" => SchoolRoute::LessonLog(None),
+        "contents-resources" => SchoolRoute::ContentsResources(None),
+        "documents" => SchoolRoute::Documents(None),
+        "digital-textbooks" => SchoolRoute::DigitalTextbooks(None),
+        "pedagogical-forums" => SchoolRoute::PedagogicalForums(None),
         _ => return None,
     })
 }
@@ -1614,6 +1658,7 @@ fn detail_matches(key: &DetailKey, value: &SchoolResource) -> bool {
     match (key, value) {
         (DetailKey::Lesson(id), SchoolResource::LessonContent(content)) => id == &content.lesson_id,
         (DetailKey::Discussion(id), SchoolResource::Discussion(thread)) => id == &thread.id,
+        (DetailKey::Forum(id), SchoolResource::Discussion(thread)) => id == &thread.id,
         (DetailKey::Report(id), SchoolResource::Report(report)) => id == &report.period_id,
         _ => false,
     }

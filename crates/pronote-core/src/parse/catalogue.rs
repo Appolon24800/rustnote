@@ -16,7 +16,36 @@ pub fn forum_topics(v: &Value) -> Vec<ForumTopic> {
         unread: unsigned(&v["nbNonLu"]),
         members: unsigned(&v["nbMembres"]),
         sorted_at: datetime(&v["dateTri"]),
+        action: Some(crate::repository::ActionHandle::unbound(v)),
     })
+}
+
+/// Reads the posts returned by an `fpcr_Posts` request.
+pub fn forum_conversation(v: &Value, topic: ForumTopic) -> ForumConversation {
+    ForumConversation {
+        topic,
+        posts: rows(&v["listePosts"], |v| ForumPost {
+            reference: reference(v),
+            author: string(&v["strAuteur"]),
+            body: rich(&v["contenu"]),
+            date_label: string(&v["strDate"]),
+            sent_at: datetime(choose(v, &["date", "datePost"])),
+            unread: boolean(&v["nonLu"]).unwrap_or_default(),
+            authored: boolean(&v["estAuteur"]).unwrap_or_default(),
+            important: boolean(&v["estImportant"]).unwrap_or_default(),
+            source_author: string(&v["strAuteurSource"]),
+            source_body: string(&v["contenuSource"]),
+            attachments: rows(
+                choose(
+                    v,
+                    &["listeDocumentsJoints", "listePiecesJointes", "listePJ"],
+                ),
+                attachment,
+            ),
+        }),
+        before: boolean(&v["before"]).unwrap_or_default(),
+        after: boolean(&v["after"]).unwrap_or_default(),
+    }
 }
 
 /// Reads the available internship search sessions.
@@ -145,5 +174,9 @@ fn inbox_document(v: &Value) -> InboxDocument {
         period: optional(&v["periode"], reference),
         class: optional(&v["classe"], reference),
         is_cfg: boolean(&v["estUnCFG"]),
+        attachments: rows(
+            choose(v, &["listePJ", "listePiecesJointes", "piecesJointes"]),
+            attachment,
+        ),
     }
 }

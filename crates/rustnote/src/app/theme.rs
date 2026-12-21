@@ -1,6 +1,6 @@
 //! Material You schemes and the in-memory appearance preferences.
 
-use material_colors::{color::Rgb, theme::ThemeBuilder};
+use material_colors::{color::Rgb, dynamic_color::Variant, theme::ThemeBuilder};
 use slint::{Color, ComponentHandle};
 
 use crate::{
@@ -9,7 +9,7 @@ use crate::{
 };
 
 /// Default and selectable palette seeds.
-pub const SEEDS: [u32; 4] = [0x345DAD, 0x006A60, 0x7955A6, 0xAA563F];
+pub const SEEDS: [u32; 4] = [0x315A75, 0x006A60, 0x7955A6, 0xAA563F];
 
 /// Appearance choices kept until the process exits.
 #[derive(Default)]
@@ -48,7 +48,9 @@ pub fn apply(ui: &App, services: &dyn Services, settings: &Appearance) {
     if active.get_configured() && active.get_dark() == dark && active.get_seed() == seed_color {
         return;
     }
-    let theme = ThemeBuilder::with_source(seed).build();
+    let theme = ThemeBuilder::with_source(seed)
+        .variant(Variant::Vibrant)
+        .build();
     let roles = if dark {
         theme.schemes.dark
     } else {

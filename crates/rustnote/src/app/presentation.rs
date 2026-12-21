@@ -12,7 +12,7 @@ use super::{
     model::*, provider::*, strings::*, theme, timetable, Mode, State, NOTIFICATION_CATEGORIES,
 };
 
-pub const DESTINATIONS: [(&str, &str); 16] = [
+pub const DESTINATIONS: [(&str, &str); 34] = [
     ("home", "home"),
     ("timetable", "calendar"),
     ("homework", "checklist"),
@@ -29,7 +29,70 @@ pub const DESTINATIONS: [(&str, &str); 16] = [
     ("documents", "file"),
     ("identity", "person"),
     ("settings", "settings"),
+    ("contents-resources", "file"),
+    ("assignment", "checklist"),
+    ("pedagogical-forums", "message"),
+    ("digital-textbooks", "file"),
+    ("notebook", "attendance"),
+    ("my-grades", "grades"),
+    ("gradebook", "grades"),
+    ("report-card", "report"),
+    ("class-report-card", "report"),
+    ("old-report-cards", "report"),
+    ("my-evaluations", "skills"),
+    ("periodic-assessment", "skills"),
+    ("prior-assessments", "skills"),
+    ("discussions", "message"),
+    ("information-surveys", "news"),
+    ("my-meetings", "calendar"),
+    ("menu", "food"),
+    ("account", "person"),
 ];
+
+/// Destinations that can be removed from the navigation controls.
+pub const DRAWER_DESTINATIONS: [&str; 20] = [
+    "timetable",
+    "contents-resources",
+    "assignment",
+    "pedagogical-forums",
+    "digital-textbooks",
+    "notebook",
+    "my-grades",
+    "gradebook",
+    "report-card",
+    "class-report-card",
+    "old-report-cards",
+    "my-evaluations",
+    "periodic-assessment",
+    "prior-assessments",
+    "discussions",
+    "information-surveys",
+    "my-meetings",
+    "menu",
+    "account",
+    "documents",
+];
+
+pub const HIDEABLE_DESTINATIONS: [&str; 20] = DRAWER_DESTINATIONS;
+
+pub fn canonical_destination(destination: &str) -> &str {
+    match destination {
+        "contents-resources" => "contents-resources",
+        "assignment" => "homework",
+        "pedagogical-forums" => "pedagogical-forums",
+        "digital-textbooks" => "digital-textbooks",
+        "notebook" => "attendance",
+        "my-grades" | "gradebook" => "grades",
+        "report-card" | "class-report-card" | "old-report-cards" => "reports",
+        "my-evaluations" | "periodic-assessment" | "prior-assessments" => "skills",
+        "discussions" => "messages",
+        "information-surveys" => "news",
+        "my-meetings" => "agenda",
+        "menu" => "menus",
+        "account" => "identity",
+        other => other,
+    }
+}
 
 pub fn list<T: Clone + 'static>(items: impl IntoIterator<Item = T>) -> ModelRc<T> {
     ModelRc::new(VecModel::from(items.into_iter().collect::<Vec<_>>()))
@@ -104,12 +167,44 @@ fn given_name(name: &str) -> Option<&str> {
 
 fn drawer_group(destination: &str) -> &'static str {
     match destination {
-        "messages" | "news" => "communication",
-        "attendance" | "menus" | "agenda" | "teachers" => "school-life",
-        "skills" | "reports" | "lesson-log" | "documents" => "learning",
-        _ => "my-account",
+        "timetable" => "",
+        "contents-resources" | "assignment" | "pedagogical-forums" | "digital-textbooks" => {
+            "drawer-homework"
+        }
+        "notebook" => "drawer-student-administration",
+        "my-grades" | "gradebook" | "report-card" | "class-report-card" | "old-report-cards" => {
+            "drawer-grades"
+        }
+        "my-evaluations" | "periodic-assessment" | "prior-assessments" => "drawer-competencies",
+        "discussions" | "information-surveys" | "my-meetings" | "menu" => "communication",
+        "account" | "documents" | "settings" => "drawer-my-data",
+        _ => "",
     }
 }
+
+const DRAWER_ORDER: [&str; 21] = [
+    "timetable",
+    "contents-resources",
+    "assignment",
+    "pedagogical-forums",
+    "digital-textbooks",
+    "notebook",
+    "my-grades",
+    "gradebook",
+    "report-card",
+    "class-report-card",
+    "old-report-cards",
+    "my-evaluations",
+    "periodic-assessment",
+    "prior-assessments",
+    "discussions",
+    "information-surveys",
+    "my-meetings",
+    "menu",
+    "account",
+    "documents",
+    "settings",
+];
 
 fn urgent_homework_count(data: &SchoolData, today: NaiveDate) -> u32 {
     data.homework
@@ -121,19 +216,31 @@ fn urgent_homework_count(data: &SchoolData, today: NaiveDate) -> u32 {
 pub fn nav(ui: &App, state: &State) {
     let session = ui.global::<Session>();
     let selected = state.destination.as_str();
+    let canonical = canonical_destination(selected);
     session.set_destination(selected.into());
-    ui.global::<PageData>().set_search_hint(match selected {
+    ui.global::<PageData>().set_search_hint(match canonical {
         "messages" => t("search-discussions"),
+        "pedagogical-forums" => t("search-pedagogical-forums"),
         "homework" => t("search-homework"),
         "lesson-log" => t("search-lesson-log"),
+        "contents-resources" => t("search-contents-resources"),
         "documents" => t("search-documents"),
+        "digital-textbooks" => t("search-digital-textbooks"),
+        "grades" => t("search-grades"),
+        "skills" => t("search-evaluations"),
+        "reports" => t("search-reports"),
+        "attendance" => t("search-attendance"),
+        "news" => t("search-news"),
+        "menus" => t("search-menus"),
+        "teachers" => t("search-teachers"),
+        "agenda" => t("search-agenda"),
         _ => SharedString::default(),
     });
     session.set_title(title(selected));
     let today = state.today();
     let choices = DESTINATIONS
         .iter()
-        .filter(|(id, _)| state.allowed(id))
+        .filter(|(id, _)| state.visible(id))
         .map(|(id, glyph)| {
             let badge = state.data.as_ref().map_or(0, |data| match *id {
                 "homework" => urgent_homework_count(data, today),
@@ -141,6 +248,7 @@ pub fn nav(ui: &App, state: &State) {
             });
             Choice {
                 key: (*id).into(),
+                route: (*id).into(),
                 label: title(id),
                 icon: icon(glyph),
                 badge: if badge > 0 {
@@ -149,20 +257,59 @@ pub fn nav(ui: &App, state: &State) {
                     SharedString::default()
                 },
                 group: SharedString::default(),
+                section: false,
+                expanded: false,
             }
         });
-    let (main, mut more): (Vec<_>, Vec<_>) = choices.partition(|choice| {
+    let (main, _more): (Vec<_>, Vec<_>) = choices.partition(|choice| {
         matches!(
             choice.key.as_str(),
             "home" | "timetable" | "homework" | "grades"
         )
     });
+    let mut drawer = Vec::new();
     let mut last_group = "";
-    for choice in &mut more {
-        let group = drawer_group(choice.key.as_str());
-        if group != last_group {
-            choice.group = t(group);
+    for destination in DRAWER_ORDER {
+        let Some((_, glyph)) = DESTINATIONS.iter().find(|(id, _)| *id == destination) else {
+            continue;
+        };
+        let base = canonical_destination(destination);
+        if !state.allowed(base)
+            || state.hidden_destinations.contains(destination)
+            || state.hidden_destinations.contains(base)
+        {
+            continue;
+        }
+        let group = drawer_group(destination);
+        let expanded = state.drawer_groups.get(group).copied().unwrap_or(true);
+        if group != last_group && !group.is_empty() {
+            drawer.push(Choice {
+                key: format!("group:{group}").into(),
+                route: String::new().into(),
+                label: t(group),
+                section: true,
+                expanded,
+                ..Default::default()
+            });
             last_group = group;
+        }
+        if group.is_empty() || expanded {
+            let badge = state.data.as_ref().map_or(0, |data| match base {
+                "homework" => urgent_homework_count(data, state.today()),
+                other => unread(data, other),
+            });
+            drawer.push(Choice {
+                key: destination.into(),
+                route: destination.into(),
+                label: title(destination),
+                icon: icon(glyph),
+                badge: if badge > 0 {
+                    badge.to_string().into()
+                } else {
+                    SharedString::default()
+                },
+                ..Default::default()
+            });
         }
     }
     let drawer_unread = state.data.as_ref().map_or(0, |data| {
@@ -185,7 +332,7 @@ pub fn nav(ui: &App, state: &State) {
             .map_or(-1, |i| i as i32),
     );
     session.set_tabs(list(main));
-    session.set_destinations(list(more));
+    session.set_destinations(list(drawer));
     if let Some((account, student)) = state.identity() {
         session.set_establishment(account.establishment.as_str().into());
         session.set_name(student.name.as_str().into());
@@ -840,22 +987,47 @@ pub(super) fn agenda_detail(event: &AgendaEvent) -> Detail {
 }
 
 pub(super) fn lesson_log_detail(item: &LessonLogEntry) -> Detail {
+    let title = if item.title.trim().is_empty() {
+        t("pedagogical-resource")
+    } else {
+        item.title.as_str().into()
+    };
     Detail {
         subtitle: item.subject.as_str().into(),
         summary: full_date(item.date),
         body: item.body.as_str().into(),
         attachments: files(&item.attachments),
-        ..detail(DetailKind::LessonLog, "checklist", &item.title)
+        ..detail(DetailKind::LessonLog, "checklist", title)
+    }
+}
+
+fn lesson_log_title(item: &LessonLogEntry) -> SharedString {
+    if item.title.trim().is_empty() {
+        t("pedagogical-resource")
+    } else {
+        item.title.as_str().into()
     }
 }
 
 pub(super) fn school_document(item: &SchoolDocument) -> Detail {
+    let attachments = if item.attachments.is_empty() {
+        if item.attachment.name.is_empty()
+            && item.attachment.url.is_empty()
+            && item.attachment.reference.is_none()
+        {
+            Vec::new()
+        } else {
+            vec![file_row(&item.attachment)]
+        }
+    } else {
+        item.attachments.iter().map(file_row).collect()
+    };
     Detail {
         summary: item
             .published
             .map_or_else(SharedString::default, date_with_year),
         body: item.body.as_str().into(),
-        attachments: list([file_row(&item.attachment)]),
+        attachments: list(attachments),
         ..detail(DetailKind::Documents, "file", &item.title)
     }
 }
@@ -1619,6 +1791,12 @@ pub fn discussion_detail(item: &Discussion, can_reply: bool, show_files: bool) -
     }
 }
 
+pub fn forum_detail(item: &Discussion, show_files: bool) -> Detail {
+    let mut detail = discussion_detail(item, false, show_files);
+    detail.subtitle = t("tab-pedagogical-forums");
+    detail
+}
+
 pub fn article(item: &Information, can_vote: bool, pending: bool) -> Detail {
     let mut rows = Vec::new();
     if let Some(survey) = &item.survey {
@@ -1761,14 +1939,37 @@ fn group(item: Entry, group: &str) -> Entry {
     }
 }
 
+fn filter_entries(rows: Vec<Entry>, query: &str) -> Vec<Entry> {
+    let query = query.trim().to_lowercase();
+    if query.is_empty() {
+        return rows;
+    }
+    rows.into_iter()
+        .filter(|row| {
+            [
+                row.title.as_str(),
+                row.subtitle.as_str(),
+                row.meta.as_str(),
+                row.value.as_str(),
+            ]
+            .into_iter()
+            .any(|value| value.to_lowercase().contains(&query))
+        })
+        .collect()
+}
+
 pub fn page(ui: &App, state: &State, data: &SchoolData) {
     let scene = ui.global::<PageData>();
-    let dest = state.destination.as_str();
+    let dest = canonical_destination(state.destination.as_str());
     scene.set_eyebrow(
         t(match dest {
-            "homework" | "grades" | "skills" | "reports" | "lesson-log" => "learning",
-            "messages" | "news" => "communication",
-            "attendance" | "menus" | "teachers" | "agenda" | "documents" => "school-life",
+            "homework" | "grades" | "skills" | "reports" | "lesson-log" | "contents-resources" => {
+                "learning"
+            }
+            "messages" | "news" | "pedagogical-forums" => "communication",
+            "attendance" | "menus" | "teachers" | "agenda" | "documents" | "digital-textbooks" => {
+                "school-life"
+            }
             _ => "my-account",
         })
         .to_uppercase()
@@ -1779,15 +1980,17 @@ pub fn page(ui: &App, state: &State, data: &SchoolData) {
     } else {
         SharedString::default()
     });
-    scene.set_week_range(if matches!(dest, "agenda" | "lesson-log") {
-        let (first, last) = state.week_range(state.week);
-        args(
-            "week-range",
-            &[("first", &date(first)), ("last", &date(last))],
-        )
-    } else {
-        SharedString::default()
-    });
+    scene.set_week_range(
+        if matches!(dest, "agenda" | "lesson-log" | "contents-resources") {
+            let (first, last) = state.week_range(state.week);
+            args(
+                "week-range",
+                &[("first", &date(first)), ("last", &date(last))],
+            )
+        } else {
+            SharedString::default()
+        },
+    );
     scene.set_filter(state.filter as i32);
     let selected_tab = state.period_tab();
     let selected_period = selected_tab.and_then(|tab| state.period(tab));
@@ -2307,7 +2510,38 @@ pub fn page(ui: &App, state: &State, data: &SchoolData) {
                 (
                     item.date,
                     full_date(item.date),
-                    entry(&item.id, "checklist", &item.title, &item.subject),
+                    entry(
+                        &item.id,
+                        if item.forum { "message" } else { "checklist" },
+                        lesson_log_title(item),
+                        &item.subject,
+                    ),
+                )
+            }))
+        }
+        "contents-resources" => {
+            let query = state.query.trim().to_lowercase();
+            let mut lessons = data
+                .contents_resources
+                .iter()
+                .filter(|item| {
+                    query.is_empty()
+                        || item.subject.to_lowercase().contains(&query)
+                        || item.title.to_lowercase().contains(&query)
+                        || item.body.to_lowercase().contains(&query)
+                })
+                .collect::<Vec<_>>();
+            lessons.sort_by_key(|item| item.date);
+            group_dates(lessons.into_iter().map(|item| {
+                (
+                    item.date,
+                    full_date(item.date),
+                    entry(
+                        &item.id,
+                        if item.forum { "message" } else { "checklist" },
+                        lesson_log_title(item),
+                        &item.subject,
+                    ),
                 )
             }))
         }
@@ -2319,11 +2553,66 @@ pub fn page(ui: &App, state: &State, data: &SchoolData) {
                     query.is_empty()
                         || item.title.to_lowercase().contains(&query)
                         || item.body.to_lowercase().contains(&query)
+                        || item
+                            .attachments
+                            .iter()
+                            .any(|file| file.name.to_lowercase().contains(&query))
+                })
+                .map(|item| Entry {
+                    tag: if item.unread {
+                        t("unread")
+                    } else {
+                        SharedString::default()
+                    },
+                    highlighted: item.unread,
+                    ..entry(
+                        &item.id,
+                        "file",
+                        &item.title,
+                        item.published
+                            .map_or_else(SharedString::default, date_with_year),
+                    )
+                })
+                .collect()
+        }
+        "digital-textbooks" => {
+            let query = state.query.trim().to_lowercase();
+            data.digital_textbooks
+                .iter()
+                .filter(|item| {
+                    query.is_empty()
+                        || item.title.to_lowercase().contains(&query)
+                        || item.body.to_lowercase().contains(&query)
                 })
                 .map(|item| {
                     entry(
                         &item.id,
                         "file",
+                        &item.title,
+                        item.body.lines().next().unwrap_or_default(),
+                    )
+                })
+                .collect()
+        }
+        "pedagogical-forums" => {
+            let query = state.query.trim().to_lowercase();
+            data.pedagogical_forums
+                .iter()
+                .filter(|item| {
+                    query.is_empty()
+                        || item.title.to_lowercase().contains(&query)
+                        || item.body.to_lowercase().contains(&query)
+                })
+                .map(|item| Entry {
+                    tag: if item.unread {
+                        t("unread")
+                    } else {
+                        SharedString::default()
+                    },
+                    highlighted: item.unread,
+                    ..entry(
+                        &item.id,
+                        "message",
                         &item.title,
                         item.published
                             .map_or_else(SharedString::default, date_with_year),
@@ -2356,15 +2645,21 @@ pub fn page(ui: &App, state: &State, data: &SchoolData) {
                     ));
                 }
                 if !email.is_empty() {
-                    rows.push(entry("", "message", t("email"), email));
+                    rows.push(Entry {
+                        tag: t("copy"),
+                        ..entry(&format!("copy-text:{email}"), "message", t("email"), email)
+                    });
                 }
                 if !address.is_empty() {
-                    rows.push(entry(
-                        "",
-                        "pin",
-                        t("postal-address"),
-                        address.replace('\n', " · "),
-                    ));
+                    rows.push(Entry {
+                        tag: t("copy"),
+                        ..entry(
+                            &format!("copy-text:{address}"),
+                            "pin",
+                            t("postal-address"),
+                            address.replace('\n', " · "),
+                        )
+                    });
                 }
                 if !student.ical_url.is_empty() {
                     rows.push(group(
@@ -2380,6 +2675,7 @@ pub fn page(ui: &App, state: &State, data: &SchoolData) {
         "settings" => settings(state),
         _ => vec![],
     };
+    let rows = filter_entries(rows, &state.query);
     scene.set_empty_description(t(if dest == "reports" {
         "unpublished-description"
     } else if state.filter != 0 || !state.query.is_empty() {
@@ -2396,7 +2692,10 @@ pub fn page(ui: &App, state: &State, data: &SchoolData) {
             "teachers" => "empty-teachers",
             "agenda" => "empty-agenda",
             "lesson-log" => "empty-lesson-log",
+            "contents-resources" => "empty-contents-resources",
             "documents" => "empty-documents",
+            "digital-textbooks" => "empty-digital-textbooks",
+            "pedagogical-forums" => "empty-pedagogical-forums",
             _ => "empty-records",
         }
     }));
@@ -2460,6 +2759,12 @@ fn settings(state: &State) -> Vec<Entry> {
             "bell",
             t("notification-categories"),
             "",
+        ),
+        entry(
+            "navigation",
+            "settings",
+            t("navigation"),
+            t("navigation-description"),
         ),
         entry(
             "sync-interval",
@@ -2581,6 +2886,37 @@ pub fn accounts(state: &State, manage: bool) -> Detail {
 }
 
 pub fn settings_detail(state: &State, key: &str) -> Option<Detail> {
+    if key == "navigation" {
+        let rows = HIDEABLE_DESTINATIONS
+            .iter()
+            .filter(|id| {
+                state.identity().is_some_and(|(_, student)| {
+                    student.access.tabs.contains(canonical_destination(id))
+                })
+            })
+            .map(|id| Entry {
+                toggle: true,
+                checked: !state.hidden_destinations.contains(*id),
+                tag: t(if state.hidden_destinations.contains(*id) {
+                    "disabled"
+                } else {
+                    "enabled"
+                }),
+                ..entry(
+                    &format!("navigation/{id}"),
+                    DESTINATIONS
+                        .iter()
+                        .find(|(destination, _)| destination == id)
+                        .map_or("settings", |(_, icon_name)| *icon_name),
+                    title(id),
+                    "",
+                )
+            });
+        return Some(Detail {
+            rows: list(rows),
+            ..detail(DetailKind::Picker, "settings", t("navigation"))
+        });
+    }
     let options: &[&str] = match key {
         "theme" => &["system", "light", "dark"],
         "seed" => &[

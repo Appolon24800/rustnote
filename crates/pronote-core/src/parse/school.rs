@@ -329,6 +329,7 @@ pub fn kiosk(v: &Value) -> Vec<KioskResource> {
             description: rich(&v["description"]),
             has_link: boolean(&v["avecLien"]),
             supported_actions: string(&v["apiSupport"]),
+            link: string(choose(v, &["url", "lien", "URL", "Lien"])),
         }
     })
 }

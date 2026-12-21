@@ -32,6 +32,49 @@ pub struct ForumTopic {
     pub members: Option<u32>,
     /// Timestamp used to sort topics.
     pub sorted_at: Option<NaiveDateTime>,
+    /// Session-bound action used to open the topic posts.
+    #[serde(skip)]
+    pub(crate) action: Option<crate::repository::ActionHandle>,
+}
+
+/// A post in a pedagogical forum topic.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct ForumPost {
+    /// Post identity.
+    pub reference: Reference,
+    /// Author display name.
+    pub author: Option<String>,
+    /// Post body.
+    pub body: crate::text::RichText,
+    /// Date supplied by the server as a display label.
+    pub date_label: Option<String>,
+    /// Date supplied as a typed value by some instances.
+    pub sent_at: Option<NaiveDateTime>,
+    /// Whether the post is unread for this account.
+    pub unread: bool,
+    /// Whether the current account authored the post.
+    pub authored: bool,
+    /// Whether the post is marked important.
+    pub important: bool,
+    /// Quoted source author.
+    pub source_author: Option<String>,
+    /// Quoted source body.
+    pub source_body: Option<String>,
+    /// Files attached to the post.
+    pub attachments: Vec<Attachment>,
+}
+
+/// The topic header and its loaded posts.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct ForumConversation {
+    /// Topic header returned by the server.
+    pub topic: ForumTopic,
+    /// Posts in display order.
+    pub posts: Vec<ForumPost>,
+    /// Whether older posts are available.
+    pub before: bool,
+    /// Whether newer posts are available.
+    pub after: bool,
 }
 
 /// A session during which a student can track an internship search.
@@ -176,6 +219,8 @@ pub struct InboxDocument {
     pub class: Option<Reference>,
     /// Whether a diploma is a certificat de formation générale.
     pub is_cfg: Option<bool>,
+    /// Files attached to this document when the instance publishes them.
+    pub attachments: Vec<Attachment>,
 }
 
 /// One document requested by the school.

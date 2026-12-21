@@ -1591,6 +1591,10 @@ pub(in crate::app) fn production_student_records_writes_and_routes(
             ("news", 1),
             ("teachers", 1),
             ("identity", 0),
+            ("lesson-log", 0),
+            ("digital-textbooks", 1),
+            ("pedagogical-forums", 1),
+            ("contents-resources", 1),
         ] {
             screen.open(headless, page);
             assert!(screen.records().len() >= rows, "{page} keeps its records");
@@ -1986,6 +1990,25 @@ pub(in crate::app) fn production_student_records_writes_and_routes(
                 && view.ui.global::<HomeData>().get_lessons().row_count() == 4
         });
     }
+
+    // The document inbox is served by the live provider and keeps each source
+    // row as a durable document record.
+    let documents = call(
+        &runtime,
+        online.read(scope.clone(), ReadKey::Documents, ReadMode::Force),
+    )
+    .unwrap();
+    let SchoolResource::Documents(documents) = documents.data else {
+        panic!("the document read lists inbox documents")
+    };
+    assert_eq!(documents.len(), 4);
+    assert!(documents.iter().all(|document| !document.id.is_empty()));
+    assert!(documents.iter().all(|document| !document.title.is_empty()));
+    assert!(documents.iter().any(|document| document.unread));
+    assert!(documents
+        .iter()
+        .all(|document| document.attachment.name.is_empty()));
+    assert_eq!(Instance::requests(&transport, "Casier"), 1);
 
     // A published report downloads through the authenticated session.
     let periods = call(

@@ -778,14 +778,52 @@ pub fn snapshot(scope: &Scope) -> SchoolData {
             subject: "Français".into(),
             title: "Étude de la scène d'exposition".into(),
             body: "Identifier les personnages et les enjeux du dialogue.".into(),
+            forum: false,
             attachments: vec![attachment("Support de cours.pdf", "documents/lecture.pdf")],
+        }],
+        contents_resources: vec![LessonLogEntry {
+            id: "resource-0".into(),
+            date: today(),
+            subject: "Histoire-géographie".into(),
+            title: "Dossier documentaire".into(),
+            body: "Ressource pédagogique de la classe.".into(),
+            forum: false,
+            attachments: Vec::new(),
         }],
         documents: vec![SchoolDocument {
             id: "document-0".into(),
             published: Some(today()),
             title: "Calendrier des rencontres".into(),
             body: "Les horaires des rencontres parents-professeurs.".into(),
+            unread: false,
+            attachments: Vec::new(),
             attachment: attachment("Calendrier.pdf", "documents/rencontres.pdf"),
+        }],
+        digital_textbooks: vec![SchoolDocument {
+            id: "textbook-0".into(),
+            published: None,
+            title: "Manuel de mathématiques".into(),
+            body: "Éditions Jean Moulin\nRessource numérique de la classe.".into(),
+            unread: false,
+            attachments: Vec::new(),
+            attachment: Attachment {
+                name: String::new(),
+                url: String::new(),
+                reference: None,
+            },
+        }],
+        pedagogical_forums: vec![SchoolDocument {
+            id: "forum-0".into(),
+            published: Some(today()),
+            title: "Préparer le débat en histoire".into(),
+            body: "Mme Ortega · Histoire-géographie".into(),
+            unread: true,
+            attachments: Vec::new(),
+            attachment: Attachment {
+                name: String::new(),
+                url: String::new(),
+                reference: None,
+            },
         }],
     };
     if scope.account == "student" && scope.child == "lea" {
@@ -837,6 +875,10 @@ impl DataProvider for MockProvider {
         Box::pin(async { Ok(Resource::fresh(roster())) })
     }
 
+    fn reads_detail(&self, resource: DetailResource) -> bool {
+        resource == DetailResource::Forum
+    }
+
     fn read(
         &self,
         scope: Scope,
@@ -845,9 +887,6 @@ impl DataProvider for MockProvider {
     ) -> Request<'_, Resource<SchoolResource>> {
         if mode == ReadMode::CacheOnly {
             return Box::pin(async { Err(ProviderError::CacheMiss) });
-        }
-        if matches!(key, ReadKey::Detail(_)) {
-            return Box::pin(async { Err(ProviderError::Unsupported) });
         }
         self.response(move || {
             let mut records = self.records.lock().expect("demo records");
@@ -914,7 +953,54 @@ impl DataProvider for MockProvider {
                         .cloned()
                         .collect(),
                 ),
+                ReadKey::ContentsResources { first, last } => SchoolResource::ContentsResources(
+                    data.lesson_log
+                        .iter()
+                        .filter(|item| (first..=last).contains(&item.date))
+                        .cloned()
+                        .collect(),
+                ),
                 ReadKey::Documents => SchoolResource::Documents(data.documents.clone()),
+                ReadKey::DigitalTextbooks => {
+                    SchoolResource::DigitalTextbooks(data.digital_textbooks.clone())
+                }
+                ReadKey::PedagogicalForums => {
+                    SchoolResource::PedagogicalForums(data.pedagogical_forums.clone())
+                }
+                ReadKey::Detail(DetailKey::Forum(id)) => {
+                    let topic = data
+                        .pedagogical_forums
+                        .iter()
+                        .find(|row| row.id == id)
+                        .cloned();
+                    let (title, correspondent, unread) = topic.map_or_else(
+                        || (String::new(), String::new(), 0),
+                        |topic| {
+                            (
+                                topic.title,
+                                topic.body.lines().next().unwrap_or_default().into(),
+                                u32::from(topic.unread),
+                            )
+                        },
+                    );
+                    let message_id = format!("{id}/post-0");
+                    SchoolResource::Discussion(Discussion {
+                        id,
+                        subject: title,
+                        correspondent: correspondent.clone(),
+                        unread,
+                        closed: false,
+                        messages: vec![Message {
+                            id: message_id,
+                            author: correspondent,
+                            sent_at: Some(now()),
+                            date_label: String::new(),
+                            body: "The full topic conversation is available here.".into(),
+                            outgoing: false,
+                            attachments: Vec::new(),
+                        }],
+                    })
+                }
                 ReadKey::Home => SchoolResource::Home(Box::new(snapshot(&scope))),
                 ReadKey::Identity => SchoolResource::Identity(data.identity.clone()),
                 ReadKey::Detail(_) => unreachable!("demo supplies details in list records"),

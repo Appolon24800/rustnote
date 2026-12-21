@@ -45,6 +45,73 @@ fn accepts_all_observed_date_and_time_forms() {
 }
 
 #[test]
+fn document_and_textbook_rows_keep_download_and_link_metadata() {
+    let inbox = parse::document_inbox(&json!({
+        "listeDocuments": {"_T": 24, "V": [{
+            "N": "67#document",
+            "L": "School document",
+            "listePJ": {"_T": 24, "V": [{
+                "N": "37#file",
+                "G": 1,
+                "L": "document.pdf",
+                "nomFichier": "document.pdf",
+                "estUnLienInterne": false
+            }]}
+        }]}
+    }));
+    assert_eq!(inbox.school.len(), 1);
+    assert_eq!(inbox.school[0].attachments.len(), 1);
+    assert_eq!(
+        inbox.school[0].attachments[0].reference.label,
+        "document.pdf"
+    );
+
+    let textbooks = parse::digital_textbooks(&json!({
+        "kiosque": {"listeRessources": {"_T": 24, "V": [{
+            "N": "126#book",
+            "titre": "Mathematics",
+            "url": "https://books.example.test/open",
+            "avecLien": true
+        }]}}
+    }));
+    assert_eq!(
+        textbooks[0].link.as_deref(),
+        Some("https://books.example.test/open")
+    );
+}
+
+#[test]
+fn forum_posts_keep_full_conversation_content_and_files() {
+    let topics = parse::forum_topics(&json!({
+        "listeSujets": [{"N": "topic", "titre": "Debate", "strAuteur": "Teacher"}]
+    }));
+    let conversation = parse::forum_conversation(
+        &json!({
+            "sujet": {"N": "topic", "titre": "Debate"},
+            "listePosts": [{
+                "N": "post",
+                "strAuteur": "Teacher",
+                "contenu": {"_T": 21, "V": "<p>Read this <strong>carefully</strong>.</p>"},
+                "strDate": "21/09/2026 09:05",
+                "estAuteur": true,
+                "listePJ": [{"N": "37#file", "G": 1, "L": "handout.pdf"}]
+            }],
+            "before": true,
+            "after": false
+        }),
+        topics.into_iter().next().unwrap(),
+    );
+    assert_eq!(conversation.posts.len(), 1);
+    assert_eq!(
+        conversation.posts[0].body.plain_text(),
+        "Read this carefully."
+    );
+    assert!(conversation.posts[0].authored);
+    assert!(conversation.before);
+    assert_eq!(conversation.posts[0].attachments[0].reference.id, "37#file");
+}
+
+#[test]
 fn preserves_numeric_and_special_grade_spelling() {
     let cases = [
         ("15,5", GradeMark::Number(15.5)),

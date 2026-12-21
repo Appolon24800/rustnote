@@ -747,6 +747,34 @@ impl Repository {
         }
     }
 
+    fn bind_document_inbox(&self, inbox: &mut DocumentInbox, tab: u32, context: &Context) {
+        let bind = |file: &mut Attachment| self.bind(&mut file.action, tab, context);
+        for document in inbox
+            .reports
+            .iter_mut()
+            .chain(inbox.competencies.iter_mut())
+            .chain(inbox.school.iter_mut())
+            .chain(inbox.member.iter_mut())
+            .chain(inbox.inbox.iter_mut())
+            .chain(inbox.deposited.iter_mut())
+            .chain(inbox.pending_signatures.iter_mut())
+        {
+            for file in &mut document.attachments {
+                bind(file);
+            }
+        }
+        if let Some(document) = &mut inbox.diploma {
+            for file in &mut document.attachments {
+                bind(file);
+            }
+        }
+        for request in &mut inbox.requested {
+            for file in &mut request.attachments {
+                bind(file);
+            }
+        }
+    }
+
     fn check_action<'a>(
         &self,
         action: Option<&'a ActionHandle>,
@@ -1280,6 +1308,40 @@ impl Repository {
             self.bind(&mut discussion.action, 131, &context);
         }
         Ok(discussions)
+    }
+
+    async fn fetch_forum_topics(&self) -> Result<Vec<ForumTopic>> {
+        let context = self.context().await?;
+        let value = self.call(api::forum(), &context).await?;
+        required_rows(&value, "listeSujets")?;
+        let mut topics = parse::forum_topics(&value);
+        for topic in &mut topics {
+            self.bind(&mut topic.action, 275, &context);
+        }
+        Ok(topics)
+    }
+
+    async fn fetch_forum_conversation(&self, topic: &ForumTopic) -> Result<ForumConversation> {
+        let context = self.context().await?;
+        let action = self.check_action(topic.action.as_ref(), &context)?;
+        let value = self
+            .call_once(api::forum_posts(element(&action.raw)), &context)
+            .await?;
+        let mut conversation = parse::forum_conversation(&value, topic.clone());
+        for post in &mut conversation.posts {
+            for file in &mut post.attachments {
+                self.bind(&mut file.action, 275, &context);
+            }
+        }
+        Ok(conversation)
+    }
+
+    /// Opens a topic with its current posts.
+    pub async fn forum_conversation(
+        &self,
+        topic: &ForumTopic,
+    ) -> Result<Fetched<ForumConversation>> {
+        Ok(live_result(self.fetch_forum_conversation(topic).await?))
     }
 
     async fn fetch_messages(
@@ -2205,6 +2267,43 @@ impl Repository {
         DAY,
         |repo| repo.fetch_staff().await
     );
+    resource!(
+        document_inbox,
+        refresh_document_inbox,
+        DocumentInbox,
+        (),
+        "documents",
+        DAY,
+        |repo| {
+            let value = repo
+                .simple("Casier", 148, json!({ "genreRequeteCasier": 0 }))
+                .await?;
+            let mut inbox = parse::document_inbox(&value);
+            repo.bind_document_inbox(&mut inbox, 148, &repo.context().await?);
+            Ok(inbox)
+        }
+    );
+    resource!(
+        digital_textbooks,
+        refresh_digital_textbooks,
+        Vec<KioskResource>,
+        (),
+        "digital-textbooks",
+        DAY,
+        |repo| {
+            let value = repo.simple("ManuelsNumeriques", 250, json!({})).await?;
+            Ok(parse::digital_textbooks(&value))
+        }
+    );
+    resource!(
+        forum_topics,
+        refresh_forum_topics,
+        Vec<ForumTopic>,
+        (),
+        "pedagogical-forums",
+        DAY,
+        |repo| repo.fetch_forum_topics().await
+    );
     resource!(user, refresh_user, User, (), "user/params", DAY, |repo| Ok(
         parse::user(&repo.api()?.user_params().await)
     ));
@@ -2315,6 +2414,9 @@ fn resource_tab(key: &str) -> Option<u32> {
         "discussions" => Some(131),
         "menus" => Some(10),
         "staff" => Some(37),
+        "documents" => Some(148),
+        "digital-textbooks" => Some(250),
+        "pedagogical-forums" => Some(275),
         "user" if key == "user/information" => Some(49),
         "user" if key == "user/child" => Some(22),
         "agenda" => Some(9),

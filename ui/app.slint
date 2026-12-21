@@ -379,30 +379,41 @@ export component App inherits Window {
                         spacing: 2px;
                         for item in Session.destinations: VerticalLayout {
                             spacing: 2px;
-                            if item.group != "": HorizontalLayout {
-                                height: 30px;
-                                padding-left: 12px;
-                                Label {
-                                    text: item.group;
-                                    font-size: Type.label-medium;
-                                    font-weight: 700;
-                                    color: Palette.primary;
-                                }
-                            }
-                            ActionArea {
+                            if item.section: ActionArea {
                                 height: 48px;
                                 border-radius: Shape.full;
                                 description: item.label;
                                 in-modal: true;
                                 interactive: Session.drawer;
-                                selected: Session.destination == item.key;
-                                background: Session.destination == item.key ? Palette.secondary-container : transparent;
-                                ink: self.selected ? Palette.on-secondary-container : Palette.on-surface;
-                                activated => { Backend.navigate(item.key); }
+                                activated => { Backend.action("toggle-drawer-group", item.key); }
                                 HorizontalLayout {
                                     padding-left: 12px; padding-right: 12px; spacing: 12px;
-                                    Rectangle { width: 24px; Symbol { x: 0; y: 12px; glyph: item.icon; ink: Session.destination == item.key ? Palette.on-secondary-container : Palette.on-surface-variant; } }
-                                    Label { text: item.label; font-size: Type.title-small; font-weight: 600; horizontal-stretch: 1; wrap: word-wrap; color: Session.destination == item.key ? Palette.on-secondary-container : Palette.on-surface; }
+                                    Label {
+                                        text: item.label;
+                                        font-size: Type.title-small;
+                                        font-weight: 700;
+                                        horizontal-stretch: 1;
+                                    }
+                                    Symbol {
+                                        glyph: item.expanded ? @image-url("icons/up.svg") : @image-url("icons/down.svg");
+                                        ink: Palette.on-surface-variant;
+                                    }
+                                }
+                            }
+                            if !item.section: ActionArea {
+                                height: 48px;
+                                border-radius: Shape.full;
+                                description: item.label;
+                                in-modal: true;
+                                interactive: Session.drawer;
+                                selected: Session.destination == item.route;
+                                background: Session.destination == item.route ? Palette.secondary-container : transparent;
+                                ink: self.selected ? Palette.on-secondary-container : Palette.on-surface;
+                                activated => { Backend.navigate(item.route); }
+                                HorizontalLayout {
+                                    padding-left: 12px; padding-right: 12px; spacing: 12px;
+                                    Rectangle { width: 24px; Symbol { x: 0; y: 12px; glyph: item.icon; ink: Session.destination == item.route ? Palette.on-secondary-container : Palette.on-surface-variant; } }
+                                    Label { text: item.label; font-size: Type.title-small; font-weight: 600; horizontal-stretch: 1; wrap: word-wrap; color: Session.destination == item.route ? Palette.on-secondary-container : Palette.on-surface; }
                                     if item.badge != "": VerticalLayout { alignment: center; Badge { label: item.badge; } }
                                 }
                             }
