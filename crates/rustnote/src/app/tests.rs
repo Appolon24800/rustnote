@@ -630,6 +630,34 @@ fn injected_controller_keeps_school_scopes_and_terminal_outcomes_separate() {
     assert!(backend.invoke_back());
     assert_eq!(session.get_destination(), "homework");
     assert!(!session.get_search_open() && session.get_query().is_empty());
+    // A search keeps the records it matches on text their rows do not show.
+    let ids = || -> Vec<String> { page.get_rows().iter().map(|row| row.id.into()).collect() };
+    for (destination, query, expected) in [
+        ("homework", "point d'intersection", "h1"),
+        ("documents", "calendrier.pdf", "document-0"),
+        ("digital-textbooks", "ressource numérique", "textbook-0"),
+        ("pedagogical-forums", "ortega", "forum-0"),
+    ] {
+        backend.invoke_navigate(destination.into());
+        until(&headless, || loaded() && page.get_rows().row_count() > 0);
+        act("toggle-search", "");
+        backend.invoke_edit("query".into(), query.into());
+        assert_eq!(ids(), [expected], "{destination}");
+        assert!(backend.invoke_back());
+    }
+    // The week arrows move every page that shows them.
+    for destination in ["contents-resources", "my-meetings"] {
+        backend.invoke_navigate(destination.into());
+        until(&headless, loaded);
+        let week = page.get_week_range();
+        assert!(!week.is_empty());
+        backend.invoke_step(1);
+        assert_ne!(page.get_week_range(), week, "{destination}");
+        backend.invoke_step(-1);
+        assert_eq!(page.get_week_range(), week, "{destination}");
+    }
+    backend.invoke_navigate("homework".into());
+    until(&headless, || loaded() && homework_title().is_some());
     act("row", "h1");
     headless.advance(48);
     drag_sheet(&headless, 24.0);
@@ -1745,4 +1773,30 @@ fn free_period_ends_at_the_next_active_lesson() {
     unknown.place = None;
     let rows = view::lesson_rows(&[&first, &unknown, &last], grid, first.starts);
     assert!(rows[2].gap_label.is_empty());
+}
+
+#[test]
+fn searching_grouped_rows_keeps_the_heading_of_each_match() {
+    let row = |title: &str, group: &str| crate::ui::Entry {
+        title: title.into(),
+        group: group.into(),
+        ..Default::default()
+    };
+    let rows = vec![
+        row("Late", "Monday"),
+        row("Absent", ""),
+        row("Absent again", ""),
+        row("Late", "Tuesday"),
+    ];
+    let found: Vec<_> = view::filter_entries(rows, "absent")
+        .into_iter()
+        .map(|row| (row.title.to_string(), row.group.to_string()))
+        .collect();
+    assert_eq!(
+        found,
+        [
+            ("Absent".to_string(), "Monday".to_string()),
+            ("Absent again".to_string(), String::new()),
+        ]
+    );
 }

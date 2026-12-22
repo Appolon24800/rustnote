@@ -218,7 +218,7 @@ impl State {
     pub(super) fn step(&mut self, ui: &App, offset: i32) {
         if !matches!(
             view::canonical_destination(self.destination.as_str()),
-            "timetable" | "agenda" | "lesson-log"
+            "timetable" | "agenda" | "lesson-log" | "contents-resources"
         ) {
             return;
         }

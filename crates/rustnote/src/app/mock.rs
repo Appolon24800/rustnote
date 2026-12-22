@@ -954,7 +954,7 @@ impl DataProvider for MockProvider {
                         .collect(),
                 ),
                 ReadKey::ContentsResources { first, last } => SchoolResource::ContentsResources(
-                    data.lesson_log
+                    data.contents_resources
                         .iter()
                         .filter(|item| (first..=last).contains(&item.date))
                         .cloned()

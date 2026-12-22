@@ -1939,21 +1939,31 @@ fn group(item: Entry, group: &str) -> Entry {
     }
 }
 
-fn filter_entries(rows: Vec<Entry>, query: &str) -> Vec<Entry> {
+/// Keeps the rows whose own text matches. A heading sits on the first row of
+/// its group, so it moves to the first match of that group.
+pub(super) fn filter_entries(rows: Vec<Entry>, query: &str) -> Vec<Entry> {
     let query = query.trim().to_lowercase();
     if query.is_empty() {
         return rows;
     }
+    let mut heading = SharedString::default();
     rows.into_iter()
-        .filter(|row| {
-            [
+        .filter_map(|mut row| {
+            if !row.group.is_empty() {
+                heading = std::mem::take(&mut row.group);
+            }
+            let matches = [
                 row.title.as_str(),
                 row.subtitle.as_str(),
                 row.meta.as_str(),
                 row.value.as_str(),
             ]
             .into_iter()
-            .any(|value| value.to_lowercase().contains(&query))
+            .any(|value| value.to_lowercase().contains(&query));
+            matches.then(|| {
+                row.group = std::mem::take(&mut heading);
+                row
+            })
         })
         .collect()
 }
@@ -2556,6 +2566,7 @@ pub fn page(ui: &App, state: &State, data: &SchoolData) {
                         || item
                             .attachments
                             .iter()
+                            .chain([&item.attachment])
                             .any(|file| file.name.to_lowercase().contains(&query))
                 })
                 .map(|item| Entry {
@@ -2675,7 +2686,21 @@ pub fn page(ui: &App, state: &State, data: &SchoolData) {
         "settings" => settings(state),
         _ => vec![],
     };
-    let rows = filter_entries(rows, &state.query);
+    // These pages searched their records above, on more text than a row shows.
+    let rows = if matches!(
+        dest,
+        "homework"
+            | "messages"
+            | "lesson-log"
+            | "contents-resources"
+            | "documents"
+            | "digital-textbooks"
+            | "pedagogical-forums"
+    ) {
+        rows
+    } else {
+        filter_entries(rows, &state.query)
+    };
     scene.set_empty_description(t(if dest == "reports" {
         "unpublished-description"
     } else if state.filter != 0 || !state.query.is_empty() {
