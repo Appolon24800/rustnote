@@ -394,9 +394,12 @@ export component App inherits Window {
                                         font-weight: 700;
                                         horizontal-stretch: 1;
                                     }
-                                    Symbol {
-                                        glyph: item.expanded ? @image-url("icons/up.svg") : @image-url("icons/down.svg");
-                                        ink: Palette.on-surface-variant;
+                                    VerticalLayout {
+                                        alignment: center;
+                                        Symbol {
+                                            glyph: item.expanded ? @image-url("icons/up.svg") : @image-url("icons/down.svg");
+                                            ink: Palette.on-surface-variant;
+                                        }
                                     }
                                 }
                             }
