@@ -50,7 +50,7 @@ android {
         applicationId = "dev.appolon.rustnote"
         minSdk = 26
         targetSdk = 36
-        versionCode = providers.gradleProperty("versionCode").orElse("1").get().toInt()
+        versionCode = providers.gradleProperty("versionCode").orElse("9").get().toInt()
         versionName = providers.gradleProperty("versionName").orElse(workspaceVersion).get()
     }
 
