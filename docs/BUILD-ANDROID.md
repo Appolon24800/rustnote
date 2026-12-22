@@ -438,8 +438,8 @@ class.
 
 ## Continuous integration
 
-`.github/workflows/ci.yml` runs on every push and pull request, without any
-secret:
+`.github/workflows/ci.yml` runs on every push and pull request. These two jobs
+need no secret:
 
 - **Format, lint and test**: `cargo fmt --all -- --check`,
   `cargo clippy --workspace --all-targets -- -D warnings`,
@@ -447,3 +447,16 @@ secret:
 - **Android debug APK (x86_64)**: `scripts/build-android.sh --debug --abi
   x86_64`, with the APK as an artifact, then the release variant compiled
   with the same library, which checks the source sets of that build type.
+
+On `main`, a version of `Cargo.toml` that has no GitHub release yet is also
+built for both ABIs, signed and published, once both jobs above pass. To
+release, in one push:
+
+1. Raise `version` in `Cargo.toml` (and `Cargo.lock`).
+2. Raise the default `versionCode` in `android/app/build.gradle.kts`.
+3. Write the notes in `docs/releases/<version>.md`.
+
+The run stops when the notes are missing, the certificate is not the release
+one, or the version code does not grow. The key is in the repository secrets
+`RUSTNOTE_KEYSTORE_BASE64`, `RUSTNOTE_KEYSTORE_PASSWORD` and
+`RUSTNOTE_KEY_PASSWORD`.
