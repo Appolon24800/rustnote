@@ -1498,7 +1498,7 @@ pub(super) fn simulate_grades(
             .average
             .student
             .filter(|v| v.is_finite())
-            .unwrap_or_else(|| {
+            .unwrap_or({
                 if old_overall_weight > 0.0 {
                     old_overall_sum / old_overall_weight
                 } else {
