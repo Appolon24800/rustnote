@@ -1,6 +1,6 @@
 //! Material You schemes and the in-memory appearance preferences.
 
-use material_colors::{color::Rgb, dynamic_color::Variant, theme::ThemeBuilder};
+use material_colors::{color::Rgb, theme::ThemeBuilder};
 use slint::{Color, ComponentHandle};
 
 use crate::{
@@ -31,10 +31,14 @@ fn color(rgb: Rgb) -> Color {
 }
 
 pub fn apply(ui: &App, services: &dyn Services, settings: &Appearance) {
+    let accent = match settings.seed {
+        Some(_) => None,
+        None => services.accent_color_argb(),
+    };
     let seed = settings
         .seed
         .map(|i| SEEDS[i])
-        .or_else(|| services.accent_color_argb())
+        .or(accent)
         .unwrap_or(SEEDS[0]);
     let seed = Rgb::new((seed >> 16) as u8, (seed >> 8) as u8, seed as u8);
     let dark = match settings.mode {
@@ -45,12 +49,16 @@ pub fn apply(ui: &App, services: &dyn Services, settings: &Appearance) {
     let active = ui.global::<Scheme>();
     let seed_color = color(seed);
     ui.global::<Motion>().set_reduced(settings.reduce_motion());
-    if active.get_configured() && active.get_dark() == dark && active.get_seed() == seed_color {
+    // The system can change its roles and keep the accent, so a scheme that
+    // follows it is read again each time.
+    if accent.is_none()
+        && active.get_configured()
+        && active.get_dark() == dark
+        && active.get_seed() == seed_color
+    {
         return;
     }
-    let theme = ThemeBuilder::with_source(seed)
-        .variant(Variant::Vibrant)
-        .build();
+    let theme = ThemeBuilder::with_source(seed).build();
     let roles = if dark {
         theme.schemes.dark
     } else {
@@ -58,7 +66,13 @@ pub fn apply(ui: &App, services: &dyn Services, settings: &Appearance) {
     };
     let palette = ui.global::<Palette>();
     macro_rules! apply_roles {
-        ($($set:ident => $role:ident),* $(,)?) => { $(palette.$set(color(roles.$role));)* };
+        ($($set:ident => $role:ident),* $(,)?) => {
+            let system = accent
+                .and_then(|_| services.system_colors(&[$(stringify!($role)),*], dark))
+                .unwrap_or_default();
+            let mut system = system.into_iter();
+            $(palette.$set(system.next().flatten().map_or(color(roles.$role), subject_tint));)*
+        };
     }
     apply_roles!(
         set_primary => primary, set_on_primary => on_primary,
@@ -79,7 +93,7 @@ pub fn apply(ui: &App, services: &dyn Services, settings: &Appearance) {
     );
     active.set_dark(dark);
     active.set_seed(seed_color);
-    active.set_configured(true);
+    active.set_configured(accent.is_none());
 }
 
 pub fn subject_tint(rgb: u32) -> Color {

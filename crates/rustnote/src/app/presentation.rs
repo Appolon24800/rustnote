@@ -102,14 +102,9 @@ pub fn title(destination: &str) -> SharedString {
     t(&format!("tab-{destination}"))
 }
 
-pub fn tint() -> Color {
-    theme::subject_tint(theme::SEEDS[0])
-}
-
 fn glyph(name: &str) -> Entry {
     Entry {
         icon: icon(name),
-        tint: tint(),
         ..Default::default()
     }
 }
@@ -133,7 +128,6 @@ pub fn detail(kind: DetailKind, icon_name: &str, title: impl Into<SharedString>)
         kind,
         title: title.into(),
         symbol: icon(icon_name),
-        tint: tint(),
         ..Default::default()
     }
 }

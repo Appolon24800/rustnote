@@ -427,17 +427,17 @@ export component RecordRow inherits Rectangle {
                         opacity: root.item.checked ? 0.4 : 1;
                     }
                 }
-                if !root.checkable && !root.item.accent-only && root.item.tint.alpha > 0: Rectangle {
+                if !root.checkable && !root.item.accent-only && (root.item.tint.alpha > 0 || root.item.icon.width > 0): Rectangle {
                     width: 36px;
                     Rectangle {
                         width: 36px;
                         height: 36px;
                         y: (parent.height - self.height)/2;
                         border-radius: Shape.full;
-                        background: root.item.tint.with-alpha(0.14);
+                        background: root.item.tint.alpha > 0 ? root.item.tint.with-alpha(0.14) : Palette.secondary-container;
                         Symbol {
                             width: 20px; height: 20px; x: 8px; y: 8px;
-                            glyph: root.item.icon; ink: root.item.critical ? Palette.error : Palette.on-surface;
+                            glyph: root.item.icon; ink: root.item.critical ? Palette.error : root.item.tint.alpha > 0 ? Palette.on-surface : Palette.on-secondary-container;
                         }
                     }
                 }

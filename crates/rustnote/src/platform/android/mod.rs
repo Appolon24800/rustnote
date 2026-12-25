@@ -39,6 +39,8 @@ use super::{
 
 /// `Build.VERSION_CODES.S`: Material You palettes and their resources.
 const ANDROID_12: jint = 31;
+/// `Build.VERSION_CODES.UPSIDE_DOWN_CAKE`: the Material roles as resources.
+const ANDROID_14: jint = 34;
 /// `Configuration.UI_MODE_NIGHT_MASK` and `UI_MODE_NIGHT_YES`.
 const NIGHT_MASK: jint = 0x30;
 const NIGHT_YES: jint = 0x20;
@@ -387,6 +389,51 @@ fn sdk_int(env: &mut Env<'_>) -> JavaResult<jint> {
         .i()?)
 }
 
+fn resources<'local>(env: &mut Env<'local>, context: &JObject<'_>) -> JavaResult<JObject<'local>> {
+    object(
+        env,
+        context,
+        jni_str!("getResources"),
+        jni_sig!("()Landroid/content/res/Resources;"),
+        &[],
+    )
+}
+
+/// The value of an `android.R.color`, or `None` where this version of Android
+/// lacks it. It is looked up by name because newer names are absent from
+/// older systems.
+fn system_color(env: &mut Env<'_>, resources: &JObject<'_>, name: &str) -> JavaResult<Option<u32>> {
+    let (name, kind, package) = (
+        env.new_string(name)?,
+        env.new_string("color")?,
+        env.new_string("android")?,
+    );
+    let id = call(
+        env,
+        resources,
+        jni_str!("getIdentifier"),
+        jni_sig!("(Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;)I"),
+        &[
+            JValue::Object(&name),
+            JValue::Object(&kind),
+            JValue::Object(&package),
+        ],
+    )?
+    .i()?;
+    if id == 0 {
+        return Ok(None);
+    }
+    let color = call(
+        env,
+        resources,
+        jni_str!("getColor"),
+        jni_sig!("(ILandroid/content/res/Resources$Theme;)I"),
+        &[id.into(), JValue::Object(&JObject::null())],
+    )?
+    .i()?;
+    Ok(Some(color as u32))
+}
+
 /// Opens the cache database of the app, the same for the interface and the
 /// background sync. The first open result is shared by both callers.
 fn cache() -> Result<Arc<dyn Cache>, StoreError> {
@@ -640,45 +687,9 @@ impl Services for AndroidServices {
             if sdk_int(env)? < ANDROID_12 {
                 return Ok(None);
             }
-            let resources = object(
-                env,
-                context,
-                jni_str!("getResources"),
-                jni_sig!("()Landroid/content/res/Resources;"),
-                &[],
-            )?;
-            // `android.R.color.system_accent1_500`, a public colour of the
-            // system palette since Android 12. It is looked up by name
-            // because the resource ids of the SDK are not constant.
-            let (name, kind, package) = (
-                env.new_string("system_accent1_500")?,
-                env.new_string("color")?,
-                env.new_string("android")?,
-            );
-            let id = call(
-                env,
-                &resources,
-                jni_str!("getIdentifier"),
-                jni_sig!("(Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;)I"),
-                &[
-                    JValue::Object(&name),
-                    JValue::Object(&kind),
-                    JValue::Object(&package),
-                ],
-            )?
-            .i()?;
-            if id == 0 {
-                return Ok(None);
-            }
-            let color = call(
-                env,
-                &resources,
-                jni_str!("getColor"),
-                jni_sig!("(ILandroid/content/res/Resources$Theme;)I"),
-                &[id.into(), JValue::Object(&JObject::null())],
-            )?
-            .i()?;
-            Ok(Some(color as u32))
+            let resources = resources(env, context)?;
+            // A public colour of the system palette since Android 12.
+            system_color(env, &resources, "system_accent1_500")
         });
         match accent {
             Ok(accent) => accent,
@@ -687,6 +698,29 @@ impl Services for AndroidServices {
                 None
             }
         }
+    }
+
+    fn system_colors(&self, roles: &[&str], dark: bool) -> Option<Vec<Option<u32>>> {
+        let colors = context_call(|env, context| {
+            if sdk_int(env)? < ANDROID_14 {
+                return Ok(None);
+            }
+            let resources = resources(env, context)?;
+            let mode = if dark { "dark" } else { "light" };
+            roles
+                .iter()
+                .map(|role| {
+                    env.with_local_frame(8, |env| {
+                        system_color(env, &resources, &format!("system_{role}_{mode}"))
+                    })
+                })
+                .collect::<JavaResult<Vec<_>>>()
+                .map(Some)
+        });
+        colors.unwrap_or_else(|error| {
+            log::warn!("system colours: {error}");
+            None
+        })
     }
 
     fn is_dark_mode(&self) -> bool {

@@ -243,7 +243,11 @@ can return empty lists for some pages.
 
 ## Adjust appearance and language
 
-`app/theme.rs` uses `material-colors` to generate both schemes from one seed.
+With the wallpaper colour, Android 14 and newer give every Material role
+through `Services::system_colors`, so the app has the colours of the system.
+Otherwise `app/theme.rs` uses `material-colors` to generate both schemes from
+one seed, in Tonal Spot, the default variant of Material 3. Subject colours
+come from the school. An icon without one takes the secondary container role.
 System mode reads dark mode and the wallpaper colour through `Services`.
 Choose a preset seed in Settings to use that colour instead. Rust assigns the
 active roles to `Palette` and applies the reduced-motion preference to

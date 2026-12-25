@@ -404,6 +404,12 @@ pub trait Services: Send + Sync {
     /// Wallpaper accent colour as ARGB when the system provides one
     /// (Material You). `None` keeps the built-in palette.
     fn accent_color_argb(&self) -> Option<u32>;
+    /// Colours of the system scheme for these Material roles, in their
+    /// order, such as `primary_container`. A role the system does not publish
+    /// is `None`; the whole answer is when it publishes no scheme.
+    fn system_colors(&self, _roles: &[&str], _dark: bool) -> Option<Vec<Option<u32>>> {
+        None
+    }
     fn is_dark_mode(&self) -> bool;
     /// System language as a BCP 47 tag.
     fn system_locale(&self) -> String;
